@@ -238,6 +238,7 @@ export const marquerPhasesImport = async (session, zone, userId) => {
       cible[phase].fait = true;
       cible[phase].at = new Date();
       cible[phase].by = userId || null;
+      cible[phase].agents = userId ? [userId] : [];
       marquees.push(phase);
     }
   });

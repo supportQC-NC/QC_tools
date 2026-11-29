@@ -1852,6 +1852,7 @@ const effectuerDepot = async (
         fait: true,
         at: new Date(),
         by: collecte.user || null,
+        agents: collecte.user ? [collecte.user] : [],
         saisiPar: collecte.user || null,
       };
       if (!zone.bipage?.fait) zone.bipage = credit;
@@ -2637,12 +2638,16 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     marquerActivite(a, c.exportedAt);
   }
 
-  // Coupons détachables : l'agent crédité est `zone[phase].by`.
+  // Coupons détachables : les agents crédités sont `zone[phase].agents`
+  // (repli `by` pour les phases antérieures au multi-agents).
+  const creditesPhase = (p) =>
+    (p?.agents?.length ? p.agents : p?.by ? [p.by] : []).map(String);
   const idsPhases = new Set();
   for (const s of sessionsRetenues) {
     for (const z of s.zones || []) {
       for (const ph of PHASES) {
-        if (z[ph]?.fait && z[ph].by) idsPhases.add(String(z[ph].by));
+        if (z[ph]?.fait)
+          creditesPhase(z[ph]).forEach((id) => idsPhases.add(id));
       }
     }
   }
@@ -2660,20 +2665,22 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     for (const z of s.zones || []) {
       for (const ph of PHASES) {
         const p = z[ph];
-        if (!p?.fait || !p.by) continue;
-        const u = nomsPhases.get(String(p.by));
-        const a = agent(p.by, nomUtilisateur(u), u?.email);
-        a.phases[ph] += 1;
-        a.totalPhases += 1;
-        a.zonesPhases.push({
-          code: z.code,
-          libelle: z.libelle || "",
-          type: z.type || "",
-          phase: ph,
-          at: p.at || null,
-          sessionNom: s.nom || "",
-        });
-        marquerActivite(a, p.at);
+        if (!p?.fait) continue;
+        for (const id of creditesPhase(p)) {
+          const u = nomsPhases.get(id);
+          const a = agent(id, nomUtilisateur(u), u?.email);
+          a.phases[ph] += 1;
+          a.totalPhases += 1;
+          a.zonesPhases.push({
+            code: z.code,
+            libelle: z.libelle || "",
+            type: z.type || "",
+            phase: ph,
+            at: p.at || null,
+            sessionNom: s.nom || "",
+          });
+          marquerActivite(a, p.at);
+        }
       }
     }
   }

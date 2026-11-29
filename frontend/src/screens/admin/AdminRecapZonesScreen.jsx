@@ -76,14 +76,17 @@ const STATUT_EXPLICATIONS = {
   complet: "les 3 phases sont validées, la zone est terminée",
 };
 
-// « Fait par X le … » d'une phase : le serveur peuple `by`, les phases
-// anciennes (avant la désignation d'agent) n'ont personne.
+// « Fait par X le … » d'une phase : le serveur peuple `agents` (phase faite à
+// plusieurs) et `by` (premier agent) ; les phases anciennes (avant la
+// désignation d'agent) n'ont personne.
 const detailPhase = (p) => {
-  const u = p?.by;
-  const nom =
-    u && typeof u === "object"
-      ? `${u.prenom || ""} ${u.nom || ""}`.trim() || u.email || ""
-      : "";
+  const liste =
+    Array.isArray(p?.agents) && p.agents.length ? p.agents : p?.by ? [p.by] : [];
+  const nom = liste
+    .filter((u) => u && typeof u === "object")
+    .map((u) => `${u.prenom || ""} ${u.nom || ""}`.trim() || u.email || "")
+    .filter(Boolean)
+    .join(", ");
   const date = p?.at
     ? new Date(p.at).toLocaleString("fr-FR", {
         day: "2-digit",

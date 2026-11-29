@@ -784,22 +784,35 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
   doc.font("Helvetica-Bold").fontSize(8).text("Signature :", milieu + 4, y + 24);
 
   // ---- Numérotation des pages (bas à droite, demande client du 27/11/2026) ----
+  // Le NOM DE LA ZONE accompagne le numéro (demande client du 30/11/2026) :
+  // les fiches de plusieurs zones s'empilent au contrôle, une page 2 isolée
+  // doit rester rattachable à son rayon sans remonter à l'en-tête.
   const pages = doc.bufferedPageRange();
+  const zonePied = [header.zoneCode, header.zoneLibelle]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .join(" — ");
   for (let i = pages.start; i < pages.start + pages.count; i += 1) {
     doc.switchToPage(i);
     // Écrire SOUS la marge basse sans déclencher l'ajout automatique d'une
     // page : pdfkit ajoute une page dès qu'un texte dépasse margins.bottom.
     const margeBasse = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
-    doc
-      .fillColor("#000")
-      .font("Helvetica")
-      .fontSize(8)
-      .text(`Page ${i + 1} / ${pages.count}`, left, doc.page.height - 20, {
-        width: right - left,
-        align: "right",
-        lineBreak: false,
-      });
+    doc.fillColor("#000").font("Helvetica").fontSize(8);
+    const numero = `Page ${i + 1} / ${pages.count}`;
+    // La zone est tronquée (…) si elle ne tient pas, jamais le numéro.
+    const texte = zonePied
+      ? `${fitText(
+          doc,
+          zonePied,
+          right - left - doc.widthOfString(` · ${numero}`),
+        )} · ${numero}`
+      : numero;
+    doc.text(texte, left, doc.page.height - 20, {
+      width: right - left,
+      align: "right",
+      lineBreak: false,
+    });
     doc.page.margins.bottom = margeBasse;
   }
 

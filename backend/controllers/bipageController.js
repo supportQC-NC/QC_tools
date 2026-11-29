@@ -2274,7 +2274,7 @@ const recommencerZone = asyncHandler(async (req, res) => {
   // 3) Réinitialiser la phase bipage de la zone (papillonnage/contrôle inchangés).
   const zone = session.zones.find((z) => z.code === code);
   if (zone) {
-    zone.bipage = { fait: false, at: null, by: null };
+    zone.bipage = { fait: false, at: null, by: null, agents: [] };
     session.markModified("zones");
     await session.save();
   }

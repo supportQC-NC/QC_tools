@@ -579,3 +579,45 @@
 .designation-badge-msg.err {
   color: var(--admin-danger);
 }
+
+/* ── Agents sélectionnés (multi-agents, grandes zones) ─────────────────────
+   Chaque badge bipé / choix dans la liste ajoute une puce ; la croix retire
+   l'agent sans toucher aux autres. */
+.designation-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.designation-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--admin-primary);
+  border-radius: 999px;
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.designation-agent-retirer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--admin-text-muted);
+  cursor: pointer;
+}
+
+.designation-agent-retirer:hover {
+  background: var(--admin-danger);
+  color: #fff;
+}

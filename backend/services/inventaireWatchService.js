@@ -515,10 +515,20 @@ const traiterFichier = async (
     zoneSession &&
     (!zoneSession.bipage?.fait || !zoneSession.papillonnage?.fait)
   ) {
+    // TOUS les agents du cumul de la zone (re-bipage, complément d'un second
+    // agent) sont crédités ; `by` reste le dernier déposant (compat).
+    const agentsIds = [
+      ...new Set(
+        collectes
+          .map((c) => (c.user?._id ? String(c.user._id) : ""))
+          .filter(Boolean),
+      ),
+    ];
     const credit = {
       fait: true,
       at: new Date(),
       by: agentUserId,
+      agents: agentsIds,
       saisiPar: null,
     };
     if (!zoneSession.bipage?.fait) zoneSession.bipage = credit;

@@ -62,12 +62,17 @@ const STATUT_META = {
   todo: { label: "Pas commencé", color: "#ff6b6b" },
   neutralisee: { label: "Neutralisée (hors inventaire)", color: "#6b7280" },
 };
-// Nom de l'agent crédité d'une phase. Le serveur peuple `by` ; on retombe sur
-// une chaîne vide si la phase est ancienne (avant la désignation d'agent).
+// Nom du ou des agents crédités d'une phase. Le serveur peuple `agents`
+// (phase faite à plusieurs) et `by` (premier agent, phases anciennes) ; on
+// retombe sur une chaîne vide si la phase date d'avant la désignation d'agent.
 const nomAgentPhase = (p) => {
-  const u = p?.by;
-  if (!u || typeof u !== "object") return "";
-  return `${u.prenom || ""} ${u.nom || ""}`.trim() || u.email || "";
+  const liste =
+    Array.isArray(p?.agents) && p.agents.length ? p.agents : p?.by ? [p.by] : [];
+  return liste
+    .filter((u) => u && typeof u === "object")
+    .map((u) => `${u.prenom || ""} ${u.nom || ""}`.trim() || u.email || "")
+    .filter(Boolean)
+    .join(", ");
 };
 
 // Libellé de l'entrée « zones sans emplacement » du filtre. Valeur sentinelle :
@@ -136,7 +141,9 @@ const AdminInventaireProgressionScreen = () => {
   // validation qui écrit. Annuler ne laisse aucune trace.
   // { source: 'bip'|'manuel', code?, zone, phase }
   const [designation, setDesignation] = useState(null);
-  const [agentUserId, setAgentUserId] = useState("");
+  // PLUSIEURS agents possibles (30/11/2026) : une grande zone est papillonnée
+  // à plusieurs, chacun doit être crédité. Liste vide = « Moi (par défaut) ».
+  const [agentIds, setAgentIds] = useState([]);
   // Filtre de la liste d'agents : par défaut, seuls les comptes qui ont ACCÈS à
   // la société de l'inventaire. La liste complète reste à un clic — un renfort
   // venu d'une autre société du groupe doit rester créditable — mais dérouler
@@ -152,9 +159,9 @@ const AdminInventaireProgressionScreen = () => {
   const [badgeMsg, setBadgeMsg] = useState(null);
   const [resoudreBadge, { isFetching: badgeEnCours }] =
     useLazyGetUserParBadgeQuery();
-  // Dernier agent désigné : re-proposé au coupon suivant, un agent en rapporte
-  // en général plusieurs d'affilée.
-  const [dernierAgentId, setDernierAgentId] = useState("");
+  // Derniers agents désignés : re-proposés au coupon suivant, un agent (ou un
+  // binôme) en rapporte en général plusieurs d'affilée.
+  const [derniersAgentIds, setDerniersAgentIds] = useState([]);
   const [bipFeedback, setBipFeedback] = useState(null); // { tone, message }
   const [search, setSearch] = useState("");
   // Filtre d'emplacement (MAGASIN, DOCK…). Il agit sur le tableau ET sur
@@ -197,16 +204,16 @@ const AdminInventaireProgressionScreen = () => {
     { skip: !selectedEntreprise },
   );
 
-  // Agents proposés dans la fenêtre de désignation. L'agent DÉJÀ sélectionné
-  // est toujours conservé, même hors filtre : sans lui, le sélecteur
-  // réafficherait « Moi (par défaut) » alors qu'un badge vient d'être bipé.
+  // Agents proposés dans la fenêtre de désignation. Les agents DÉJÀ
+  // sélectionnés sont toujours conservés, même hors filtre : sans eux, la
+  // sélection semblerait perdue alors qu'un badge vient d'être bipé.
   const agentsAffiches = useMemo(() => {
     const tous = agentsPossibles || [];
     if (!agentsSocieteSeuls) return tous;
     return tous.filter(
-      (u) => u.aAccesEntreprise || String(u._id) === String(agentUserId),
+      (u) => u.aAccesEntreprise || agentIds.includes(String(u._id)),
     );
-  }, [agentsPossibles, agentsSocieteSeuls, agentUserId]);
+  }, [agentsPossibles, agentsSocieteSeuls, agentIds]);
 
   const nbAgentsSociete = useMemo(
     () => (agentsPossibles || []).filter((u) => u.aAccesEntreprise).length,
@@ -364,9 +371,9 @@ const AdminInventaireProgressionScreen = () => {
     setEmplacement("");
     setShowHistorique(false);
     setDesignation(null);
-    setAgentUserId("");
+    setAgentIds([]);
     setAgentsSocieteSeuls(true);
-    setDernierAgentId("");
+    setDerniersAgentIds([]);
     setInitDestination("rcommun");
     setShowInitConfirm(false);
     setShowAnnulerConfirm(false);
@@ -441,7 +448,7 @@ const AdminInventaireProgressionScreen = () => {
       if (res.action === "a_confirmer" && !res.dejaFait) {
         // Le code est bon et la phase reste à faire → on demande QUI.
         setBipFeedback(null);
-        setAgentUserId(dernierAgentId);
+        setAgentIds(derniersAgentIds);
         setDesignation({
           source: "bip",
           code,
@@ -483,11 +490,23 @@ const AdminInventaireProgressionScreen = () => {
     }
   };
 
+  // Ajoute un agent à la sélection (sans doublon). Liste, et plus un seul id :
+  // une grande zone est papillonnée à plusieurs, chaque badge bipé S'AJOUTE.
+  const ajouterAgent = (uid) => {
+    const id = String(uid || "");
+    if (!id) return;
+    setAgentIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  const retirerAgent = (uid) => {
+    setAgentIds((prev) => prev.filter((id) => id !== String(uid)));
+  };
+
   // ÉTAPE 2 — validation de la désignation : c'est ICI que la phase est marquée,
   // que l'on soit venu du scan d'un coupon ou d'une coche manuelle.
   /**
    * Un badge vient d'être bipé (ou saisi). On résout la personne et on
-   * pré-remplit le sélecteur.
+   * l'AJOUTE à la sélection (plusieurs badges = plusieurs agents crédités).
    * ⚠️ Déclenché sur la LONGUEUR (13 chiffres), pas sur « Entrée » : beaucoup
    * de douchettes n'envoient aucun suffixe — même règle que sur le collecteur.
    */
@@ -498,7 +517,7 @@ const AdminInventaireProgressionScreen = () => {
     if (code.length !== 13) return;
     try {
       const u = await resoudreBadge(code).unwrap();
-      setAgentUserId(u._id);
+      ajouterAgent(u._id);
       // Badge d'un renfort qui n'a pas accès à la société : on rouvre la liste
       // complète. Le filtre resterait coché avec un seul nom dedans, et on
       // croirait à une liste cassée.
@@ -528,14 +547,18 @@ const AdminInventaireProgressionScreen = () => {
               emplacement: designation.zone.type || "",
               phase: designation.phase,
               fait: true,
-              agentUserId,
+              agentUserIds: agentIds,
             }).unwrap()
           : await biperZone({
               entrepriseId: selectedEntreprise,
               code: designation.code,
-              agentUserId,
+              agentUserIds: agentIds,
             }).unwrap();
-      setDernierAgentId(agentUserId);
+      setDerniersAgentIds(agentIds);
+      // `agents` (liste) depuis le multi-agents ; `agent` seul en repli si le
+      // backend n'est pas à jour.
+      const nomsCredites =
+        (res.agents || []).map((a) => a.nom).join(", ") || res.agent?.nom || "";
       setBipFeedback({
         tone: res.action === "deja_fait" ? "warning" : "success",
         message:
@@ -543,7 +566,7 @@ const AdminInventaireProgressionScreen = () => {
             ? `${designation.zone.code}${
                 designation.zone.type ? ` (${designation.zone.type})` : ""
               } · ${PHASE_META[designation.phase]?.label} — validé${
-                res.agent?.nom ? ` (${res.agent.nom})` : ""
+                nomsCredites ? ` (${nomsCredites})` : ""
               }`
             : messageBip(res),
       });
@@ -584,7 +607,7 @@ const AdminInventaireProgressionScreen = () => {
   const handleTogglePhase = async (zone, phase, currentFait) => {
     if (!currentFait) {
       setBipFeedback(null);
-      setAgentUserId(dernierAgentId);
+      setAgentIds(derniersAgentIds);
       setDesignation({
         source: "manuel",
         zone: { code: zone.code, libelle: zone.libelle, type: zone.type },
@@ -1497,16 +1520,45 @@ const AdminInventaireProgressionScreen = () => {
                 </span>
               </label>
 
+              {/* Agents sélectionnés : une grande zone se fait à PLUSIEURS —
+                  chaque badge bipé ou choix dans la liste S'AJOUTE ici. */}
+              {agentIds.length > 0 && (
+                <div className="designation-agents">
+                  {agentIds.map((id) => {
+                    const u = (agentsPossibles || []).find(
+                      (a) => String(a._id) === String(id),
+                    );
+                    return (
+                      <span key={id} className="designation-agent-chip">
+                        {u?.nom || u?.email || "Agent"}
+                        <button
+                          type="button"
+                          className="designation-agent-retirer"
+                          title="Retirer cet agent"
+                          onClick={() => retirerAgent(id)}
+                        >
+                          <HiX />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <UserPicker
                 users={agentsAffiches}
-                value={agentUserId}
-                onChange={setAgentUserId}
-                placeholder="Moi (par défaut)"
-                emptyLabel="Moi (par défaut)"
+                value=""
+                onChange={ajouterAgent}
+                placeholder={
+                  agentIds.length
+                    ? "Ajouter un autre agent…"
+                    : "Moi (par défaut)"
+                }
+                allowEmpty={false}
               />
               <p className="designation-hint">
                 Bipez le badge de l'agent, ou cherchez-le par son nom ou son
-                e-mail. Décochez le filtre pour atteindre{" "}
+                e-mail — <strong>recommencez pour en créditer plusieurs</strong>{" "}
+                (grande zone faite en équipe). Décochez le filtre pour atteindre{" "}
                 <strong>tous</strong> les comptes de l'application : un renfort
                 venu d'une autre société du groupe doit pouvoir être crédité
                 (bipez son badge et la liste s'ouvre d'elle-même). Sans choix,

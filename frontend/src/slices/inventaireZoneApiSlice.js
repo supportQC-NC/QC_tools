@@ -64,15 +64,15 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
     // simple résolution du code, sans rien marquer, le temps de demander QUI a
     // fait le travail. Omis, le serveur valide la phase immédiatement au nom de
     // la personne connectée et la fenêtre de désignation ne s'ouvre jamais.
-    // `agentUserId` = l'agent réellement crédité ; absent → la personne
-    // connectée.
+    // `agentUserIds` = le ou les agents réellement crédités (une grande zone
+    // se papillonne à plusieurs) ; vide → la personne connectée.
     biperZone: builder.mutation({
-      query: ({ entrepriseId, code, agentUserId, previsualiser }) => ({
+      query: ({ entrepriseId, code, agentUserIds, previsualiser }) => ({
         url: `${BASE}/${entrepriseId}/bip`,
         method: "POST",
         body: {
           code,
-          ...(agentUserId && { agentUserId }),
+          ...(agentUserIds?.length && { agentUserIds }),
           ...(previsualiser && { previsualiser: true }),
         },
       }),
@@ -111,12 +111,19 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
     setPhaseManuelle: builder.mutation({
       // ⚠️ `emplacement` est INDISPENSABLE : le même code de zone existe au
       // MAGASIN et au DOCK, ce sont deux zones et deux comptages distincts.
-      query: ({ entrepriseId, code, phase, fait, agentUserId, emplacement }) => ({
+      query: ({
+        entrepriseId,
+        code,
+        phase,
+        fait,
+        agentUserIds,
+        emplacement,
+      }) => ({
         url: `${BASE}/${entrepriseId}/zone/${encodeURIComponent(code)}/${phase}`,
         method: "PUT",
         body: {
           fait,
-          ...(agentUserId && { agentUserId }),
+          ...(agentUserIds?.length && { agentUserIds }),
           emplacement: emplacement ?? "",
         },
       }),

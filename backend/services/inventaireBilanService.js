@@ -175,12 +175,15 @@ export const construireBilan = async (
     a.tempsBrutMs += temps.tempsBrutMs;
   }
 
-  // Phases créditées par les coupons (`zone[phase].by`) — des agents peuvent
-  // n'exister que là (coupons rapportés sans jamais toucher au collecteur).
+  // Phases créditées par les coupons (`zone[phase].agents`, repli `by` pour
+  // les phases antérieures au multi-agents) — des agents peuvent n'exister que
+  // là (coupons rapportés sans jamais toucher au collecteur).
+  const creditesPhase = (p) =>
+    (p?.agents?.length ? p.agents : p?.by ? [p.by] : []).map(String);
   const idsPhases = new Set();
   for (const z of toutes) {
     for (const ph of PHASES) {
-      if (z[ph]?.fait && z[ph].by) idsPhases.add(String(z[ph].by));
+      if (z[ph]?.fait) creditesPhase(z[ph]).forEach((id) => idsPhases.add(id));
     }
   }
   const noms = new Map();
@@ -193,11 +196,13 @@ export const construireBilan = async (
   for (const z of toutes) {
     for (const ph of PHASES) {
       const p = z[ph];
-      if (!p?.fait || !p.by) continue;
-      const u = noms.get(String(p.by));
-      const a = agentEntry(p.by, nomComplet(u), u?.email);
-      a.phases[ph] += 1;
-      a.totalPhases += 1;
+      if (!p?.fait) continue;
+      for (const id of creditesPhase(p)) {
+        const u = noms.get(id);
+        const a = agentEntry(id, nomComplet(u), u?.email);
+        a.phases[ph] += 1;
+        a.totalPhases += 1;
+      }
     }
   }
 

@@ -29,6 +29,11 @@ const phaseSchema = new mongoose.Schema(
     // ne porte aucune identité : la personne au poste choisit l'agent dans la
     // liste au moment du scan. À défaut de choix, c'est elle qui est créditée.
     by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    // PLUSIEURS agents sur une même phase (30/11/2026) : une grande zone est
+    // papillonnée à plusieurs, chacun doit être crédité de son travail. `by`
+    // reste le PREMIER de la liste — tout ce qui ne connaît pas `agents`
+    // (écrans/app déployés, phases anciennes) continue de lire un nom.
+    agents: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     // `saisiPar` = qui a scanné le coupon / coché la case dans l'application.
     // Distinct de `by` : sans lui on perdrait la trace de la saisie dès qu'un
     // agent est désigné.
