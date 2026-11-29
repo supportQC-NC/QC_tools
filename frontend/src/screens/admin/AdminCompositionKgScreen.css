@@ -1,0 +1,280 @@
+/* Module « Composition KG » — même langage visuel que les écrans admin
+   (variables --admin-* globales d'index.css). */
+.ckg-page {
+  padding: 24px;
+  color: var(--admin-text);
+}
+
+.ckg-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ckg-header-left {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.ckg-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-primary);
+  font-size: 24px;
+}
+
+.ckg-header h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.ckg-header-subtitle {
+  margin: 4px 0 0;
+  color: var(--admin-text-muted);
+  font-size: 13px;
+  max-width: 640px;
+}
+
+.ckg-entreprise-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-secondary);
+  white-space: nowrap;
+}
+
+.ckg-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--admin-text-muted);
+}
+
+.ckg-empty-icon {
+  font-size: 40px;
+  margin-bottom: 10px;
+}
+
+/* ── Saisie ── */
+.ckg-saisie {
+  background: var(--admin-bg-secondary);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  padding: 16px;
+  margin-bottom: 18px;
+}
+
+.ckg-saisie label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.ckg-saisie textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-text);
+  font-family: "Courier New", monospace;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.ckg-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.ckg-btn-primary,
+.ckg-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: var(--admin-radius-sm);
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ckg-btn-primary {
+  background: var(--admin-primary);
+  color: #fff;
+}
+
+.ckg-btn-secondary {
+  background: var(--admin-bg-tertiary);
+  border-color: var(--admin-border);
+  color: var(--admin-text);
+}
+
+.ckg-btn-primary:disabled,
+.ckg-btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.ckg-erreur {
+  margin: 10px 0 0;
+  color: var(--admin-danger);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* ── Cartes compteurs (cliquables = filtre) ── */
+.ckg-cartes {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ckg-carte {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 150px;
+  padding: 12px 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-secondary);
+  color: var(--admin-text);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.ckg-carte-nb {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.ckg-carte.active {
+  border-color: var(--admin-primary);
+  box-shadow: 0 0 0 1px var(--admin-primary);
+}
+
+.ckg-carte-ko .ckg-carte-nb {
+  color: var(--admin-danger);
+}
+
+.ckg-carte-ok .ckg-carte-nb {
+  color: var(--admin-success);
+}
+
+.ckg-carte-info .ckg-carte-nb {
+  color: var(--admin-primary);
+}
+
+/* ── Rappel par proforma ── */
+.ckg-proformas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.ckg-proforma-stats {
+  margin-left: 8px;
+  color: var(--admin-text-muted);
+}
+
+.ckg-rouge {
+  color: var(--admin-danger);
+}
+
+/* ── Tableau ── */
+.ckg-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+}
+
+.ckg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ckg-table th,
+.ckg-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--admin-border);
+  vertical-align: top;
+}
+
+.ckg-table thead th {
+  background: var(--admin-bg-tertiary);
+  position: sticky;
+  top: 0;
+}
+
+.ckg-ligne-ko {
+  background: rgba(220, 53, 69, 0.08);
+}
+
+.ckg-mono {
+  font-family: "Courier New", monospace;
+}
+
+.ckg-num {
+  text-align: right;
+}
+
+.ckg-statut {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--admin-border);
+}
+
+.ckg-statut.ckg-ko {
+  color: #fff;
+  background: var(--admin-danger);
+  border-color: var(--admin-danger);
+}
+
+.ckg-statut.ckg-ok {
+  color: var(--admin-success);
+  border-color: var(--admin-success);
+}
+
+.ckg-statut.ckg-info {
+  color: var(--admin-primary);
+  border-color: var(--admin-primary);
+}
+
+.ckg-lien {
+  white-space: nowrap;
+}
+
+.ckg-lien-design {
+  color: var(--admin-text-muted);
+}
+
+.ckg-vide {
+  text-align: center;
+  color: var(--admin-text-muted);
+  padding: 20px;
+}

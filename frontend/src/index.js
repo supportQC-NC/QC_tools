@@ -53,6 +53,7 @@ const AdminDemandesBipageScreen = React.lazy(() => import("./screens/admin/Admin
 const AdminInventaireProformaScreen = React.lazy(() => import("./screens/admin/AdminInventaireProformaScreen"));
 const AdminEtiquettesScreen = React.lazy(() => import("./screens/admin/AdminEtiquettesScreen"));
 const ChangementPrixScreen = React.lazy(() => import("./screens/admin/ChangementPrixScreen"));
+const AdminCompositionKgScreen = React.lazy(() => import("./screens/admin/AdminCompositionKgScreen"));
 const HistoriquePachatScreen = React.lazy(() => import("./screens/admin/HistoriquePachatScreen"));
 const SuiviEntreesScreen = React.lazy(() => import("./screens/admin/SuiviEntreesScreen"));
 const ResaEntreesScreen = React.lazy(() => import("./screens/admin/ResaEntreesScreen"));
@@ -255,6 +256,11 @@ const router = createBrowserRouter(
       {/* Gestion · Changement de prix de vente -> module "changement_prix" */}
       <Route element={<ModuleRoute module="changement_prix" />}>
         <Route path="/changement-prix" element={<ChangementPrixScreen />} />
+      </Route>
+
+      {/* Gestion · Composition KG (ventes au poids) -> module "composition_kg" */}
+      <Route element={<ModuleRoute module="composition_kg" />}>
+        <Route path="/composition-kg" element={<AdminCompositionKgScreen />} />
       </Route>
 
       {/* Gestion · Contrôle réception manuel (fiches papier) */}

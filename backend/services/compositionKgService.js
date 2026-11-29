@@ -1,0 +1,301 @@
+// backend/services/compositionKgService.js
+//
+// Module « Composition KG » : vérifie que les articles vendus AU POIDS sur une
+// ou plusieurs proformas ont bien leur composition dans basecomp.dbf.
+//
+// basecomp.dbf (table de composition de l'ERP, FACULTATIVE par société) :
+//   NART(C6)      = la référence COMPOSÉE — pour la vente au poids, la réf
+//                   « KG » (celle dont la désignation commence par KG) ;
+//   COMPOSANT(C6) = le NART RÉEL de l'article qui la compose ;
+//   QTE(N11)      = le nombre d'articles par kg (pour une réf KG).
+// Une réf composée peut avoir PLUSIEURS composants (kits) : on garde la liste.
+//
+// La vérification classe chaque ligne de proforma :
+//   - "ref_kg"   : le NART de la ligne est une réf composée (NART de basecomp) ;
+//   - "composant": le NART est le composant d'une ou plusieurs réfs composées ;
+//   - "manquant" : le NART n'apparaît NULLE PART dans basecomp — c'est l'oubli
+//                  que le module sert à détecter.
+// Les lignes de commentaire des proformas (NART vide ou « ! ») sont ignorées.
+import path from "path";
+import fs from "fs";
+import { DBFFile } from "dbffile";
+import proformaCacheService from "./proformaCacheService.js";
+import articleCacheService from "./articleService.js";
+
+const TTL_MS = 5 * 60 * 1000;
+
+const safeTrim = (v) => (v == null ? "" : String(v).trim());
+
+class BasecompCacheService {
+  constructor() {
+    // nomDossierDBF -> { existe, records, byNart, byComposant, loadedAt, mtime, size }
+    this.cache = new Map();
+    this.loadingLocks = new Map();
+  }
+
+  _dbfPath(entreprise) {
+    // cheminBase : getter du modèle (DBF_BASE_PATH en prod, UNC en dev).
+    return path.join(
+      entreprise.cheminBase,
+      entreprise.nomDossierDBF,
+      "basecomp.dbf",
+    );
+  }
+
+  _isValid(entry, dbfPath) {
+    if (!entry) return false;
+    if (Date.now() - entry.loadedAt > TTL_MS) return false;
+    try {
+      const st = fs.statSync(dbfPath);
+      // Un fichier apparu depuis le dernier passage invalide l'entrée « absent ».
+      if (!entry.existe) return false;
+      if (st.mtime.getTime() !== entry.mtime.getTime()) return false;
+      if (st.size !== entry.size) return false;
+    } catch {
+      // Fichier absent : l'entrée « absent » reste valable le temps du TTL.
+      return !entry.existe;
+    }
+    return true;
+  }
+
+  async getBasecomp(entreprise) {
+    const key = entreprise.nomDossierDBF;
+    const dbfPath = this._dbfPath(entreprise);
+
+    const cached = this.cache.get(key);
+    if (this._isValid(cached, dbfPath)) return cached;
+
+    // Un seul chargement concurrent par société.
+    if (this.loadingLocks.has(key)) {
+      await this.loadingLocks.get(key);
+      const now = this.cache.get(key);
+      if (now) return now;
+    }
+
+    let resolveLock;
+    const lock = new Promise((r) => {
+      resolveLock = r;
+    });
+    this.loadingLocks.set(key, lock);
+
+    try {
+      if (!fs.existsSync(dbfPath)) {
+        // basecomp.dbf est FACULTATIF : son absence n'est pas une erreur, le
+        // module l'annonce à l'écran.
+        const entry = { existe: false, loadedAt: Date.now() };
+        this.cache.set(key, entry);
+        return entry;
+      }
+      // readMode:"loose" : tolère les entêtes DBF legacy (champs dupliqués).
+      const dbf = await DBFFile.open(dbfPath, { readMode: "loose" });
+      const records = await dbf.readRecords();
+
+      // Index exacts + repli « zéros de tête retirés » (le NART C(6) de l'ERP
+      // mélange « 12345 » et « 012345 » — la forme exacte reste prioritaire).
+      const byNart = new Map(); // ref composée -> [{ composant, qte }]
+      const byComposant = new Map(); // composant -> [{ nartKg, qte }]
+      for (const r of records) {
+        const nart = safeTrim(r.NART);
+        const composant = safeTrim(r.COMPOSANT);
+        if (!nart || !composant) continue;
+        const qte = Number(r.QTE) || 0;
+        if (!byNart.has(nart)) byNart.set(nart, []);
+        byNart.get(nart).push({ composant, qte });
+        if (!byComposant.has(composant)) byComposant.set(composant, []);
+        byComposant.get(composant).push({ nartKg: nart, qte });
+      }
+
+      const st = fs.statSync(dbfPath);
+      const entry = {
+        existe: true,
+        records,
+        byNart,
+        byComposant,
+        loadedAt: Date.now(),
+        mtime: st.mtime,
+        size: st.size,
+      };
+      this.cache.set(key, entry);
+      console.log(
+        `[CompositionKg] basecomp.dbf chargé pour ${key} : ${records.length} lignes, ${byNart.size} réfs composées, ${byComposant.size} composants`,
+      );
+      return entry;
+    } finally {
+      resolveLock();
+      this.loadingLocks.delete(key);
+    }
+  }
+
+  invalidate(nomDossierDBF) {
+    this.cache.delete(nomDossierDBF);
+  }
+}
+
+const basecompCache = new BasecompCacheService();
+
+// Recherche tolérante aux zéros de tête : forme exacte d'abord, puis la forme
+// débarrassée des zéros, puis la forme complétée (même règle que lookupNart).
+const chercherMap = (map, nart) => {
+  if (map.has(nart)) return map.get(nart);
+  const sansZeros = nart.replace(/^0+/, "");
+  if (sansZeros && sansZeros !== nart && map.has(sansZeros))
+    return map.get(sansZeros);
+  const avecZeros = nart.padStart(6, "0");
+  if (avecZeros !== nart && map.has(avecZeros)) return map.get(avecZeros);
+  return null;
+};
+
+// NUMFACT est un C(7) : « 306992 » saisi doit retrouver « 0306992 ».
+const resoudreProforma = async (entreprise, saisie) => {
+  const brut = safeTrim(saisie);
+  const candidats = [brut];
+  const digits = brut.replace(/\D/g, "");
+  if (digits && digits !== brut) candidats.push(digits);
+  if (digits) candidats.push(digits.padStart(7, "0"));
+  const sansZeros = digits.replace(/^0+/, "");
+  if (sansZeros) candidats.push(sansZeros);
+  for (const c of [...new Set(candidats)]) {
+    const p = await proformaCacheService.findByNumfact(entreprise, c);
+    if (p) return p;
+  }
+  return null;
+};
+
+// Désignation d'une réf de basecomp, pour rendre les liens lisibles à l'écran.
+const designationArticle = async (entreprise, nart) => {
+  try {
+    const a = await articleCacheService.findByNart(entreprise, nart);
+    return a ? safeTrim(a.DESIGN) : "";
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * Vérifie une liste de numéros de proforma contre basecomp.dbf.
+ * @returns {Promise<{basecomp, proformas, lignes, manquants, introuvables}>}
+ */
+export const verifierProformas = async (entreprise, numfacts) => {
+  const basecomp = await basecompCache.getBasecomp(entreprise);
+  if (!basecomp.existe) {
+    return {
+      basecomp: { existe: false },
+      proformas: [],
+      lignes: [],
+      manquants: [],
+      introuvables: [],
+    };
+  }
+
+  const proformas = [];
+  const lignes = [];
+  const introuvables = [];
+  // Oublis DÉDUPLIQUÉS par NART (un même article peut sortir sur plusieurs
+  // proformas) : c'est la liste que l'export Excel met en avant.
+  const manquantsParNart = new Map();
+
+  for (const saisie of numfacts) {
+    const entete = await resoudreProforma(entreprise, saisie);
+    if (!entete) {
+      introuvables.push(safeTrim(saisie));
+      continue;
+    }
+    const numfact = safeTrim(entete.NUMFACT);
+    const detail = await proformaCacheService.getProdetByNumfact(
+      entreprise,
+      numfact,
+    );
+    const stats = { nbLignes: 0, refKg: 0, composant: 0, manquant: 0 };
+
+    for (const l of detail) {
+      if (l._isComment) continue;
+      const nart = safeTrim(l.NART);
+      stats.nbLignes += 1;
+
+      const art = l._articleInfo || null;
+      const designation = safeTrim(art?.DESIGN) || safeTrim(l.DESIGN);
+      const gencod = safeTrim(art?.GENCOD);
+
+      const commeRef = chercherMap(basecomp.byNart, nart);
+      const commeComposant = commeRef
+        ? null
+        : chercherMap(basecomp.byComposant, nart);
+
+      let statut;
+      let lien = [];
+      if (commeRef) {
+        statut = "ref_kg";
+        stats.refKg += 1;
+        lien = await Promise.all(
+          commeRef.map(async (c) => ({
+            nart: c.composant,
+            qte: c.qte,
+            designation: await designationArticle(entreprise, c.composant),
+          })),
+        );
+      } else if (commeComposant) {
+        statut = "composant";
+        stats.composant += 1;
+        lien = await Promise.all(
+          commeComposant.map(async (c) => ({
+            nart: c.nartKg,
+            qte: c.qte,
+            designation: await designationArticle(entreprise, c.nartKg),
+          })),
+        );
+      } else {
+        statut = "manquant";
+        stats.manquant += 1;
+        const cle = nart;
+        if (!manquantsParNart.has(cle)) {
+          manquantsParNart.set(cle, {
+            nart,
+            designation,
+            gencod,
+            proformas: [],
+            qteTotale: 0,
+          });
+        }
+        const m = manquantsParNart.get(cle);
+        if (!m.proformas.includes(numfact)) m.proformas.push(numfact);
+        m.qteTotale += Number(l.QTE) || 0;
+      }
+
+      lignes.push({
+        numfact,
+        nart,
+        designation,
+        gencod,
+        qteProforma: Number(l.QTE) || 0,
+        statut,
+        lien,
+      });
+    }
+
+    proformas.push({
+      numfact,
+      nom: safeTrim(entete.NOM),
+      texte: safeTrim(entete.TEXTE),
+      date: entete.DATFACT || null,
+      etat: entete.ETAT ?? null,
+      ...stats,
+    });
+  }
+
+  return {
+    basecomp: {
+      existe: true,
+      nbLignes: basecomp.records.length,
+      nbRefsComposees: basecomp.byNart.size,
+      nbComposants: basecomp.byComposant.size,
+    },
+    proformas,
+    lignes,
+    manquants: [...manquantsParNart.values()].sort((a, b) =>
+      a.nart.localeCompare(b.nart),
+    ),
+    introuvables,
+  };
+};
+
+export default basecompCache;

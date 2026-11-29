@@ -118,6 +118,12 @@ const permissionSchema = new mongoose.Schema(
         write: { type: Boolean, default: false },
         delete: { type: Boolean, default: false },
       },
+      // Composition KG (basecomp.dbf : vérification des ventes au poids)
+      composition_kg: {
+        read: { type: Boolean, default: false },
+        write: { type: Boolean, default: false },
+        delete: { type: Boolean, default: false },
+      },
       // Historique prix d'achat (évolution du PACHAT par article, source commandes)
       historique_pachat: {
         read: { type: Boolean, default: false },

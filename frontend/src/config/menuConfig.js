@@ -10,6 +10,7 @@ import {
   HiRefresh,
   HiInformationCircle,
   HiCurrencyDollar,
+  HiScale,
   HiTruck,
   HiClipboardCheck,
   HiAdjustments,
@@ -362,6 +363,12 @@ export const moduleMenuStructure = [
         label: "Changement de prix",
         path: "/changement-prix",
         icon: HiCurrencyDollar,
+      },
+      {
+        moduleKey: "composition_kg",
+        label: "Composition KG",
+        path: "/composition-kg",
+        icon: HiScale,
       },
       {
         moduleKey: "historique_pachat",
