@@ -1,12 +1,30 @@
-/* src/screens/admin/AdminInventaireProgressionScreen.css */
+/* src/screens/admin/AdminInventaireProgressionScreen.css
+   Écran Progression d'inventaire.
+   Refonte « friendly » 12/2026, même langage visuel que le tableau de bord de
+   l'inventaire : surfaces locales plus claires que le fond, anneau
+   d'avancement SVG, intercalaires de groupe (Saisie → Avancement → Zones),
+   carte de scan mise en avant, chemins techniques repliés, légende des
+   statuts de zones.
+
+   ⚠️ TOUT est scopé sous `.admin-prog` : l'ancienne version laissait fuir des
+   classes génériques (.btn-primary, .modal-box, .admin-table…) dans le bundle
+   global de CRA — c'est déjà arrivé trois fois dans ce projet. Les noms de
+   classes ne changent pas, seule la portée est verrouillée. */
+
 .admin-prog {
+  /* Surfaces propres à l'écran, plus claires que le fond pour que les cartes
+     se détachent (mêmes valeurs que le tableau de bord de l'inventaire). */
+  --prog-surface: #171722;
+  --prog-surface-2: #20202e;
+  --prog-ligne: #35354e;
   display: flex;
   flex-direction: column;
   gap: 16px;
   height: 100%;
+  color: var(--text-primary);
 }
 
-/* En-tête */
+/* ── En-tête de page ─────────────────────────────────────────────────────── */
 .admin-prog-header {
   display: flex;
   align-items: center;
@@ -18,10 +36,11 @@
 .admin-prog-header h1 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
+  gap: 9px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff;
 }
 
 .admin-prog-header h1 svg {
@@ -35,47 +54,47 @@
   flex-wrap: wrap;
 }
 
-.filter-select {
+.admin-prog .filter-select {
   padding: 8px 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 8px;
   color: var(--text-primary);
   font-size: 13px;
   min-width: 240px;
   cursor: pointer;
 }
 
-.btn-icon {
+.admin-prog .btn-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 38px;
   height: 38px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 8px;
   color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
 }
 
-.btn-icon:hover:not(:disabled) {
-  color: #8b5cf6;
+.admin-prog .btn-icon:hover:not(:disabled) {
+  color: #a78bfa;
   border-color: #8b5cf6;
 }
 
-.btn-icon.danger:hover:not(:disabled) {
+.admin-prog .btn-icon.danger:hover:not(:disabled) {
   color: var(--danger);
   border-color: var(--danger);
 }
 
-.btn-icon:disabled {
+.admin-prog .btn-icon:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Placeholder */
+/* ── Placeholder (pas de société / pas d'inventaire) ─────────────────────── */
 .admin-prog-placeholder {
   display: flex;
   flex-direction: column;
@@ -84,9 +103,9 @@
   gap: 14px;
   padding: 60px 20px;
   color: var(--text-muted);
-  background: var(--bg-secondary);
-  border: 1px dashed var(--border);
-  border-radius: 10px;
+  background: var(--prog-surface);
+  border: 1px dashed var(--prog-ligne);
+  border-radius: 12px;
 }
 
 .admin-prog-placeholder svg {
@@ -95,21 +114,21 @@
   opacity: 0.6;
 }
 
-.admin-loading {
+.admin-prog .admin-loading {
   padding: 30px;
   text-align: center;
   color: var(--text-muted);
 }
 
-/* Boutons */
-.btn-primary,
-.btn-secondary,
-.btn-danger {
+/* ── Boutons ─────────────────────────────────────────────────────────────── */
+.admin-prog .btn-primary,
+.admin-prog .btn-secondary,
+.admin-prog .btn-danger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 9px 16px;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -117,68 +136,143 @@
   transition: all 0.2s;
 }
 
-.btn-primary {
+.admin-prog .btn-primary {
   background: #8b5cf6;
   color: #fff;
 }
 
-.btn-primary:hover:not(:disabled) {
+.admin-prog .btn-primary:hover:not(:disabled) {
   background: #7c4ef0;
 }
 
-.btn-secondary {
-  background: var(--bg-tertiary);
+.admin-prog .btn-secondary {
+  background: var(--prog-surface-2);
   color: var(--text-secondary);
-  border-color: var(--border);
+  border-color: var(--prog-ligne);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  color: var(--text-primary);
+.admin-prog .btn-secondary:hover:not(:disabled) {
+  color: #fff;
+  border-color: var(--text-secondary);
 }
 
-.btn-danger {
+.admin-prog .btn-danger {
   background: var(--danger, #ef4444);
   color: #fff;
 }
 
-.btn-danger:hover:not(:disabled) {
+.admin-prog .btn-danger:hover:not(:disabled) {
   filter: brightness(0.92);
 }
 
-.btn-primary:disabled,
-.btn-secondary:disabled,
-.btn-danger:disabled {
+.admin-prog .btn-primary:disabled,
+.admin-prog .btn-secondary:disabled,
+.admin-prog .btn-danger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Barre de session */
+/* Clavier : le focus doit se voir autant que le hover. */
+.admin-prog .btn-primary:focus-visible,
+.admin-prog .btn-secondary:focus-visible,
+.admin-prog .btn-danger:focus-visible,
+.admin-prog .btn-danger-outline:focus-visible,
+.admin-prog .btn-icon:focus-visible,
+.admin-prog .prog-type-card:focus-visible {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 2px;
+}
+
+/* ── Intercalaires de groupe : l'ordre de lecture de la page ─────────────── */
+.prog-groupe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 -6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-secondary);
+}
+
+.prog-groupe::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--prog-ligne);
+}
+
+/* ── Barre de session : l'identité de l'inventaire en cours ──────────────── */
 .session-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 12px 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 16px 20px;
+  background:
+    radial-gradient(
+      620px 220px at 0% 0%,
+      rgba(139, 92, 246, 0.12),
+      transparent 60%
+    ),
+    radial-gradient(
+      520px 200px at 100% 100%,
+      rgba(77, 166, 255, 0.08),
+      transparent 60%
+    ),
+    var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .session-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .session-info strong {
-  color: var(--text-primary);
-  font-size: 14px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .session-meta {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Chemins UNC de dépôt : repliés par défaut, ils servent au diagnostic. */
+.session-dossiers {
+  margin-top: 4px;
   font-size: 12px;
+}
+
+.session-dossiers summary {
+  cursor: pointer;
   color: var(--text-muted);
+  font-weight: 600;
+  user-select: none;
+}
+
+.session-dossiers summary:hover {
+  color: var(--text-secondary);
+}
+
+.session-dossiers[open] summary {
+  margin-bottom: 4px;
+}
+
+.session-dossiers .session-meta {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .session-actions {
@@ -187,35 +281,39 @@
   flex-wrap: wrap;
 }
 
-/* Bip */
+/* ── Carte de scan : LE geste quotidien, mise en avant ───────────────────── */
 .bip-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 18px 20px;
+  background: var(--prog-surface);
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 3px rgba(139, 92, 246, 0.07),
+    0 8px 24px rgba(0, 0, 0, 0.3);
 }
 
 .bip-card h2 {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #fff;
 }
 
 .bip-card h2 svg {
-  color: #8b5cf6;
+  color: #a78bfa;
 }
 
 .bip-hint {
   margin: -4px 0 0;
   font-size: 12.5px;
   color: var(--text-secondary);
-  line-height: 1.4;
+  line-height: 1.5;
+  max-width: 78ch;
 }
 
 .bip-row {
@@ -223,34 +321,25 @@
   gap: 10px;
 }
 
-/* Pastille de statut d'avancement par zone (tableau) */
-.statut-col {
-  width: 34px;
-  text-align: center;
-}
-
-.statut-dot {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
-}
-
 .bip-input {
   flex: 1;
-  padding: 12px 14px;
-  background: var(--bg-tertiary);
-  border: 2px solid var(--border);
-  border-radius: 8px;
-  color: var(--text-primary);
+  padding: 13px 15px;
+  background: var(--prog-surface-2);
+  border: 2px solid var(--prog-ligne);
+  border-radius: 10px;
+  color: #fff;
   font-size: 16px;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.bip-input::placeholder {
+  color: var(--text-muted);
 }
 
 .bip-input:focus {
   border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
 }
 
 .bip-feedback {
@@ -291,7 +380,16 @@
   border: 1px solid rgba(255, 107, 107, 0.25);
 }
 
-/* Progression */
+/* La carte « Comptage sans collecteur » (ImportComptageZone.css) reprenait
+   l'ancienne charte (--bg-secondary / --border) : on l'aligne sur les
+   surfaces de l'écran sans toucher à son fichier. */
+.admin-prog .icz-card {
+  background: var(--prog-surface);
+  border-color: var(--prog-ligne);
+  border-radius: 12px;
+}
+
+/* ── Progression : anneau + barres de phases ─────────────────────────────── */
 .prog-cards {
   display: flex;
   gap: 16px;
@@ -304,33 +402,84 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 16px 28px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  min-width: 160px;
+  gap: 10px;
+  padding: 18px 28px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 12px;
+  min-width: 190px;
 }
 
-.prog-global-pct {
-  font-size: 38px;
+/* Anneau d'avancement (SVG) — piste discrète, arc dégradé violet→bleu. */
+.prog-ring-jauge {
+  position: relative;
+  width: 108px;
+  height: 108px;
+}
+
+.prog-ring {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.prog-ring-piste {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 9;
+}
+
+.prog-ring-val {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  /* Départ à midi : rotation sur le cercle, pas sur le conteneur (le texte
+     centré resterait sinon à tourner avec). */
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: stroke-dashoffset 0.5s ease;
+}
+
+.prog-ring-centre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prog-ring-centre b {
+  font-size: 25px;
   font-weight: 800;
-  color: #8b5cf6;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
+  color: #fff;
+}
+
+.prog-ring-centre b i {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-left: 1px;
 }
 
 .prog-global-label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 12px;
-  color: var(--text-secondary);
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
   text-align: center;
 }
 
 .prog-global-label span {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 
 .prog-bars {
@@ -339,11 +488,11 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  gap: 13px;
+  padding: 18px 20px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 12px;
 }
 
 .prog-item {
@@ -355,21 +504,22 @@
 .prog-head {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .prog-label {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .prog-count {
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .prog-track {
   height: 8px;
-  background: var(--bg-tertiary);
+  background: rgba(255, 255, 255, 0.07);
   border-radius: 5px;
   overflow: hidden;
 }
@@ -380,21 +530,156 @@
   transition: width 0.4s ease;
 }
 
-/* Recherche */
+/* Rappel du total quand un emplacement est isolé : sans lui, on perdrait de
+   vue l'avancement réel de l'inventaire. */
+.prog-global-total {
+  margin-top: 4px;
+  font-size: 10.5px !important;
+  color: var(--text-muted) !important;
+}
+
+/* ── Avancement par type de zone ─────────────────────────────────────────── */
+.prog-types {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 12px;
+}
+
+.prog-types-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.prog-types-head span {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.prog-types-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.prog-type-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  background: var(--prog-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.prog-type-card:hover {
+  border-color: #8b5cf6;
+}
+
+.prog-type-card.actif {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.prog-type-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prog-type-nom {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.prog-type-pct {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #a78bfa;
+}
+
+.prog-type-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.prog-type-phases {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.prog-type-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.prog-type-phase i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* ── Filtres + légende du tableau des zones ──────────────────────────────── */
+.zones-filtres {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.zones-filtres .filter-select {
+  padding: 8px 12px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  min-width: 190px;
+  cursor: pointer;
+}
+
+.zones-filtres .filter-select:focus {
+  outline: none;
+  border-color: #8b5cf6;
+}
+
 .admin-prog .search-box {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 8px;
   transition: border-color 0.2s;
   width: 100%;
   max-width: 300px;
   /* annule un éventuel `flex:1` global qui l'étirait en hauteur */
   flex: 0 0 auto;
-  align-self: flex-start;
+  align-self: center;
   height: auto;
 }
 
@@ -417,59 +702,110 @@
   min-width: 0;
 }
 
-/* Tableau */
-.admin-prog-table-container {
-  flex: 1;
-  overflow: auto;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.admin-table thead th {
-  position: sticky;
-  top: 0;
-  background: var(--bg-tertiary);
+.zones-compte {
+  font-size: 12px;
   color: var(--text-secondary);
-  text-align: left;
-  font-weight: 600;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
-.admin-table thead th.phase-col,
-.admin-table tbody td.phase-col {
+/* Légende des pastilles de statut : à droite de la barre de filtres. */
+.zones-legende {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.zones-legende-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.zones-legende-item i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* ── Tableau des zones ───────────────────────────────────────────────────── */
+.admin-prog-table-container {
+  flex: 1;
+  overflow: auto;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 12px;
+}
+
+.admin-prog .admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.admin-prog .admin-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--prog-surface-2);
+  color: var(--text-secondary);
+  text-align: left;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--prog-ligne);
+  white-space: nowrap;
+}
+
+.admin-prog .admin-table thead th.phase-col,
+.admin-prog .admin-table tbody td.phase-col {
   text-align: center;
   width: 110px;
 }
 
-.admin-table tbody td {
+.admin-prog .admin-table tbody td {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
   color: var(--text-primary);
 }
 
-.admin-table tbody tr:hover {
-  background: rgba(139, 92, 246, 0.06);
+.admin-prog .admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admin-prog .admin-table tbody tr:hover {
+  background: rgba(139, 92, 246, 0.07);
+}
+
+.statut-col {
+  width: 34px;
+  text-align: center;
+}
+
+.statut-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.07);
 }
 
 .code-cell {
-  font-weight: 600;
-  color: #8b5cf6;
+  font-weight: 700;
+  /* Violet éclairci : le #8b5cf6 d'origine descendait sous 4,5:1 sur les
+     nouvelles surfaces — même famille, contraste AA. */
+  color: #a78bfa;
   white-space: nowrap;
 }
 
-.no-data {
+.admin-prog .no-data {
   text-align: center;
   color: var(--text-muted);
   padding: 30px 14px !important;
@@ -480,11 +816,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-tertiary);
+  width: 38px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--prog-ligne);
+  background: var(--prog-surface-2);
   color: var(--text-muted);
   cursor: pointer;
   font-size: 15px;
@@ -535,11 +871,22 @@
   text-align: center;
 }
 
-/* Modal */
-.modal-backdrop {
+/* Emplacement rappelé à côté du libellé de la zone. */
+.zone-type {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--prog-ligne);
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+/* ── Modales ─────────────────────────────────────────────────────────────── */
+.admin-prog .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.65);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -547,41 +894,42 @@
   padding: 20px;
 }
 
-.modal-box {
+.admin-prog .modal-box {
   width: 100%;
   max-width: 460px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 14px;
   overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
 }
 
-.modal-box.modal-large {
+.admin-prog .modal-box.modal-large {
   max-width: 680px;
 }
 
-.modal-header {
+.admin-prog .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 16px 18px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--prog-ligne);
 }
 
-.modal-header h2 {
+.admin-prog .modal-header h2 {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
+  color: #fff;
 }
 
-.modal-header h2 svg {
-  color: #8b5cf6;
+.admin-prog .modal-header h2 svg {
+  color: #a78bfa;
 }
 
-.btn-close-modal {
+.admin-prog .btn-close-modal {
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -590,11 +938,11 @@
   display: inline-flex;
 }
 
-.btn-close-modal:hover {
-  color: var(--text-primary);
+.admin-prog .btn-close-modal:hover {
+  color: #fff;
 }
 
-.modal-content {
+.admin-prog .modal-content {
   padding: 18px;
   font-size: 14px;
   line-height: 1.55;
@@ -603,35 +951,22 @@
   overflow: auto;
 }
 
-.modal-content strong {
+.admin-prog .modal-content strong {
   color: var(--text-primary);
 }
 
-.modal-footer {
+.admin-prog .modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   padding: 14px 18px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--prog-ligne);
 }
 
-/* Responsive */
-@media (max-width: 720px) {
-  .filter-select {
-    min-width: 0;
-    flex: 1;
-  }
-  .bip-row {
-    flex-direction: column;
-  }
-  .prog-cards {
-    flex-direction: column;
-  }
-}
-/* ── Fenêtre « Qui a réalisé ce travail ? » ─────────────────────────────────
+/* ── Fenêtre « Qui a réalisé ce travail ? » ──────────────────────────────────
    Ouverte APRÈS le scan du coupon : le coupon ne porte aucune identité, c'est
    ici que l'agent est désigné, avant que la phase ne soit écrite. */
-.modal-box.modal-agent {
+.admin-prog .modal-box.modal-agent {
   max-width: 460px;
 }
 
@@ -647,8 +982,8 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
+  background: var(--prog-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
 }
 
@@ -665,7 +1000,7 @@
 .designation-code {
   font-size: 16px;
   font-weight: 700;
-  color: var(--text-primary);
+  color: #fff;
 }
 
 .designation-lib {
@@ -681,9 +1016,9 @@
   align-items: flex-start;
   gap: 9px;
   padding: 9px 10px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
   cursor: pointer;
   font-size: 12.5px;
   color: var(--text-primary);
@@ -709,20 +1044,18 @@
   color: var(--text-secondary);
 }
 
-/* DESTINATION du dossier de l'inventaire, dans la modale d'initialisation.
-   Mêmes marges que le bloc proformas qui le suit : les deux blocs se lisent
-   comme une même suite de réglages de démarrage. */
+/* ── Modale d'initialisation : destination + proformas ───────────────────── */
 .init-destination {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--prog-ligne);
 }
 
 .init-destination h3 {
   margin: 0 0 4px;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
+  color: #fff;
 }
 
 .init-destination p {
@@ -738,9 +1071,9 @@
   align-items: flex-start;
   padding: 9px 10px;
   margin-bottom: 7px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -777,14 +1110,14 @@
 .init-proformas {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--prog-ligne);
 }
 
 .init-proformas h3 {
   margin: 0 0 4px;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
+  color: #fff;
 }
 
 .init-proformas p {
@@ -816,9 +1149,9 @@
 
 .init-proformas-champs input {
   padding: 7px 10px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--prog-surface-2);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 8px;
   color: var(--text-primary);
   font-size: 13px;
 }
@@ -826,151 +1159,6 @@
 .init-proformas-champs input:focus {
   outline: none;
   border-color: #f59e0b;
-}
-
-/* Barre de filtres du tableau des zones : emplacement + recherche.
-   Le filtre d'emplacement pilote AUSSI les compteurs d'avancement au-dessus. */
-.zones-filtres {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.zones-filtres .filter-select {
-  padding: 8px 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 13px;
-  min-width: 190px;
-  cursor: pointer;
-}
-
-.zones-filtres .filter-select:focus {
-  outline: none;
-  border-color: #8b5cf6;
-}
-
-.zones-compte {
-  font-size: 12px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-/* Rappel du total quand un emplacement est isolé : sans lui, on perdrait de vue
-   l'avancement réel de l'inventaire. */
-.prog-global-total {
-  margin-top: 4px;
-  font-size: 10.5px !important;
-  color: var(--text-muted);
-  opacity: 0.85;
-}
-
-/* ── Avancement par type de zone ─────────────────────────────────────────────
-   Une carte par type porté par les fiches d'inventaire (magasin, dock,
-   réserve, SAV… — tout ce que le dictionnaire déclare). Cliquer pose le
-   filtre d'emplacement du tableau. */
-.prog-types {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.prog-types-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.prog-types-head span {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.prog-types-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.prog-type-card {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 12px 14px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  cursor: pointer;
-  text-align: left;
-  color: var(--text-primary);
-  transition: border-color 0.15s, background 0.15s;
-}
-
-.prog-type-card:hover {
-  border-color: #8b5cf6;
-}
-
-.prog-type-card.actif {
-  border-color: #8b5cf6;
-  background: rgba(139, 92, 246, 0.1);
-}
-
-.prog-type-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.prog-type-nom {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.prog-type-pct {
-  font-size: 17px;
-  font-weight: 800;
-  color: #8b5cf6;
-}
-
-.prog-type-meta {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.prog-type-phases {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.prog-type-phase {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.prog-type-phase i {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
 }
 
 /* ── Zone de danger ──────────────────────────────────────────────────────────
@@ -981,9 +1169,9 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px;
-  background: var(--bg-secondary);
+  background: var(--prog-surface);
   border: 1px solid rgba(239, 68, 68, 0.55);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .danger-zone-head h2 {
@@ -1010,8 +1198,8 @@
   gap: 14px;
   flex-wrap: wrap;
   padding: 11px 12px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
+  background: var(--prog-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
 }
 
@@ -1041,7 +1229,7 @@
   align-items: center;
   gap: 6px;
   padding: 9px 16px;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -1064,11 +1252,11 @@
 
 /* En-tête de modale « danger » : l'icône et le liseré passent au rouge. */
 .modal-header-danger {
-  border-bottom-color: rgba(239, 68, 68, 0.45);
+  border-bottom-color: rgba(239, 68, 68, 0.45) !important;
 }
 
 .modal-header-danger h2 svg {
-  color: var(--danger, #ef4444);
+  color: var(--danger, #ef4444) !important;
 }
 
 /* Encart rouge dans les modales de confirmation (coche ou saisie exigée). */
@@ -1121,9 +1309,9 @@
 
 .danger-saisie input {
   padding: 9px 12px;
-  background: var(--bg-primary);
+  background: var(--prog-surface-2);
   border: 1px solid rgba(239, 68, 68, 0.45);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--text-primary);
   font-size: 14px;
   letter-spacing: 0.06em;
@@ -1135,13 +1323,34 @@
   border-color: var(--danger, #ef4444);
 }
 
-/* Emplacement rappelé à côté du libellé de la zone. */
-.zone-type {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 10.5px;
-  color: var(--text-muted);
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .admin-prog .filter-select {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .bip-row {
+    flex-direction: column;
+  }
+
+  .prog-cards {
+    flex-direction: column;
+  }
+
+  .zones-legende {
+    margin-left: 0;
+  }
+}
+
+/* ── Accessibilité : animations coupées sur demande du système ───────────── */
+@media (prefers-reduced-motion: reduce) {
+  .prog-fill,
+  .prog-ring-val,
+  .admin-prog .btn-primary,
+  .admin-prog .btn-secondary,
+  .admin-prog .btn-icon,
+  .phase-badge {
+    transition: none;
+  }
 }

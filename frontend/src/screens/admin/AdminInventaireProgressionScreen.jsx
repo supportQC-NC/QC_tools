@@ -84,6 +84,47 @@ const nomAgentPhase = (p) => {
 // une chaîne vide dans un <select> vaut « tous les emplacements ».
 const SANS_EMPLACEMENT = "__sans__";
 
+// Anneau d'avancement — même langage visuel que le tableau de bord de
+// l'inventaire : piste discrète + arc dégradé, pourcentage en HTML centré
+// (le texte SVG se laisse mal aligner/thémer).
+const RAYON_RING = 42;
+const CIRC_RING = 2 * Math.PI * RAYON_RING;
+const AnneauProgression = ({ pct, label = "avancement" }) => {
+  const borne = Math.max(0, Math.min(100, pct || 0));
+  return (
+    <div
+      className="prog-ring-jauge"
+      role="img"
+      aria-label={`${label} ${borne} %`}
+    >
+      <svg viewBox="0 0 96 96" className="prog-ring" aria-hidden="true">
+        <defs>
+          <linearGradient id="progRingGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#8b5cf6" />
+            <stop offset="100%" stopColor="#4da6ff" />
+          </linearGradient>
+        </defs>
+        <circle className="prog-ring-piste" cx="48" cy="48" r={RAYON_RING} />
+        <circle
+          className="prog-ring-val"
+          cx="48"
+          cy="48"
+          r={RAYON_RING}
+          stroke="url(#progRingGrad)"
+          strokeDasharray={CIRC_RING}
+          strokeDashoffset={CIRC_RING * (1 - borne / 100)}
+        />
+      </svg>
+      <span className="prog-ring-centre">
+        <b>
+          {borne}
+          <i>%</i>
+        </b>
+      </span>
+    </div>
+  );
+};
+
 /**
  * Avancement d'un lot de zones, mêmes règles que `computeProgress` du serveur
  * (une zone = 4 étapes depuis le 01/12/2026 : 3 phases scannées + la
@@ -816,30 +857,36 @@ const AdminInventaireProgressionScreen = () => {
               {/* Dépôt réel des .dat : la racine suit la DESTINATION choisie à
                   l'initialisation (partage STOCK ou collect_sec). C'est aussi
                   le dossier que lit l'agent d'impression (`tickOnce` recalcule
-                  la racine session par session). */}
-              {session.dossierDat && (
-                <span
-                  className="session-meta"
-                  title={
-                    session.destination === "collect_sec"
-                      ? "Dossier d'export de la société (collect_sec), surveillé par l'agent d'impression"
-                      : "Partage STOCK (RCOMMUN), surveillé par l'agent d'impression"
-                  }
-                >
-                  Dépôt (
-                  {session.destination === "collect_sec"
-                    ? "collect_sec"
-                    : "RCOMMUN"}
-                  ) : {session.dossierDat}
-                </span>
-              )}
-              {session.dossierFtp && (
-                <span
-                  className="session-meta"
-                  title="Dossier de référence sur le serveur FTP robot-documents (copie du dossier de dépôt)"
-                >
-                  Miroir FTP : {session.dossierFtp}
-                </span>
+                  la racine session par session). Repliés dans un volet : ces
+                  chemins UNC servent au diagnostic, pas au geste quotidien. */}
+              {(session.dossierDat || session.dossierFtp) && (
+                <details className="session-dossiers">
+                  <summary>Dossiers de dépôt</summary>
+                  {session.dossierDat && (
+                    <span
+                      className="session-meta"
+                      title={
+                        session.destination === "collect_sec"
+                          ? "Dossier d'export de la société (collect_sec), surveillé par l'agent d'impression"
+                          : "Partage STOCK (RCOMMUN), surveillé par l'agent d'impression"
+                      }
+                    >
+                      Dépôt (
+                      {session.destination === "collect_sec"
+                        ? "collect_sec"
+                        : "RCOMMUN"}
+                      ) : {session.dossierDat}
+                    </span>
+                  )}
+                  {session.dossierFtp && (
+                    <span
+                      className="session-meta"
+                      title="Dossier de référence sur le serveur FTP robot-documents (copie du dossier de dépôt)"
+                    >
+                      Miroir FTP : {session.dossierFtp}
+                    </span>
+                  )}
+                </details>
               )}
             </div>
             <div className="session-actions">
@@ -867,6 +914,8 @@ const AdminInventaireProgressionScreen = () => {
                   gestes du quotidien. */}
             </div>
           </div>
+
+          <h3 className="prog-groupe">Saisie des comptages</h3>
 
           {/* Bip */}
           <div className="bip-card">
@@ -931,9 +980,13 @@ const AdminInventaireProgressionScreen = () => {
               emplacement est isolé. */}
           {progress && (
             <>
+            <h3 className="prog-groupe">Avancement</h3>
             <div className="prog-cards">
               <div className="prog-global">
-                <div className="prog-global-pct">{progressFiltre.pct}%</div>
+                <AnneauProgression
+                  pct={progressFiltre.pct}
+                  label="Avancement"
+                />
                 <div className="prog-global-label">
                   {emplacement
                     ? `Avancement · ${
@@ -1050,6 +1103,8 @@ const AdminInventaireProgressionScreen = () => {
             </>
           )}
 
+          <h3 className="prog-groupe">Zones</h3>
+
           {/* Filtres du tableau */}
           <div className="zones-filtres">
             <select
@@ -1091,6 +1146,21 @@ const AdminInventaireProgressionScreen = () => {
               {filteredZones.length !== zones.length
                 ? ` sur ${zones.length}`
                 : ""}
+            </span>
+
+            {/* Légende des pastilles de statut du tableau : les couleurs ne
+                doivent pas rester à deviner (l'infobulle seule ne suffit pas). */}
+            <span className="zones-legende">
+              {["complet", "comptage", "papillonnage", "todo", "neutralisee"].map(
+                (k) => (
+                  <span key={k} className="zones-legende-item">
+                    <i style={{ background: STATUT_META[k].color }} />
+                    {k === "neutralisee"
+                      ? "Neutralisée"
+                      : STATUT_META[k].label}
+                  </span>
+                ),
+              )}
             </span>
           </div>
 
