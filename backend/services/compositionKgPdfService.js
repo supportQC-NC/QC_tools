@@ -99,8 +99,14 @@ export const genererPdfFicheComptage = async (resultat, entreprise) => {
   drawHeader();
 
   const lignes = construireLignesComptage(resultat);
+  // Une proforma par page (demande client du 01/12/2026) : les lignes arrivent
+  // triées par NUMFACT, chaque changement ouvre une nouvelle page — l'agent
+  // traite un document à la fois, sans lignes d'un autre en bas de feuille.
+  let numfactPrec = null;
   for (const l of lignes) {
-    if (y + rowH > doc.page.height - margin - 20) {
+    const changeProforma = numfactPrec !== null && l.numfact !== numfactPrec;
+    numfactPrec = l.numfact;
+    if (changeProforma || y + rowH > doc.page.height - margin - 20) {
       doc.addPage();
       y = margin;
       drawHeader();
