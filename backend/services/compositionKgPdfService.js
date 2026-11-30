@@ -8,15 +8,16 @@ import { construireLignesComptage } from "./compositionKgService.js";
 
 const COLS = [
   { key: "numfact", label: "PROFORMA", w: 55, align: "left" },
-  { key: "observ", label: "OBSERV", w: 95, align: "left" },
+  { key: "client", label: "CLIENT", w: 85, align: "left" },
+  { key: "observ", label: "OBSERV", w: 70, align: "left" },
   { key: "nl", label: "NL", w: 30, align: "center" },
   { key: "nart", label: "NART", w: 55, align: "left" },
-  { key: "designation", label: "DÉSIGNATION", w: 255, align: "left" },
+  { key: "designation", label: "DÉSIGNATION", w: 215, align: "left" },
   { key: "refKg", label: "RÉF KG", w: 55, align: "left" },
   { key: "articlesParKg", label: "ART/KG", w: 50, align: "center" },
   // Cases de saisie manuscrite : larges, c'est leur raison d'être.
-  { key: "poids", label: "POIDS", w: 90, align: "center" },
-  { key: "compte", label: "COMPTE", w: 90, align: "center" },
+  { key: "poids", label: "POIDS", w: 80, align: "center" },
+  { key: "compte", label: "COMPTE", w: 80, align: "center" },
 ];
 
 /** Tronque un texte avec … pour qu'il tienne dans maxWidth (police courante). */

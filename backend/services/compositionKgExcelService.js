@@ -245,6 +245,7 @@ export const genererExcelFicheComptage = async (resultat, entreprise) => {
   const ws = wb.addWorksheet("Fiche de comptage KG");
   ws.columns = [
     { header: "Proforma", key: "numfact", width: 12 },
+    { header: "Client", key: "client", width: 26 },
     { header: "Observ", key: "observ", width: 24 },
     { header: "NL", key: "nl", width: 8 },
     { header: "NART", key: "nart", width: 10 },
@@ -254,7 +255,7 @@ export const genererExcelFicheComptage = async (resultat, entreprise) => {
     { header: "Poids", key: "poids", width: 14 },
     { header: "Compte", key: "compte", width: 14 },
   ];
-  styliser(ws, 9);
+  styliser(ws, 10);
   const GRIS = {
     type: "pattern",
     pattern: "solid",

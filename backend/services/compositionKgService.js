@@ -434,8 +434,11 @@ export const verifierProformas = async (entreprise, numfacts) => {
  * Partagée par les exports Excel et PDF — un seul endroit décide.
  */
 export const construireLignesComptage = (resultat) => {
-  const observParProforma = new Map(
-    (resultat.proformas || []).map((p) => [p.numfact, p.texte || ""]),
+  const entetesParProforma = new Map(
+    (resultat.proformas || []).map((p) => [
+      p.numfact,
+      { client: p.nom || "", observ: p.texte || "" },
+    ]),
   );
   return [...(resultat.lignes || [])]
     .sort(
@@ -447,9 +450,11 @@ export const construireLignesComptage = (resultat) => {
       // ref_kg : la ligne EST la réf KG (lien = ses composants) ; composant :
       // le lien porte la réf KG. Dans les deux cas lien[0].qte = articles/kg.
       const premier = (l.lien || [])[0] || null;
+      const entete = entetesParProforma.get(l.numfact) || {};
       return {
         numfact: l.numfact,
-        observ: observParProforma.get(l.numfact) || "",
+        client: entete.client || "",
+        observ: entete.observ || "",
         nl: l.nl,
         nart: l.nart,
         designation: l.designation,
