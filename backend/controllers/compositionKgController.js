@@ -7,7 +7,10 @@
 // Société injectée via checkEntrepriseAccess (:nomDossierDBF -> req.entreprise).
 import asyncHandler from "../middleware/asyncHandler.js";
 import { verifierProformas } from "../services/compositionKgService.js";
-import { genererExcelCompositionKg } from "../services/compositionKgExcelService.js";
+import {
+  genererExcelCompositionKg,
+  genererExcelKgNonBipes,
+} from "../services/compositionKgExcelService.js";
 
 // "0306992, 306993 0307001" -> ["0306992", "306993", "0307001"] (max 50 :
 // au-delà c'est un usage hors écran, et chaque proforma coûte une passe cache).
@@ -44,8 +47,10 @@ const verifierCompositions = asyncHandler(async (req, res) => {
 });
 
 /**
- * @desc   Export Excel (oubliés + détail + synthèse).
- * @route  GET /api/composition-kg/:nomDossierDBF/excel?numfacts=...
+ * @desc   Export Excel. Complet par défaut (oubliés + jumelles + non bipés +
+ *         détail + synthèse) ; `?seulement=non_bipes` ne sort QUE le mode
+ *         inverse (articles couverts par une réf KG absents des proformas).
+ * @route  GET /api/composition-kg/:nomDossierDBF/excel?numfacts=...[&seulement=non_bipes]
  * @access Private (module composition_kg, read)
  */
 const exportExcel = asyncHandler(async (req, res) => {
@@ -60,7 +65,10 @@ const exportExcel = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Pas de fichier basecomp.dbf pour cette société.");
   }
-  const buffer = await genererExcelCompositionKg(resultat, entreprise);
+  const seulNonBipes = req.query.seulement === "non_bipes";
+  const buffer = seulNonBipes
+    ? await genererExcelKgNonBipes(resultat, entreprise, numfacts)
+    : await genererExcelCompositionKg(resultat, entreprise);
   const horodatage = new Date().toISOString().slice(0, 10);
   res.setHeader(
     "Content-Type",
@@ -68,7 +76,9 @@ const exportExcel = asyncHandler(async (req, res) => {
   );
   res.setHeader(
     "Content-Disposition",
-    `attachment; filename="composition_kg_${entreprise.nomDossierDBF}_${horodatage}.xlsx"`,
+    `attachment; filename="composition_kg_${
+      seulNonBipes ? "non_bipes_" : ""
+    }${entreprise.nomDossierDBF}_${horodatage}.xlsx"`,
   );
   res.send(Buffer.from(buffer));
 });

@@ -36,6 +36,36 @@ const fmtDate = (d) => {
     : date.toLocaleDateString("fr-FR");
 };
 
+// Feuille « KG non bipés » (mode inverse) — partagée entre l'export complet et
+// l'export dédié : articles couverts par une réf KG absents des proformas.
+const ajouterFeuilleNonBipes = (wb, resultat) => {
+  const ws = wb.addWorksheet("KG non bipés");
+  ws.columns = [
+    { header: "NART", key: "nart", width: 10 },
+    { header: "GENCOD", key: "gencod", width: 16 },
+    { header: "Désignation", key: "designation", width: 55 },
+    { header: "Réf KG", key: "refKg", width: 12 },
+    { header: "Articles par kg (QTE)", key: "refKgQte", width: 18 },
+    { header: "Rayon (GISM1)", key: "gism1", width: 14 },
+    { header: "Dock (GISM2)", key: "gism2", width: 14 },
+    { header: "Stock S1", key: "s1", width: 10 },
+  ];
+  styliser(ws, 8);
+  (resultat.nonBipes || []).forEach((n) => {
+    const ref = (n.refsKg || [])[0] || null;
+    ws.addRow({
+      ...n,
+      designation: n.introuvable
+        ? "(fiche article introuvable)"
+        : n.designation,
+      refKg: ref ? ref.nartKg : "",
+      refKgQte: ref ? Number(ref.qte) || 0 : null,
+      s1: n.s1 == null ? null : Number(n.s1),
+    });
+  });
+  return ws;
+};
+
 // Liens au-delà du premier (kits multi-composants).
 const fmtAutresLiens = (lien) =>
   (lien || [])
@@ -102,30 +132,7 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     });
 
   // ── 3. Mode inverse : couverts par une réf KG mais non bipés ───────────
-  const wsNonBipes = wb.addWorksheet("KG non bipés");
-  wsNonBipes.columns = [
-    { header: "NART", key: "nart", width: 10 },
-    { header: "GENCOD", key: "gencod", width: 16 },
-    { header: "Désignation", key: "designation", width: 55 },
-    { header: "Réf KG", key: "refKg", width: 12 },
-    { header: "Articles par kg (QTE)", key: "refKgQte", width: 18 },
-    { header: "Rayon (GISM1)", key: "gism1", width: 14 },
-    { header: "Dock (GISM2)", key: "gism2", width: 14 },
-    { header: "Stock S1", key: "s1", width: 10 },
-  ];
-  styliser(wsNonBipes, 8);
-  (resultat.nonBipes || []).forEach((n) => {
-    const ref = (n.refsKg || [])[0] || null;
-    wsNonBipes.addRow({
-      ...n,
-      designation: n.introuvable
-        ? "(fiche article introuvable)"
-        : n.designation,
-      refKg: ref ? ref.nartKg : "",
-      refKgQte: ref ? Number(ref.qte) || 0 : null,
-      s1: n.s1 == null ? null : Number(n.s1),
-    });
-  });
+  ajouterFeuilleNonBipes(wb, resultat);
 
   // ── 4. Détail ligne par ligne ──────────────────────────────────────────
   const LIBELLES = {
@@ -221,5 +228,24 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     } réfs composées) — généré le ${new Date().toLocaleDateString("fr-FR")}.`,
   });
 
+  return wb.xlsx.writeBuffer();
+};
+
+/**
+ * Export DÉDIÉ au mode inverse : un classeur ne contenant QUE les articles
+ * couverts par une réf KG mais absents des proformas données.
+ * @param {object} resultat — la sortie de verifierProformas()
+ * @returns {Promise<Buffer>}
+ */
+export const genererExcelKgNonBipes = async (resultat, entreprise, numfacts) => {
+  const wb = new ExcelJS.Workbook();
+  wb.created = new Date();
+  const ws = ajouterFeuilleNonBipes(wb, resultat);
+  ws.addRow({});
+  ws.addRow({
+    nart: `${(resultat.nonBipes || []).length} article(s) avec réf KG non bipé(s) — proformas vérifiées : ${(numfacts || []).join(", ")} — ${
+      entreprise.nomComplet || entreprise.nomDossierDBF
+    }, généré le ${new Date().toLocaleDateString("fr-FR")}.`,
+  });
   return wb.xlsx.writeBuffer();
 };

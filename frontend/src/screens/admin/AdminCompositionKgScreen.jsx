@@ -170,7 +170,8 @@ const AdminCompositionKgScreen = () => {
 
   // Téléchargement de l'Excel (cookie JWT → fetch + blob, comme les autres
   // écrans ; window.open passerait mais perdrait le message d'erreur).
-  const exporterExcel = async () => {
+  // `seulNonBipes` : classeur dédié au mode inverse (?seulement=non_bipes).
+  const exporterExcel = async (seulNonBipes = false) => {
     setErreur("");
     if (!numfacts) {
       setErreur("Saisissez au moins un numéro de proforma.");
@@ -179,7 +180,9 @@ const AdminCompositionKgScreen = () => {
     setExcelLoading(true);
     try {
       const res = await fetch(
-        `${BASE_URL}/api/composition-kg/${nomDossierDBF}/excel?numfacts=${encodeURIComponent(numfacts)}`,
+        `${BASE_URL}/api/composition-kg/${nomDossierDBF}/excel?numfacts=${encodeURIComponent(numfacts)}${
+          seulNonBipes ? "&seulement=non_bipes" : ""
+        }`,
         { credentials: "include" },
       );
       if (!res.ok) {
@@ -196,7 +199,7 @@ const AdminCompositionKgScreen = () => {
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;
-      a.download = `composition_kg_${nomDossierDBF}.xlsx`;
+      a.download = `composition_kg_${seulNonBipes ? "non_bipes_" : ""}${nomDossierDBF}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -263,15 +266,28 @@ const AdminCompositionKgScreen = () => {
                 {isFetching ? "Vérification…" : "Vérifier"}
               </button>
               {data && (
-                <button
-                  className="ckg-btn-secondary"
-                  onClick={exporterExcel}
-                  disabled={excelLoading}
-                  title="Classeur Excel : Oubliés (avec proforma + n° de ligne), Réf KG via jumelle, KG non bipés, Détail des lignes, Synthèse."
-                >
-                  <HiDownload />
-                  {excelLoading ? "Export…" : "Exporter Excel (oubliés + détail)"}
-                </button>
+                <>
+                  <button
+                    className="ckg-btn-secondary"
+                    onClick={() => exporterExcel(false)}
+                    disabled={excelLoading}
+                    title="Classeur Excel complet : Oubliés (avec proforma + n° de ligne), Réf KG via jumelle, KG non bipés, Détail des lignes, Synthèse."
+                  >
+                    <HiDownload />
+                    {excelLoading ? "Export…" : "Exporter Excel (complet)"}
+                  </button>
+                  <button
+                    className="ckg-btn-secondary"
+                    onClick={() => exporterExcel(true)}
+                    disabled={excelLoading}
+                    title="Classeur Excel ne contenant QUE les KG non bipés : les articles couverts par une réf KG dans basecomp mais absents des proformas saisies."
+                  >
+                    <HiDownload />
+                    {excelLoading
+                      ? "Export…"
+                      : `Exporter KG non bipés seuls (${(data.nonBipes || []).length})`}
+                  </button>
+                </>
               )}
             </div>
             {erreur && <p className="ckg-erreur">{erreur}</p>}
