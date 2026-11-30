@@ -152,6 +152,9 @@ const CelluleGencode = ({ ligne }) => {
  */
 const LigneTableau = React.memo(function LigneTableau({
   l,
+  // Nombre total de lignes de LA zone de cette ligne (NL affiché « 3/13 »).
+  // Primitive, pour ne pas casser la mémoïsation.
+  nlTotal,
   resolution,
   onChange,
   onSave,
@@ -205,9 +208,16 @@ const LigneTableau = React.memo(function LigneTableau({
       <td className="zone-cell">{l.zoneType || "—"}</td>
       {/* NL = `ordre`, posé par le watcher depuis la numérotation de
           construireLignes (n = index + 1) : c'est LE numéro imprimé sur la
-          fiche de contrôle. Les anciennes lignes sans ordre affichent « — »
-          plutôt qu'un faux 0. */}
-      <td className="nl-cell">{Number(l.ordre) > 0 ? l.ordre : "—"}</td>
+          fiche de contrôle — affiché « 3/13 » avec le total de lignes de la
+          zone (demande client du 30/11/2026). Les anciennes lignes sans ordre
+          affichent « — » plutôt qu'un faux 0. */}
+      <td className="nl-cell">
+        {Number(l.ordre) > 0
+          ? nlTotal > 0
+            ? `${l.ordre}/${nlTotal}`
+            : l.ordre
+          : "—"}
+      </td>
       <td className="mono">
         <CelluleCodeBipe ligne={l} />
       </td>
@@ -548,6 +558,25 @@ const AdminBipagesScreen = () => {
   // React.memo des <LigneTableau>).
   const lignesRef = useRef([]);
   lignesRef.current = lignes;
+
+  // Total de lignes PAR ZONE, pour afficher le NL en « 3/13 ». On prend le
+  // max(nb de lignes chargées, plus grand ordre) : identique quand la zone est
+  // complète à l'écran, et jamais inférieur au NL affiché quand un filtre de
+  // recherche cache une partie des lignes.
+  const totauxParZone = useMemo(() => {
+    const m = new Map();
+    lignes.forEach((l) => {
+      const cle = `${l.zoneCode}||${l.zoneType || ""}`;
+      const e = m.get(cle) || { nb: 0, maxOrdre: 0 };
+      e.nb += 1;
+      const o = Number(l.ordre) || 0;
+      if (o > e.maxOrdre) e.maxOrdre = o;
+      m.set(cle, e);
+    });
+    const totaux = new Map();
+    m.forEach((e, cle) => totaux.set(cle, Math.max(e.nb, e.maxOrdre)));
+    return totaux;
+  }, [lignes]);
 
   const active = data?.active;
   const types = data?.types || [];
@@ -1673,6 +1702,11 @@ const AdminBipagesScreen = () => {
                     <LigneTableau
                       key={l._id}
                       l={l}
+                      nlTotal={
+                        totauxParZone.get(
+                          `${l.zoneCode}||${l.zoneType || ""}`,
+                        ) || 0
+                      }
                       resolution={enResolution.has(l._id)}
                       onChange={updateLocal}
                       onSave={saveLine}
