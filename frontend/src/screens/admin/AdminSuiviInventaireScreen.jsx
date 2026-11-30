@@ -268,9 +268,11 @@ const AdminSuiviInventaireScreen = () => {
     }
     if (!rythme) return null;
 
-    const joursRestants = Math.ceil(restantes / rythme);
+    const joursRestants = restantes / rythme;
     // Au-delà d'un an, la date n'informe plus personne.
     if (joursRestants > 365) return { rythme, horsPortee: true };
+    // Projection SANS arrondi au jour (demande client du 30/11/2026) : la
+    // fraction de jour donne l'HEURE estimée, affichée avec la date.
     return { rythme, date: new Date(maintenant + joursRestants * JOUR_MS) };
   }, [zones, minute]);
 
@@ -510,6 +512,11 @@ const AdminSuiviInventaireScreen = () => {
                           weekday: "long",
                           day: "numeric",
                           month: "long",
+                        })}{" "}
+                        vers{" "}
+                        {eta.date.toLocaleTimeString("fr-FR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
                         })}
                       </b>
                     </>
