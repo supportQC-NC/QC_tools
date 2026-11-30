@@ -88,7 +88,15 @@ export const construireBilan = async (
   // ── Progression (mêmes règles que computeProgress : neutralisées exclues) ──
   const toutes = session.zones || [];
   const actives = toutes.filter((z) => !z.neutralisee);
-  const parPhase = { papillonnage: 0, bipage: 0, controle: 0 };
+  const parPhase = { papillonnage: 0, bipage: 0, controle: 0, verification: 0 };
+  // VÉRIFICATION CONTRÔLE (01/12/2026) : 4e étape comptée dans l'avancement.
+  // Son état vit au niveau session, par paire (code, type). « completes » /
+  // « entamees » restent sur les 3 phases SCANNÉES (état du terrain).
+  const verifSet = new Set(
+    (session.verificationsControle || []).map(
+      (v) => `${v.code}||${v.type || ""}`,
+    ),
+  );
   let completes = 0;
   let entamees = 0;
   for (const z of actives) {
@@ -99,11 +107,16 @@ export const construireBilan = async (
         n += 1;
       }
     }
+    if (verifSet.has(`${z.code}||${z.type || ""}`)) parPhase.verification += 1;
     if (n === PHASES.length) completes += 1;
     else if (n > 0) entamees += 1;
   }
-  const totalPhases = actives.length * PHASES.length;
-  const faites = parPhase.papillonnage + parPhase.bipage + parPhase.controle;
+  const totalPhases = actives.length * (PHASES.length + 1);
+  const faites =
+    parPhase.papillonnage +
+    parPhase.bipage +
+    parPhase.controle +
+    parPhase.verification;
 
   // ── Collectes : comptage, temps, agents, zones recomptées ────────────────
   const collectes = await InventaireCollecte.find({

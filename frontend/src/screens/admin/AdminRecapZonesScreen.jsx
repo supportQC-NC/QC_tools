@@ -251,11 +251,12 @@ const AdminRecapZonesScreen = () => {
     return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr"));
   }, [zonesAvecStatut]);
 
-  // Avancement par emplacement (mêmes règles que le serveur) : affiché dans
-  // le bandeau pour lire d'un coup d'œil où en est CHAQUE emplacement.
+  // Avancement par emplacement (mêmes règles que le serveur, vérification
+  // contrôle comprise) : affiché dans le bandeau pour lire d'un coup d'œil où
+  // en est CHAQUE emplacement.
   const parEmplacement = useMemo(
-    () => progressionParEmplacement(zones),
-    [zones],
+    () => progressionParEmplacement(zones, session?.verificationsControle),
+    [zones, session],
   );
 
   const zonesFiltrees = useMemo(() => {

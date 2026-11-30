@@ -45,10 +45,15 @@ import "./AdminProgressionScreen.css";
 const POLL = 15000;
 
 const PHASES = ["papillonnage", "bipage", "controle"];
+// ÉTAPES = PHASES + la VÉRIFICATION CONTRÔLE (01/12/2026), comptée dans
+// l'avancement mais hors PHASES (qui pilote les colonnes de toggles et les
+// coupons — la vérification se marque depuis le Détail des bipages).
+const ETAPES = [...PHASES, "verification"];
 const PHASE_META = {
   papillonnage: { label: "Papillonnage", color: "#8b5cf6" },
   bipage: { label: "Bipage", color: "#4da6ff" },
   controle: { label: "Contrôle", color: "#4ade80" },
+  verification: { label: "Vérif contrôle", color: "#38bdf8" },
 };
 
 // Statut d'avancement d'une zone (même règle que le récap par zone) :
@@ -81,24 +86,28 @@ const SANS_EMPLACEMENT = "__sans__";
 
 /**
  * Avancement d'un lot de zones, mêmes règles que `computeProgress` du serveur
- * (une zone = 3 phases ; les zones NEUTRALISÉES ne comptent pas). Recalculé
+ * (une zone = 4 étapes depuis le 01/12/2026 : 3 phases scannées + la
+ * vérification contrôle ; les zones NEUTRALISÉES ne comptent pas). Recalculé
  * ici pour que le filtre d'emplacement fasse bouger les compteurs sans
- * aller-retour serveur.
+ * aller-retour serveur. `verifControle` = la Map (code||type → entrée) bâtie
+ * depuis session.verificationsControle.
  */
-const calculerProgression = (lot) => {
-  const compteurs = { papillonnage: 0, bipage: 0, controle: 0 };
+const calculerProgression = (lot, verifControle) => {
+  const compteurs = { papillonnage: 0, bipage: 0, controle: 0, verification: 0 };
   const actives = lot.filter((z) => !z.neutralisee);
   actives.forEach((z) => {
     PHASES.forEach((ph) => {
       if (z[ph]?.fait) compteurs[ph] += 1;
     });
+    if (verifControle?.has(`${z.code}||${z.type || ""}`))
+      compteurs.verification += 1;
   });
   const totalZones = actives.length;
   const zonesNeutralisees = lot.length - actives.length;
-  const totalPhases = totalZones * PHASES.length;
-  const faites = PHASES.reduce((t, ph) => t + compteurs[ph], 0);
+  const totalPhases = totalZones * ETAPES.length;
+  const faites = ETAPES.reduce((t, ph) => t + compteurs[ph], 0);
   const parPhase = {};
-  PHASES.forEach((ph) => {
+  ETAPES.forEach((ph) => {
     parPhase[ph] = {
       faites: compteurs[ph],
       total: totalZones,
@@ -334,8 +343,8 @@ const AdminInventaireProgressionScreen = () => {
   // que le serveur (une zone = 3 phases) : sans ça, filtrer sur le dock
   // laisserait un pourcentage global qui ne parle de rien.
   const progressFiltre = useMemo(
-    () => calculerProgression(zonesEmplacement),
-    [zonesEmplacement],
+    () => calculerProgression(zonesEmplacement, verifControle),
+    [zonesEmplacement, verifControle],
   );
 
   // Avancement PAR TYPE DE ZONE. Les types viennent des fiches d'inventaire
@@ -351,9 +360,9 @@ const AdminInventaireProgressionScreen = () => {
       groupes.get(key).push(z);
     });
     return [...groupes.entries()]
-      .map(([key, lot]) => ({ key, ...calculerProgression(lot) }))
+      .map(([key, lot]) => ({ key, ...calculerProgression(lot, verifControle) }))
       .sort((a, b) => a.key.localeCompare(b.key, "fr", { numeric: true }));
-  }, [zones]);
+  }, [zones, verifControle]);
 
   // La ventilation n'apporte rien quand toutes les zones partagent le même
   // type (ou n'en ont aucun) : on ne l'affiche qu'à partir de deux types.
@@ -952,7 +961,7 @@ const AdminInventaireProgressionScreen = () => {
                 </div>
               </div>
               <div className="prog-bars">
-                {PHASES.map((ph) => (
+                {ETAPES.map((ph) => (
                   <ProgressBar
                     key={ph}
                     label={PHASE_META[ph].label}
@@ -1019,7 +1028,7 @@ const AdminInventaireProgressionScreen = () => {
                             }`}
                         </div>
                         <div className="prog-type-phases">
-                          {PHASES.map((ph) => (
+                          {ETAPES.map((ph) => (
                             <span
                               key={ph}
                               className="prog-type-phase"

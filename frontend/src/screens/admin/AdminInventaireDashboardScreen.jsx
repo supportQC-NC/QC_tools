@@ -63,6 +63,11 @@ const PHASES = [
   { cle: "bipage", label: "Bipage", couleur: "#8b5cf6" },
   { cle: "controle", label: "Contrôle", couleur: "#22c55e" },
 ];
+// VÉRIFICATION CONTRÔLE (01/12/2026) : 4e étape comptée dans l'avancement,
+// mais HORS de PHASES — celui-ci pilote aussi les courbes d'historique, qui
+// lisent les `at` portés par les ZONES, alors que la vérification vit au
+// niveau session (paires code+type, marquées depuis le Détail des bipages).
+const VERIF = { cle: "verification", label: "Vérif contrôle", couleur: "#38bdf8" };
 
 // Couleurs des graphiques — validées contre le fond sombre (#12121a) avec le
 // validateur data-viz le 30/10/2026 :
@@ -263,7 +268,14 @@ const AdminInventaireDashboardScreen = () => {
   // une requête de moins, et un seul jeu de chiffres à l'écran.
   const stats = useMemo(() => {
     const total = zones.length;
-    const parPhase = { papillonnage: 0, bipage: 0, controle: 0 };
+    const parPhase = { papillonnage: 0, bipage: 0, controle: 0, verification: 0 };
+    // Vérification contrôle : 4e étape, portée par la session (code+type).
+    // « completes » / « entamées » restent sur les 3 phases scannées (terrain).
+    const verifSet = new Set(
+      (doc?.verificationsControle || []).map(
+        (v) => `${v.code}||${v.type || ""}`,
+      ),
+    );
     let completes = 0;
     let entamees = 0;
 
@@ -275,12 +287,18 @@ const AdminInventaireDashboardScreen = () => {
           n += 1;
         }
       });
+      if (verifSet.has(`${z.code}||${z.type || ""}`))
+        parPhase.verification += 1;
       if (n === PHASES.length) completes += 1;
       else if (n > 0) entamees += 1;
     });
 
-    const faites = parPhase.papillonnage + parPhase.bipage + parPhase.controle;
-    const totalPhases = total * PHASES.length;
+    const faites =
+      parPhase.papillonnage +
+      parPhase.bipage +
+      parPhase.controle +
+      parPhase.verification;
+    const totalPhases = total * (PHASES.length + 1);
 
     return {
       total,
@@ -290,7 +308,7 @@ const AdminInventaireDashboardScreen = () => {
       parPhase,
       pct: totalPhases ? Math.round((faites / totalPhases) * 100) : 0,
     };
-  }, [zones]);
+  }, [zones, doc]);
 
   // ── Projection de fin ──
   // Date de complétion d'une zone = le moment où sa DERNIÈRE phase a été faite
@@ -783,10 +801,11 @@ const AdminInventaireDashboardScreen = () => {
           <h2>Avancement par phase</h2>
           <p className="invd-carte-aide">
             Les trois phases sont indépendantes : une zone peut être contrôlée
-            avant d'être papillonnée.
+            avant d'être papillonnée. La vérification contrôle se marque depuis
+            le Détail des bipages (zone filtrée), sans code-barres.
           </p>
           <div className="invd-phases">
-            {PHASES.map((p) => {
+            {[...PHASES, VERIF].map((p) => {
               const faites = stats.parPhase[p.cle];
               const pct = stats.total
                 ? Math.round((faites / stats.total) * 100)

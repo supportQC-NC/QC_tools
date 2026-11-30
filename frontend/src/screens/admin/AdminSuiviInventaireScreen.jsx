@@ -32,6 +32,7 @@ import { getSocket } from "../../socketClient";
 import Horloge from "../../components/Global/Horloge";
 import {
   PHASES,
+  ETAPES,
   PHASE_META,
   STATUTS,
   ORDRE_STATUTS,
@@ -161,11 +162,16 @@ const AdminSuiviInventaireScreen = () => {
   const zones = useMemo(() => session?.zones || [], [session]);
 
   // Avancement global + ventilation par emplacement, recalculés sur les mêmes
-  // règles que le serveur (une zone = 3 phases, neutralisées exclues).
-  const global = useMemo(() => calculerProgression(zones), [zones]);
+  // règles que le serveur (une zone = 4 étapes depuis le 01/12/2026 : les
+  // 3 phases scannées + la vérification contrôle, neutralisées exclues).
+  const verifications = session?.verificationsControle;
+  const global = useMemo(
+    () => calculerProgression(zones, verifications),
+    [zones, verifications],
+  );
   const parEmplacement = useMemo(
-    () => progressionParEmplacement(zones),
-    [zones],
+    () => progressionParEmplacement(zones, verifications),
+    [zones, verifications],
   );
 
   // ── Temps réel par socket ──
@@ -453,9 +459,10 @@ const AdminSuiviInventaireScreen = () => {
                     global.zonesNeutralisees > 1 ? "s" : ""
                   })`}
               </div>
-              {/* Détail par phase, en barres : les trois jalons du parcours. */}
+              {/* Détail par étape, en barres : les 3 phases scannées + la
+                  vérification contrôle (marquée depuis le Détail des bipages). */}
               <div className="si-global-phases">
-                {PHASES.map((ph) => (
+                {ETAPES.map((ph) => (
                   <div key={ph} className="si-phase">
                     <div className="si-phase-head">
                       <span>{PHASE_META[ph].label}</span>
@@ -492,7 +499,14 @@ const AdminSuiviInventaireScreen = () => {
                   title="Projection calculée sur le rythme de zones complétées des 7 derniers jours (jours sans comptage compris). Repli sur le rythme depuis le début si la semaine écoulée est vide."
                 >
                   {eta.terminee ? (
-                    <>Toutes les zones sont complètes.</>
+                    global.pct < 100 ? (
+                      <>
+                        Toutes les zones sont complètes — reste la vérification
+                        contrôle.
+                      </>
+                    ) : (
+                      <>Toutes les zones sont complètes et vérifiées.</>
+                    )
                   ) : eta.enAttente ? (
                     <>
                       Fin estimée : calculée dès les premières zones complètes.
@@ -547,7 +561,7 @@ const AdminSuiviInventaireScreen = () => {
                   {t.totalZones > 1 ? "s" : ""}
                 </div>
                 <div className="si-empl-phases">
-                  {PHASES.map((ph) => (
+                  {ETAPES.map((ph) => (
                     <span
                       key={ph}
                       className="si-empl-phase"

@@ -118,6 +118,8 @@ const inventaireBilanSchema = new mongoose.Schema(
         papillonnage: { type: Number, default: 0 },
         bipage: { type: Number, default: 0 },
         controle: { type: Number, default: 0 },
+        // Vérification contrôle (01/12/2026) — 4e étape, comptée dans pct.
+        verification: { type: Number, default: 0 },
       },
     },
 
