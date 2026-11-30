@@ -190,16 +190,58 @@ const fmtDate = (d) =>
       })
     : "—";
 
-/** Compteur principal. `ton` teinte la pastille d'icône (accent/ok/warn). */
+/** Compteur principal. `ton` teinte la valeur (ok/warn). */
 const Kpi = ({ label, valeur, ton = "", icone, aide }) => (
   <div className={`invd-kpi ${ton ? `invd-kpi-${ton}` : ""}`.trim()} title={aide || ""}>
-    <span className="invd-kpi-ico">{icone || <HiChartPie />}</span>
-    <span className="invd-kpi-corps">
-      <span className="invd-kpi-val">{valeur}</span>
+    <span className="invd-kpi-tete">
+      <span className="invd-kpi-ico">{icone || <HiChartPie />}</span>
       <span className="invd-kpi-lbl">{label}</span>
     </span>
+    <span className="invd-kpi-val">{valeur}</span>
   </div>
 );
+
+/* Anneau de progression du hero : SVG pur, piste + arc dégradé. Le pourcentage
+   est posé en HTML au centre (le texte SVG se laisse mal aligner/thémer). */
+const RAYON_RING = 42;
+const CIRC_RING = 2 * Math.PI * RAYON_RING;
+const Anneau = ({ pct }) => {
+  const borne = Math.max(0, Math.min(100, pct));
+  return (
+    <div
+      className="invd-hero-jauge"
+      role="img"
+      aria-label={`Avancement global ${borne} %`}
+      title="Part des étapes faites sur l'ensemble des zones (4 étapes par zone : papillonnage, bipage, contrôle, vérification)."
+    >
+      <svg viewBox="0 0 96 96" className="invd-ring" aria-hidden="true">
+        <defs>
+          <linearGradient id="invdRingGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#4da6ff" />
+            <stop offset="100%" stopColor="#8b5cf6" />
+          </linearGradient>
+        </defs>
+        <circle className="invd-ring-piste" cx="48" cy="48" r={RAYON_RING} />
+        <circle
+          className="invd-ring-val"
+          cx="48"
+          cy="48"
+          r={RAYON_RING}
+          stroke="url(#invdRingGrad)"
+          strokeDasharray={CIRC_RING}
+          strokeDashoffset={CIRC_RING * (1 - borne / 100)}
+        />
+      </svg>
+      <span className="invd-ring-centre">
+        <b>
+          {borne}
+          <i>%</i>
+        </b>
+        <span>avancement</span>
+      </span>
+    </div>
+  );
+};
 
 const Barre = ({ pct, couleur }) => (
   <span className="invd-bar">
@@ -533,17 +575,18 @@ const AdminInventaireDashboardScreen = () => {
 
   return (
     <div className="invd-screen">
-      {/* ── Hero : identité de l'inventaire + avancement global ──────────── */}
+      {/* ── Hero : identité de l'inventaire + avancement global ──────────────
+          Le NOM de l'inventaire est le titre — c'est lui que l'écran mural doit
+          faire lire, pas « Tableau de bord ». L'avancement global est porté par
+          un anneau à droite (le %), la projection de fin par le bandeau du bas. */}
       <header className="invd-hero">
-        <div className="invd-hero-ligne">
-          <span className="invd-hero-ico">
-            <HiChartPie />
-          </span>
+        <div className="invd-hero-corps">
           <div className="invd-hero-textes">
-            <h1>Tableau de bord de l'inventaire</h1>
+            <p className="invd-surtitre">Tableau de bord · Inventaire</p>
+            <h1>{doc.nom || "Inventaire en cours"}</h1>
             <p className="invd-sous">
-              <b>{doc.nom || "Inventaire en cours"}</b> · démarré le{" "}
-              {fmtDate(doc.createdAt)}
+              Démarré le {fmtDate(doc.createdAt)} ·{" "}
+              {fmtInt(stats.total)} zone{stats.total > 1 ? "s" : ""}
             </p>
           </div>
           <button
@@ -554,54 +597,41 @@ const AdminInventaireDashboardScreen = () => {
           >
             <HiRefresh className={enCours ? "invd-spin" : ""} />
           </button>
+          <Anneau pct={stats.pct} />
         </div>
-        <div
-          className="invd-hero-prog"
-          title="Part des phases faites sur l'ensemble des zones (3 phases par zone)."
-        >
-          <div className="invd-hero-prog-tete">
-            <span>Avancement global</span>
-            <b>{stats.pct} %</b>
-          </div>
-          <span className="invd-bar invd-hero-bar">
-            <span
-              className="invd-bar-fill invd-hero-fill"
-              style={{ width: `${Math.max(0, Math.min(100, stats.pct))}%` }}
-            />
-          </span>
-          {/* Projection de fin : LE chiffre mobilisateur sur un écran partagé.
-              Rythme = zones complètes des 7 derniers jours (voir le useMemo). */}
-          {eta && (
-            <p
-              className="invd-hero-eta"
-              title="Projection calculée sur le rythme de zones complétées des 7 derniers jours (jours sans comptage compris). Repli sur le rythme depuis le début si la semaine écoulée est vide."
-            >
-              {eta.terminee ? (
-                <>Toutes les zones sont complètes.</>
-              ) : eta.enAttente ? (
-                <>Fin estimée : calculée dès les premières zones complètes.</>
-              ) : eta.horsPortee ? (
-                <>Rythme actuel trop faible pour estimer une date de fin.</>
-              ) : (
-                <>
-                  Au rythme actuel (
-                  {eta.rythme.toLocaleString("fr-FR", {
-                    maximumFractionDigits: 1,
-                  })}{" "}
-                  zone{eta.rythme >= 2 ? "s" : ""} complète
-                  {eta.rythme >= 2 ? "s" : ""}/jour), fin estimée{" "}
-                  <b>
-                    {eta.date.toLocaleDateString("fr-FR", {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    })}
-                  </b>
-                </>
-              )}
-            </p>
-          )}
-        </div>
+        {/* Projection de fin : LE chiffre mobilisateur sur un écran partagé.
+            Rythme = zones complètes des 7 derniers jours (voir le useMemo). */}
+        {eta && (
+          <p
+            className="invd-hero-eta"
+            title="Projection calculée sur le rythme de zones complétées des 7 derniers jours (jours sans comptage compris). Repli sur le rythme depuis le début si la semaine écoulée est vide."
+          >
+            <HiClock aria-hidden="true" />
+            {eta.terminee ? (
+              <>Toutes les zones sont complètes.</>
+            ) : eta.enAttente ? (
+              <>Fin estimée : calculée dès les premières zones complètes.</>
+            ) : eta.horsPortee ? (
+              <>Rythme actuel trop faible pour estimer une date de fin.</>
+            ) : (
+              <>
+                Au rythme actuel (
+                {eta.rythme.toLocaleString("fr-FR", {
+                  maximumFractionDigits: 1,
+                })}{" "}
+                zone{eta.rythme >= 2 ? "s" : ""} complète
+                {eta.rythme >= 2 ? "s" : ""}/jour), fin estimée{" "}
+                <b>
+                  {eta.date.toLocaleDateString("fr-FR", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  })}
+                </b>
+              </>
+            )}
+          </p>
+        )}
       </header>
 
       {/* ── Compteurs principaux ─────────────────────────────────────────── */}
@@ -664,17 +694,23 @@ const AdminInventaireDashboardScreen = () => {
             rouge = plus rien depuis 30 min (zone probablement oubliée, le
             verrou empêche les autres de la reprendre). Données rafraîchies par
             le polling du suivi bipage (60 s), libellés par l'horloge locale. */}
+        <h3 className="invd-groupe">En direct</h3>
         <section className="invd-carte invd-carte-large">
-          <h2>
-            Activité en direct
-            <span className="invd-live-compte">
-              {zonesEnCours.length
-                ? `${fmtInt(zonesEnCours.length)} zone${
-                    zonesEnCours.length > 1 ? "s" : ""
-                  } ouverte${zonesEnCours.length > 1 ? "s" : ""}`
-                : "actualisé toutes les 60 s"}
-            </span>
-          </h2>
+          <header className="invd-carte-tete">
+            <h2>
+              Activité en direct
+              <span className="invd-live-compte">
+                {zonesEnCours.length
+                  ? `${fmtInt(zonesEnCours.length)} zone${
+                      zonesEnCours.length > 1 ? "s" : ""
+                    } ouverte${zonesEnCours.length > 1 ? "s" : ""}`
+                  : "actualisé toutes les 60 s"}
+              </span>
+            </h2>
+            <Link className="invd-lien" to="/admin/suivi-bipage">
+              Suivi du bipage <HiArrowRight />
+            </Link>
+          </header>
           <p className="invd-carte-aide">
             Zones actuellement ouvertes sur un collecteur, activité la plus
             récente d'abord. Une zone <b>silencieuse</b> n'a rien scanné depuis
@@ -748,10 +784,9 @@ const AdminInventaireDashboardScreen = () => {
               </tbody>
             </table>
           )}
-          <Link className="invd-lien" to="/admin/suivi-bipage">
-            Voir le suivi du bipage <HiArrowRight />
-          </Link>
         </section>
+
+        <h3 className="invd-groupe">Avancement</h3>
 
         {/* ── Progression dans le temps ─────────────────────────────────────
             La question du pilotage : avance-t-on, et à quel rythme ? Trois
@@ -760,7 +795,9 @@ const AdminInventaireDashboardScreen = () => {
             prend du retard sur les autres. */}
         {serieCumulative.length > 1 && (
           <section className="invd-carte invd-carte-large">
-            <h2>Progression dans le temps</h2>
+            <header className="invd-carte-tete">
+              <h2>Progression dans le temps</h2>
+            </header>
             <p className="invd-carte-aide">
               Nombre cumulé de zones ayant franchi chaque phase, jour par jour
               (sur {fmtInt(stats.total)} zones).
@@ -798,7 +835,9 @@ const AdminInventaireDashboardScreen = () => {
 
         {/* ── Avancement par phase ──────────────────────────────────────── */}
         <section className="invd-carte">
-          <h2>Avancement par phase</h2>
+          <header className="invd-carte-tete">
+            <h2>Avancement par phase</h2>
+          </header>
           <p className="invd-carte-aide">
             Les trois phases sont indépendantes : une zone peut être contrôlée
             avant d'être papillonnée. La vérification contrôle se marque depuis
@@ -830,7 +869,12 @@ const AdminInventaireDashboardScreen = () => {
 
         {/* ── État des zones ────────────────────────────────────────────── */}
         <section className="invd-carte">
-          <h2>Zones</h2>
+          <header className="invd-carte-tete">
+            <h2>Zones</h2>
+            <Link className="invd-lien" to="/admin/recap-zones">
+              Récap par zone <HiArrowRight />
+            </Link>
+          </header>
           <p className="invd-carte-aide">
             Une zone est <b>complète</b> quand ses trois phases sont faites.
           </p>
@@ -900,14 +944,16 @@ const AdminInventaireDashboardScreen = () => {
               </BarChart>
             </ResponsiveContainer>
           )}
-          <Link className="invd-lien" to="/admin/recap-zones">
-            Voir le récap par zone <HiArrowRight />
-          </Link>
         </section>
 
         {/* ── Comptages déposés ─────────────────────────────────────────── */}
         <section className="invd-carte">
-          <h2>Comptages</h2>
+          <header className="invd-carte-tete">
+            <h2>Comptages</h2>
+            <Link className="invd-lien" to="/admin/suivi-bipage">
+              Suivi du bipage <HiArrowRight />
+            </Link>
+          </header>
           <p className="invd-carte-aide">
             Zones ouvertes au collecteur. Une zone « en cours » n'a pas encore
             été déposée.
@@ -949,16 +995,18 @@ const AdminInventaireDashboardScreen = () => {
               </BarChart>
             </ResponsiveContainer>
           )}
-          <Link className="invd-lien" to="/admin/suivi-bipage">
-            Voir le suivi du bipage <HiArrowRight />
-          </Link>
         </section>
         {/* ── Proformas intégrées par zone ──────────────────────────────────
             Les zones comptées SANS collecteur (papier → proforma ERP → import).
             Une zone qui n'apparaît qu'ici n'a jamais vu de douchette : bon à
             savoir au moment de juger ses écarts. */}
         <section className="invd-carte">
-          <h2>Proformas intégrées par zone</h2>
+          <header className="invd-carte-tete">
+            <h2>Proformas intégrées</h2>
+            <Link className="invd-lien" to="/admin/inventaire-progression">
+              Importer (Progression) <HiArrowRight />
+            </Link>
+          </header>
           <p className="invd-carte-aide">
             Comptages importés depuis une proforma de l'ERP (zones comptées sans
             collecteur). Les déductions comptent en négatif dans les unités.
@@ -1040,10 +1088,9 @@ const AdminInventaireDashboardScreen = () => {
               )}
             </>
           )}
-          <Link className="invd-lien" to="/admin/inventaire-progression">
-            Importer une proforma (Progression) <HiArrowRight />
-          </Link>
         </section>
+
+        <h3 className="invd-groupe">Qualité du comptage</h3>
 
         {/* ── Zones les plus retouchées ─────────────────────────────────────
             Ce que l'écran cherche : où le comptage a demandé le plus de
@@ -1052,7 +1099,9 @@ const AdminInventaireDashboardScreen = () => {
             regroupement par emplacement dit si le problème est au DOCK ou au
             MAGASIN. */}
         <section className="invd-carte invd-carte-large">
-          <h2>Zones les plus retouchées</h2>
+          <header className="invd-carte-tete">
+            <h2>Zones les plus retouchées</h2>
+          </header>
           <p className="invd-carte-aide">
             Lignes <b>ajoutées</b> depuis l'écran ou <b>corrigées</b> (NART ou
             quantité), par emplacement. La <b>part</b> compte autant que le
@@ -1163,7 +1212,9 @@ const AdminInventaireDashboardScreen = () => {
             c'est la requête la plus lourde de la page. Elle a son propre état
             de chargement et n'empêche pas le reste de s'afficher. */}
         <section className="invd-carte invd-carte-large">
-          <h2>Écarts de stock par zone</h2>
+          <header className="invd-carte-tete">
+            <h2>Écarts de stock par zone</h2>
+          </header>
           <p className="invd-carte-aide">
             <b>Écart</b> = quantité comptée − stock théorique, valorisé au prix
             d'achat. Un <span className="invd-ec-moins">manquant</span> est
@@ -1337,9 +1388,16 @@ const AdminInventaireDashboardScreen = () => {
           </div>
         </section>
 
+        <h3 className="invd-groupe">Équipe</h3>
+
         {/* ── Agents de l'inventaire ────────────────────────────────────── */}
         <section className="invd-carte invd-carte-large">
-          <h2>Agents de l'inventaire</h2>
+          <header className="invd-carte-tete">
+            <h2>Agents de l'inventaire</h2>
+            <Link className="invd-lien" to="/admin/agents-inventaire">
+              Tous les agents <HiArrowRight />
+            </Link>
+          </header>
           <p className="invd-carte-aide">
             Classés par production — zones comptées et coupons scannés confondus.
             Le <b>temps effectif</b> ignore les silences longs.
@@ -1381,9 +1439,6 @@ const AdminInventaireDashboardScreen = () => {
               </tbody>
             </table>
           )}
-          <Link className="invd-lien" to="/admin/agents-inventaire">
-            Voir tous les agents et leur détail <HiArrowRight />
-          </Link>
         </section>
 
       </div>
