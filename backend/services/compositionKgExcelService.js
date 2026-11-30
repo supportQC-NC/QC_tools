@@ -11,6 +11,7 @@
 // Les quantités (QTE basecomp = articles par kg, qtés proforma) sont des
 // colonnes NUMÉRIQUES : elles doivent se trier/comparer dans Excel.
 import ExcelJS from "exceljs";
+import { construireLignesComptage } from "./compositionKgService.js";
 
 const ENTETE_FILL = {
   type: "pattern",
@@ -228,6 +229,59 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     } réfs composées) — généré le ${new Date().toLocaleDateString("fr-FR")}.`,
   });
 
+  return wb.xlsx.writeBuffer();
+};
+
+/**
+ * FICHE DE COMPTAGE (demande client du 30/11/2026) : une ligne par article des
+ * proformas. Réf KG trouvée → réf + articles/kg remplis et case « Compte »
+ * GRISÉE (l'agent pèse, case « Poids » à remplir) ; sinon → « X » dans Poids
+ * (pas de conversion possible) et « Compte » à remplir à l'unité.
+ * @returns {Promise<Buffer>}
+ */
+export const genererExcelFicheComptage = async (resultat, entreprise) => {
+  const wb = new ExcelJS.Workbook();
+  wb.created = new Date();
+  const ws = wb.addWorksheet("Fiche de comptage KG");
+  ws.columns = [
+    { header: "Proforma", key: "numfact", width: 12 },
+    { header: "Observ", key: "observ", width: 24 },
+    { header: "NL", key: "nl", width: 8 },
+    { header: "NART", key: "nart", width: 10 },
+    { header: "Désignation", key: "designation", width: 55 },
+    { header: "Réf KG", key: "refKg", width: 12 },
+    { header: "Articles par kg (QTE)", key: "articlesParKg", width: 18 },
+    { header: "Poids", key: "poids", width: 14 },
+    { header: "Compte", key: "compte", width: 14 },
+  ];
+  styliser(ws, 9);
+  const GRIS = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFBFBFBF" },
+  };
+  construireLignesComptage(resultat).forEach((l) => {
+    const row = ws.addRow({
+      ...l,
+      nl: l.nl == null ? null : Number(l.nl),
+      poids: l.match ? "" : "X",
+    });
+    // Cases à remplir au stylo : bordure visible.
+    ["poids", "compte"].forEach((k) => {
+      row.getCell(k).border = {
+        top: { style: "thin" },
+        bottom: { style: "thin" },
+        left: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+    if (l.match) {
+      // KG trouvé : on PÈSE — la case « Compte » est neutralisée.
+      row.getCell("compte").fill = GRIS;
+    } else {
+      row.getCell("poids").alignment = { horizontal: "center" };
+    }
+  });
   return wb.xlsx.writeBuffer();
 };
 

@@ -3,6 +3,7 @@ import express from "express";
 import {
   verifierCompositions,
   exportExcel,
+  exportFicheComptage,
 } from "../controllers/compositionKgController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import {
@@ -30,6 +31,15 @@ router.get(
   checkEntrepriseAccess,
   canRead,
   exportExcel,
+);
+
+// Fiche de comptage (peser / compter), au choix Excel ou PDF (?format=).
+router.get(
+  "/:nomDossierDBF/fiche-comptage",
+  protect,
+  checkEntrepriseAccess,
+  canRead,
+  exportFicheComptage,
 );
 
 export default router;

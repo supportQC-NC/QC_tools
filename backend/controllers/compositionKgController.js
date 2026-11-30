@@ -10,7 +10,9 @@ import { verifierProformas } from "../services/compositionKgService.js";
 import {
   genererExcelCompositionKg,
   genererExcelKgNonBipes,
+  genererExcelFicheComptage,
 } from "../services/compositionKgExcelService.js";
+import { genererPdfFicheComptage } from "../services/compositionKgPdfService.js";
 
 // "0306992, 306993 0307001" -> ["0306992", "306993", "0307001"] (max 50 :
 // au-delà c'est un usage hors écran, et chaque proforma coûte une passe cache).
@@ -83,4 +85,46 @@ const exportExcel = asyncHandler(async (req, res) => {
   res.send(Buffer.from(buffer));
 });
 
-export { verifierCompositions, exportExcel };
+/**
+ * @desc   FICHE DE COMPTAGE : une ligne par article des proformas — réf KG
+ *         trouvée → réf + articles/kg et « Compte » grisé (on pèse) ; sinon
+ *         « X » dans Poids et « Compte » à remplir (on compte à l'unité).
+ * @route  GET /api/composition-kg/:nomDossierDBF/fiche-comptage?numfacts=...&format=excel|pdf
+ * @access Private (module composition_kg, read)
+ */
+const exportFicheComptage = asyncHandler(async (req, res) => {
+  const entreprise = req.entreprise;
+  const numfacts = parseNumfacts(req.query.numfacts);
+  if (!numfacts.length) {
+    res.status(400);
+    throw new Error("Donnez au moins un numéro de proforma.");
+  }
+  const format = req.query.format === "pdf" ? "pdf" : "excel";
+  const resultat = await verifierProformas(entreprise, numfacts);
+  if (!resultat.basecomp.existe) {
+    res.status(404);
+    throw new Error("Pas de fichier basecomp.dbf pour cette société.");
+  }
+  const horodatage = new Date().toISOString().slice(0, 10);
+  if (format === "pdf") {
+    const buffer = await genererPdfFicheComptage(resultat, entreprise);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="fiche_comptage_kg_${entreprise.nomDossierDBF}_${horodatage}.pdf"`,
+    );
+    return res.send(buffer);
+  }
+  const buffer = await genererExcelFicheComptage(resultat, entreprise);
+  res.setHeader(
+    "Content-Type",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="fiche_comptage_kg_${entreprise.nomDossierDBF}_${horodatage}.xlsx"`,
+  );
+  res.send(Buffer.from(buffer));
+});
+
+export { verifierCompositions, exportExcel, exportFicheComptage };

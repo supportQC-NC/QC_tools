@@ -168,10 +168,9 @@ const AdminCompositionKgScreen = () => {
     });
   }, [data, recherche]);
 
-  // Téléchargement de l'Excel (cookie JWT → fetch + blob, comme les autres
+  // Téléchargement d'un export (cookie JWT → fetch + blob, comme les autres
   // écrans ; window.open passerait mais perdrait le message d'erreur).
-  // `seulNonBipes` : classeur dédié au mode inverse (?seulement=non_bipes).
-  const exporterExcel = async (seulNonBipes = false) => {
+  const telecharger = async (url, filename) => {
     setErreur("");
     if (!numfacts) {
       setErreur("Saisissez au moins un numéro de proforma.");
@@ -179,12 +178,7 @@ const AdminCompositionKgScreen = () => {
     }
     setExcelLoading(true);
     try {
-      const res = await fetch(
-        `${BASE_URL}/api/composition-kg/${nomDossierDBF}/excel?numfacts=${encodeURIComponent(numfacts)}${
-          seulNonBipes ? "&seulement=non_bipes" : ""
-        }`,
-        { credentials: "include" },
-      );
+      const res = await fetch(url, { credentials: "include" });
       if (!res.ok) {
         let msg = `Échec (${res.status})`;
         try {
@@ -199,7 +193,7 @@ const AdminCompositionKgScreen = () => {
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;
-      a.download = `composition_kg_${seulNonBipes ? "non_bipes_" : ""}${nomDossierDBF}.xlsx`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -210,6 +204,22 @@ const AdminCompositionKgScreen = () => {
       setExcelLoading(false);
     }
   };
+
+  // `seulNonBipes` : classeur dédié au mode inverse (?seulement=non_bipes).
+  const exporterExcel = (seulNonBipes = false) =>
+    telecharger(
+      `${BASE_URL}/api/composition-kg/${nomDossierDBF}/excel?numfacts=${encodeURIComponent(numfacts)}${
+        seulNonBipes ? "&seulement=non_bipes" : ""
+      }`,
+      `composition_kg_${seulNonBipes ? "non_bipes_" : ""}${nomDossierDBF}.xlsx`,
+    );
+
+  // Fiche de comptage (peser / compter), au choix Excel ou PDF.
+  const exporterFicheComptage = (format) =>
+    telecharger(
+      `${BASE_URL}/api/composition-kg/${nomDossierDBF}/fiche-comptage?numfacts=${encodeURIComponent(numfacts)}&format=${format}`,
+      `fiche_comptage_kg_${nomDossierDBF}.${format === "pdf" ? "pdf" : "xlsx"}`,
+    );
 
   return (
     <div className="ckg-page">
@@ -286,6 +296,24 @@ const AdminCompositionKgScreen = () => {
                     {excelLoading
                       ? "Export…"
                       : `Exporter KG non bipés seuls (${(data.nonBipes || []).length})`}
+                  </button>
+                  <button
+                    className="ckg-btn-secondary"
+                    onClick={() => exporterFicheComptage("excel")}
+                    disabled={excelLoading}
+                    title="Fiche de comptage (Excel) : une ligne par article — réf KG trouvée → réf + articles/kg remplis et case « Compte » grisée (on pèse) ; sinon « X » dans Poids et case « Compte » à remplir (on compte à l'unité)."
+                  >
+                    <HiDownload />
+                    {excelLoading ? "Export…" : "Fiche comptage Excel"}
+                  </button>
+                  <button
+                    className="ckg-btn-secondary"
+                    onClick={() => exporterFicheComptage("pdf")}
+                    disabled={excelLoading}
+                    title="La même fiche de comptage, en PDF A4 paysage à imprimer : cases Poids / Compte à remplir au stylo."
+                  >
+                    <HiDownload />
+                    {excelLoading ? "Export…" : "Fiche comptage PDF"}
                   </button>
                 </>
               )}

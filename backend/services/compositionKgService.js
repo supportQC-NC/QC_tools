@@ -424,4 +424,40 @@ export const verifierProformas = async (entreprise, numfacts) => {
   };
 };
 
+/**
+ * Lignes de la FICHE DE COMPTAGE (demande client du 30/11/2026) : une ligne
+ * par article des proformas, dans l'ordre proforma puis NL.
+ *  - article avec réf KG (ref_kg ou composant) → réf KG + articles/kg remplis,
+ *    la case « Compte » est GRISÉE : l'agent PÈSE (case « Poids » à remplir) ;
+ *  - sans correspondance (manquant, et jumelle — une piste n'est pas une
+ *    composition) → réf vide, « X » dans Poids : l'agent COMPTE à l'unité.
+ * Partagée par les exports Excel et PDF — un seul endroit décide.
+ */
+export const construireLignesComptage = (resultat) => {
+  const observParProforma = new Map(
+    (resultat.proformas || []).map((p) => [p.numfact, p.texte || ""]),
+  );
+  return [...(resultat.lignes || [])]
+    .sort(
+      (a, b) =>
+        a.numfact.localeCompare(b.numfact) || (a.nl || 0) - (b.nl || 0),
+    )
+    .map((l) => {
+      const match = l.statut === "ref_kg" || l.statut === "composant";
+      // ref_kg : la ligne EST la réf KG (lien = ses composants) ; composant :
+      // le lien porte la réf KG. Dans les deux cas lien[0].qte = articles/kg.
+      const premier = (l.lien || [])[0] || null;
+      return {
+        numfact: l.numfact,
+        observ: observParProforma.get(l.numfact) || "",
+        nl: l.nl,
+        nart: l.nart,
+        designation: l.designation,
+        refKg: match ? (l.statut === "ref_kg" ? l.nart : premier?.nart || "") : "",
+        articlesParKg: match && premier ? Number(premier.qte) || 0 : null,
+        match,
+      };
+    });
+};
+
 export default basecompCache;
