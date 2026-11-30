@@ -116,6 +116,25 @@ const buildFilter = (session, query) => {
     });
   }
 
+  // VÉRIFICATION CONTRÔLE (01/12/2026) : ?verif=non → masquer les lignes des
+  // zones déjà marquées vérifiées (c'est la « purge » du tableau en fin de
+  // relecture) ; ?verif=oui → ne garder qu'elles. Le marquage est par PAIRE
+  // (code, type) dans la session. Un type vide doit matcher les lignes à
+  // zoneType "" OU absent/null (anciennes lignes).
+  if (query.verif === "non" || query.verif === "oui") {
+    const paires = (session.verificationsControle || []).map((v) =>
+      v.type
+        ? { zoneCode: v.code, zoneType: v.type }
+        : { zoneCode: v.code, zoneType: { $in: ["", null] } },
+    );
+    if (query.verif === "oui") {
+      // Aucune zone vérifiée → aucune ligne (et pas « toutes »).
+      clauses.push(paires.length ? { $or: paires } : { _id: null });
+    } else if (paires.length) {
+      clauses.push({ $nor: paires });
+    }
+  }
+
   if (clauses.length === 1) Object.assign(filter, clauses[0]);
   else if (clauses.length > 1) filter.$and = clauses;
 
@@ -489,6 +508,9 @@ const getBipages = asyncHandler(async (req, res) => {
     zones: zonesMeta.map((z) => z.code), // rétro-compatibilité (liste de codes)
     zonesMeta, // [{ code, type }]
     types, // liste des types distincts présents
+    // VÉRIFICATION CONTRÔLE : paires (code, type) marquées vérifiées, avec
+    // date et auteur — l'écran affiche l'état et propose le marquage.
+    verifications: session.verificationsControle || [],
     // L'inventaire dépasse le plafond de lignes renvoyées : l'écran l'affiche
     // (filtrer par zone/type fait retomber sous le plafond) au lieu de
     // laisser croire que tout est là.
@@ -2253,6 +2275,14 @@ const recommencerZone = asyncHandler(async (req, res) => {
     zoneCode: code,
   });
 
+  // La VÉRIFICATION CONTRÔLE de la zone tombe avec son comptage (tous
+  // emplacements confondus, comme la purge des lignes) : une zone
+  // recommencée est à re-relire. Atomique : ne touche pas au doc chargé.
+  await InventaireZoneSession.updateOne(
+    { _id: session._id },
+    { $pull: { verificationsControle: { code } } },
+  );
+
   // 2 bis) Collectes du collecteur : marquées ANNULÉES, pas supprimées — le
   // suivi bipage et les statistiques gardent la trace du travail fait, mais ce
   // comptage ne doit plus rien alimenter. Indispensable depuis que le dépôt
@@ -2291,6 +2321,73 @@ const recommencerZone = asyncHandler(async (req, res) => {
     collectesAnnulees: collectesAnnulees.modifiedCount || 0,
     fichiersSupprimes,
     avertissements,
+  });
+});
+
+/**
+ * @desc    VÉRIFICATION CONTRÔLE (01/12/2026) : marquer / démarquer une zone
+ *          « vérifiée » — l'étape qui suit le contrôle, SANS code-barres. La
+ *          validation se fait ici, depuis le Détail des bipages (zone
+ *          filtrée) ; le filtre ?verif= de la liste permet ensuite de purger
+ *          le tableau des zones déjà relues. La paire (code, type) est la clé,
+ *          comme partout sur cet écran. Ne touche NI aux phases, NI aux
+ *          lignes, NI aux fiches : c'est un drapeau de relecture.
+ * @route   POST /api/bipages/:entrepriseId/zone-verification
+ * @access  Private (module inventaire OU bipage, write)
+ */
+const setVerificationZone = asyncHandler(async (req, res) => {
+  const entreprise = req.entreprise;
+  const code = String(req.body.zoneCode || "").trim();
+  const type = String(req.body.zoneType || "").trim();
+  const verifie = !!req.body.verifie;
+  if (!code) {
+    res.status(400);
+    throw new Error("Code zone requis");
+  }
+
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  }).select("_id");
+  if (!session) {
+    res.status(404);
+    throw new Error("Aucun inventaire actif");
+  }
+
+  // Écritures ATOMIQUES ($pull puis $push) : le doc de session est aussi
+  // écrit par les validations de phases — pas de save() plein doc ici.
+  // Le $pull préalable rend le marquage idempotent (jamais de doublon).
+  await InventaireZoneSession.updateOne(
+    { _id: session._id },
+    { $pull: { verificationsControle: { code, type } } },
+  );
+  if (verifie) {
+    await InventaireZoneSession.updateOne(
+      { _id: session._id },
+      {
+        $push: {
+          verificationsControle: {
+            code,
+            type,
+            at: new Date(),
+            par: req.user._id,
+            parNom: nomUtilisateur(req.user),
+          },
+        },
+      },
+    );
+  }
+
+  // Temps réel : la Progression affiche l'état de vérification.
+  emitInventaireMaj(entreprise._id, "phase");
+
+  res.json({
+    message: verifie
+      ? `Zone ${code} marquée vérifiée.`
+      : `Vérification de la zone ${code} retirée.`,
+    zoneCode: code,
+    zoneType: type,
+    verifie,
   });
 });
 
@@ -2901,6 +2998,7 @@ export {
   ajouterLigneBipage,
   exportCsv,
   recommencerZone,
+  setVerificationZone,
   setStockFige,
   genererDatIntegration,
   getGisementsEmplacement,

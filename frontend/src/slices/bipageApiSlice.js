@@ -16,7 +16,7 @@ const tagsBipage = (entrepriseId, ...facettes) =>
 /** URL d'export CSV (relative à BASE_URL). Inclut zone, type et search. */
 export const getBipagesCsvUrl = (
   entrepriseId,
-  { zone, type, search, marque } = {},
+  { zone, type, search, marque, verif } = {},
 ) => {
   const params = new URLSearchParams();
   if (zone) params.set("zone", zone);
@@ -25,6 +25,8 @@ export const getBipagesCsvUrl = (
   // L'export suit le filtre affiché : exporter « tout » depuis un écran filtré
   // sur les lignes corrigées serait un piège.
   if (marque) params.set("marque", marque);
+  // Même logique pour le filtre de vérification contrôle (non = à vérifier).
+  if (verif) params.set("verif", verif);
   const qs = params.toString();
   return `${BASE}/${entrepriseId}/export${qs ? `?${qs}` : ""}`;
 };
@@ -32,7 +34,7 @@ export const getBipagesCsvUrl = (
 export const bipageApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getBipages: builder.query({
-      query: ({ entrepriseId, zone, type, search, marque, surstock }) => {
+      query: ({ entrepriseId, zone, type, search, marque, surstock, verif }) => {
         const params = new URLSearchParams();
         if (zone) params.set("zone", zone);
         if (type) params.set("type", type);
@@ -40,6 +42,8 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         if (marque) params.set("marque", marque);
         // Sur-comptage : somme bipée par article > stock théorique.
         if (surstock) params.set("surstock", "1");
+        // Vérification contrôle : non = zones à vérifier, oui = vérifiées.
+        if (verif) params.set("verif", verif);
         const qs = params.toString();
         return `${BASE}/${entrepriseId}${qs ? `?${qs}` : ""}`;
       },
@@ -155,6 +159,22 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (r, e, arg) =>
         tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
+    }),
+
+    // VÉRIFICATION CONTRÔLE : marquer/démarquer une zone « vérifiée » (étape
+    // manuelle après le contrôle, sans code-barres). Invalide la liste (le
+    // filtre « À vérifier » doit purger la zone) et la session de zones (la
+    // Progression affiche l'état).
+    setVerificationZone: builder.mutation({
+      query: ({ entrepriseId, zoneCode, zoneType, verifie }) => ({
+        url: `${BASE}/${entrepriseId}/zone-verification`,
+        method: "POST",
+        body: { zoneCode, zoneType, verifie },
+      }),
+      invalidatesTags: (r, e, arg) => [
+        ...tagsBipage(arg.entrepriseId, "LISTE"),
+        "InventaireZone",
+      ],
     }),
 
     // Figer / défiger / reprendre le stock : photo de la base article pour que
@@ -339,6 +359,7 @@ export const {
   useModifierLigneControleMutation,
   useSupprimerLigneControleMutation,
   useRecommencerZoneMutation,
+  useSetVerificationZoneMutation,
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
   useSetEcartQteZoneMutation,

@@ -27,6 +27,7 @@ import {
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,
   useRecommencerZoneMutation,
+  useSetVerificationZoneMutation,
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
   useSetEcartQteZoneMutation,
@@ -321,6 +322,10 @@ const AdminBipagesScreen = () => {
   const [marque, setMarque] = useState("");
   // Sur-comptage : somme bipée par article (toutes zones) > stock théorique.
   const [surstock, setSurstock] = useState(false);
+  // VÉRIFICATION CONTRÔLE (01/12/2026) : étape manuelle qui suit le contrôle,
+  // sans code-barres. "" (tout) | non (à vérifier) | oui (vérifiées) — le mode
+  // « À vérifier » purge le tableau des zones déjà marquées.
+  const [verif, setVerif] = useState("");
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -401,6 +406,7 @@ const AdminBipagesScreen = () => {
         search,
         marque,
         surstock: surstock ? "1" : "",
+        verif,
       },
       { skip: !selectedEntreprise },
     );
@@ -453,6 +459,8 @@ const AdminBipagesScreen = () => {
     useAjouterLigneBipageMutation();
   const [recommencerZone, { isLoading: recommencing }] =
     useRecommencerZoneMutation();
+  const [setVerificationZone, { isLoading: verifEnCours }] =
+    useSetVerificationZoneMutation();
   const [setStockFige, { isLoading: figeEnCours }] = useSetStockFigeMutation();
 
   // ── Intégration Stock XL : dépôt cible (S1..S5) par emplacement. ──
@@ -598,6 +606,58 @@ const AdminBipagesScreen = () => {
   const onTypeChange = (e) => {
     setType(e.target.value);
     setZone(""); // une zone choisie peut ne plus appartenir au nouveau type
+  };
+
+  // ── VÉRIFICATION CONTRÔLE ─────────────────────────────────────────────────
+  // Paires (code, type) marquées vérifiées sur la session, renvoyées par le
+  // serveur. Le marquage vise LA zone filtrée : si le même code existe à deux
+  // emplacements, l'emplacement doit être filtré aussi pour lever l'ambiguïté.
+  const verifications = data?.verifications || [];
+  const verifSet = useMemo(
+    () => new Set(verifications.map((v) => `${v.code}||${v.type || ""}`)),
+    [verifications],
+  );
+  const pairesZoneFiltree = useMemo(() => {
+    if (!zone) return [];
+    return (zonesMeta || []).filter(
+      (z) => z.code === zone && (!type || (z.type || "") === type),
+    );
+  }, [zonesMeta, zone, type]);
+  const paireVerif =
+    pairesZoneFiltree.length === 1 ? pairesZoneFiltree[0] : null;
+  const verifActuelle = paireVerif
+    ? verifications.find(
+        (v) =>
+          v.code === paireVerif.code &&
+          (v.type || "") === (paireVerif.type || ""),
+      )
+    : null;
+  // Zones du menu déroulant entièrement vérifiées (toutes leurs paires dans le
+  // type filtré) : précalculé, le menu peut porter des centaines de codes.
+  const codesVerifies = useMemo(() => {
+    const parCode = new Map();
+    (zonesMeta || []).forEach((m) => {
+      if (type && (m.type || "") !== type) return;
+      const ok = verifSet.has(`${m.code}||${m.type || ""}`);
+      const cur = parCode.get(m.code);
+      parCode.set(m.code, cur === undefined ? ok : cur && ok);
+    });
+    return parCode;
+  }, [zonesMeta, type, verifSet]);
+
+  const basculerVerification = async () => {
+    if (!paireVerif) return;
+    try {
+      const res = await setVerificationZone({
+        entrepriseId: selectedEntreprise,
+        zoneCode: paireVerif.code,
+        zoneType: paireVerif.type || "",
+        verifie: !verifActuelle,
+      }).unwrap();
+      setMsg(res?.message || "Vérification mise à jour.");
+    } catch (e) {
+      alert(e?.data?.message || "Échec du marquage de vérification");
+    }
   };
 
   const updateLocal = useCallback((id, field, value) => {
@@ -818,6 +878,7 @@ const AdminBipagesScreen = () => {
         type,
         search,
         marque,
+        verif,
       })}`;
       const res = await fetch(url, { credentials: "include" });
       if (!res.ok) throw new Error(`Export échoué (${res.status})`);
@@ -1173,7 +1234,9 @@ const AdminBipagesScreen = () => {
 
             <span className="ecarts-hint">
               Les filtres ci-dessous (emplacement, zone, provenance, recherche)
-              cadrent aussi le document.
+              cadrent aussi le document. Exception : le filtre «&nbsp;Vérif.&nbsp;»
+              ne joue que sur la liste des lignes et l'export CSV — la feuille
+              d'écarts couvre toujours les zones vérifiées.
             </span>
           </div>
 
@@ -1242,9 +1305,22 @@ const AdminBipagesScreen = () => {
               <option value="">Toutes les zones</option>
               {zoneOptions.map((z) => (
                 <option key={z} value={z}>
-                  {z}
+                  {codesVerifies.get(z) ? `✓ ${z}` : z}
                 </option>
               ))}
+            </select>
+
+            {/* VÉRIFICATION CONTRÔLE : étape manuelle après le contrôle.
+                « À vérifier » purge le tableau des zones déjà marquées. */}
+            <select
+              className="filter-select"
+              value={verif}
+              onChange={(e) => setVerif(e.target.value)}
+              title="Étape « Vérification contrôle » : ne montrer que les zones restant à vérifier, ou les zones déjà marquées vérifiées (✓)"
+            >
+              <option value="">Vérif. : toutes</option>
+              <option value="non">À vérifier</option>
+              <option value="oui">Vérifiées ✓</option>
             </select>
 
             {/* Provenance de la ligne. « Ajoutées + modifiées » est la vue
@@ -1298,6 +1374,35 @@ const AdminBipagesScreen = () => {
                     isFetching ? " …" : ""
                   }`}
             </span>
+
+            {/* VÉRIFICATION CONTRÔLE de la zone filtrée. La paire (code,
+                emplacement) doit être sans ambiguïté : si le même code existe
+                à deux emplacements, filtrer aussi l'emplacement. */}
+            <button
+              className={verifActuelle ? "btn-secondary" : "btn-primary"}
+              onClick={basculerVerification}
+              disabled={!paireVerif || verifEnCours}
+              title={
+                !zone
+                  ? "Sélectionnez une zone pour la marquer vérifiée (étape Vérification contrôle, sans code-barres)"
+                  : !paireVerif
+                    ? "Ce code existe à plusieurs emplacements : filtrez aussi l'emplacement pour marquer la bonne zone"
+                    : verifActuelle
+                      ? `Vérifiée${verifActuelle.parNom ? ` par ${verifActuelle.parNom}` : ""}${
+                          verifActuelle.at
+                            ? ` le ${new Date(verifActuelle.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}`
+                            : ""
+                        } — cliquer pour annuler le marquage`
+                      : `Marquer la zone ${zone} vérifiée : elle sortira du filtre « À vérifier »`
+              }
+            >
+              <HiBadgeCheck />{" "}
+              {verifEnCours
+                ? "…"
+                : verifActuelle
+                  ? "Zone vérifiée ✓ (annuler)"
+                  : "Marquer vérifiée"}
+            </button>
 
             <button
               className="btn-danger"

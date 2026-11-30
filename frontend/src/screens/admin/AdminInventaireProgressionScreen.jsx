@@ -254,6 +254,18 @@ const AdminInventaireProgressionScreen = () => {
 
   const zones = useMemo(() => session?.zones || [], [session]);
 
+  // VÉRIFICATION CONTRÔLE (01/12/2026) : étape manuelle qui suit le contrôle,
+  // SANS code-barres — marquée depuis le Détail des bipages (zone filtrée).
+  // Ici elle est AFFICHÉE seulement ; elle ne pèse pas dans l'avancement
+  // (une zone = 3 phases, inchangé). Clé = paire (code, type).
+  const verifControle = useMemo(() => {
+    const m = new Map();
+    (session?.verificationsControle || []).forEach((v) => {
+      m.set(`${v.code}||${v.type || ""}`, v);
+    });
+    return m;
+  }, [session]);
+
   // EMPLACEMENTS de la société : ceux de son dictionnaire des rayons et ceux
   // de ses fiches de zone (zones ajoutées à la main comprises).
   //
@@ -1086,13 +1098,19 @@ const AdminInventaireProgressionScreen = () => {
                       {PHASE_META[ph].label}
                     </th>
                   ))}
+                  <th
+                    className="phase-col"
+                    title="Vérification contrôle : relecture finale de la zone, marquée depuis le Détail des bipages (zone filtrée) — sans code-barres. N'entre pas dans l'avancement."
+                  >
+                    Vérif contrôle
+                  </th>
                   <th className="neutraliser-col"></th>
                 </tr>
               </thead>
               <tbody>
                 {filteredZones.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="no-data">
+                    <td colSpan={8} className="no-data">
                       Aucune zone.
                     </td>
                   </tr>
@@ -1158,6 +1176,35 @@ const AdminInventaireProgressionScreen = () => {
                           </td>
                         );
                       })}
+                      {/* VÉRIFICATION CONTRÔLE : lecture seule — le marquage
+                          se fait depuis le Détail des bipages, zone filtrée. */}
+                      {(() => {
+                        const v = verifControle.get(
+                          `${z.code}||${z.type || ""}`,
+                        );
+                        return (
+                          <td className="phase-col">
+                            <span
+                              className={`phase-badge ${v ? "done" : ""}`}
+                              style={{
+                                cursor: "default",
+                                ...(v ? { borderColor: "#38bdf8" } : {}),
+                              }}
+                              title={
+                                v
+                                  ? `Vérifiée${v.parNom ? ` par ${v.parNom}` : ""}${
+                                      v.at
+                                        ? ` le ${formatDate(v.at)}`
+                                        : ""
+                                    } (depuis le Détail des bipages)`
+                                  : "À vérifier — se marque depuis le Détail des bipages, zone filtrée"
+                              }
+                            >
+                              {v ? <HiCheck /> : "—"}
+                            </span>
+                          </td>
+                        );
+                      })()}
                       <td className="neutraliser-col">
                         <button
                           className="btn-icon"

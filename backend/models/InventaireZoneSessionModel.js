@@ -161,6 +161,31 @@ const sessionSchema = new mongoose.Schema(
       },
     },
     zones: [zoneProgressSchema],
+    // VÉRIFICATION CONTRÔLE (01/12/2026) : étape manuelle APRÈS le contrôle,
+    // SANS code-barres — marquée depuis le Détail des bipages, zone filtrée.
+    // Une entrée par PAIRE (code, type) vérifiée. C'est volontairement une
+    // liste au niveau SESSION et non une 4e phase de zoneProgressSchema :
+    // les zones hors snapshot (imports proforma S3/S4/S5, pseudo-zone
+    // CONTROLE) doivent aussi être marquables pour purger le tableau.
+    // Démarquer = retirer l'entrée. Ne pèse PAS dans computeProgress
+    // (l'avancement reste 3 phases par zone) — c'est un suivi de relecture.
+    // `parNom` est figé à l'écriture (pas de populate à la lecture).
+    verificationsControle: [
+      new mongoose.Schema(
+        {
+          code: { type: String, required: true, trim: true },
+          type: { type: String, default: "" },
+          at: { type: Date, default: null },
+          par: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+          },
+          parNom: { type: String, default: "" },
+        },
+        { _id: false },
+      ),
+    ],
     totalZones: { type: Number, default: 0 },
     totalPhases: { type: Number, default: 0 },
     createdBy: {

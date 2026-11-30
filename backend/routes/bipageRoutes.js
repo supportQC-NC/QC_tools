@@ -19,6 +19,7 @@ import {
   ficheViergeControle,
   exportCsv,
   recommencerZone,
+  setVerificationZone,
   setStockFige,
   genererDatIntegration,
   getGisementsEmplacement,
@@ -84,6 +85,11 @@ router.put("/:entrepriseId/ecarts/qte", protect, canWrite, checkEntrepriseAccess
 router.post("/:entrepriseId/ecarts/purger-corrections", protect, canWrite, checkEntrepriseAccess, purgerCorrectionsEcarts);
 
 router.post("/:entrepriseId/recommencer", protect, canWrite, checkEntrepriseAccess, recommencerZone);
+
+// VÉRIFICATION CONTRÔLE : marquer/démarquer une zone « vérifiée » (étape
+// manuelle après le contrôle, sans code-barres). Double droit comme le stock
+// figé : l'étape relève du cycle d'inventaire mais se pilote depuis cet écran.
+router.post("/:entrepriseId/zone-verification", protect, canWriteImport, checkEntrepriseAccess, setVerificationZone);
 
 // Figer / défiger le stock (photo de la base article pour la feuille d'écarts).
 // Même double-droit que la feuille d'écarts (l'action vit à côté d'elle).
