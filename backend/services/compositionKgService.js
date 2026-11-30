@@ -242,7 +242,7 @@ export const verifierProformas = async (entreprise, numfacts) => {
       entreprise,
       numfact,
     );
-    const stats = { nbLignes: 0, refKg: 0, composant: 0, manquant: 0 };
+    const stats = { nbLignes: 0, refKg: 0, composant: 0, jumelle: 0, manquant: 0 };
     // Lignes commentaire de la proforma (NART vide ou contenant « ! ») : le
     // texte est dans DESIGN. Elles ne se vérifient pas, mais l'utilisateur
     // veut les lire — elles décrivent souvent le rayon ou une consigne.
@@ -290,12 +290,12 @@ export const verifierProformas = async (entreprise, numfacts) => {
         );
       } else {
         statut = "manquant";
-        stats.manquant += 1;
       }
 
       // Réf KG POSSIBLE d'un manquant : une fiche JUMELLE (même désignation
-      // sans le conditionnement) est couverte par basecomp. Indicatif
-      // seulement — le statut reste « manquant ».
+      // sans le conditionnement) est couverte par basecomp. Statut à part
+      // (« jumelle ») depuis le 30/11/2026 : les OUBLIS n'affichent plus que
+      // les articles SANS AUCUNE correspondance KG.
       let refKgPossible = [];
       if (statut === "manquant") {
         const index = await getIndexJumelles(entreprise, basecomp);
@@ -314,7 +314,13 @@ export const verifierProformas = async (entreprise, numfacts) => {
             });
           }
         }
+        if (refKgPossible.length) statut = "jumelle";
+        stats[statut] += 1;
       }
+
+      // NL = le numéro de ligne SUR la proforma (prodet.NL) : c'est lui que
+      // l'utilisateur pointe sur le papier au moment de corriger.
+      const nl = Number(l.NL) || null;
 
       if (statut === "manquant") {
         const cle = nart;
@@ -325,16 +331,16 @@ export const verifierProformas = async (entreprise, numfacts) => {
             gencod,
             proformas: [],
             qteTotale: 0,
-            refKgPossible,
           });
         }
         const m = manquantsParNart.get(cle);
-        if (!m.proformas.includes(numfact)) m.proformas.push(numfact);
+        m.proformas.push({ numfact, nl });
         m.qteTotale += Number(l.QTE) || 0;
       }
 
       lignes.push({
         numfact,
+        nl,
         nart,
         designation,
         gencod,
@@ -358,6 +364,49 @@ export const verifierProformas = async (entreprise, numfacts) => {
     });
   }
 
+  // ── Mode INVERSE : les articles qui ONT une réf KG mais n'ont PAS été
+  // bipés sur ces proformas (demande client du 30/11/2026). Une réf KG de
+  // basecomp = NART préfixé « K » (1 926 des 2 244 réfs composées chez QC,
+  // désignation « KG … » ; le reste = kits type casserolier, hors sujet).
+  // « Bipé » = le COMPOSANT ou sa réf KG figure sur l'une des proformas
+  // (zéros de tête tolérés).
+  const bipes = new Set();
+  for (const l of lignes) {
+    bipes.add(l.nart);
+    const sansZeros = l.nart.replace(/^0+/, "");
+    if (sansZeros) bipes.add(sansZeros);
+    bipes.add(l.nart.padStart(6, "0"));
+  }
+  const estBipe = (nart) =>
+    bipes.has(nart) ||
+    bipes.has(nart.replace(/^0+/, "")) ||
+    bipes.has(nart.padStart(6, "0"));
+
+  const nonBipes = [];
+  for (const [composant, refs] of basecomp.byComposant) {
+    const refsKg = refs.filter((r) => /^K/i.test(r.nartKg));
+    if (!refsKg.length) continue; // kit sans réf KG
+    if (estBipe(composant) || refsKg.some((r) => estBipe(r.nartKg))) continue;
+    let art = null;
+    try {
+      art = await articleCacheService.findByNart(entreprise, composant);
+    } catch {
+      art = null;
+    }
+    nonBipes.push({
+      nart: composant,
+      designation: safeTrim(art?.DESIGN),
+      gencod: safeTrim(art?.GENCOD),
+      // Gisements : où ALLER le biper (GISM1 = rayon magasin, GISM2 = dock).
+      gism1: safeTrim(art?.GISM1),
+      gism2: safeTrim(art?.GISM2),
+      s1: art?.S1 ?? null,
+      introuvable: !art,
+      refsKg: refsKg.map((r) => ({ nartKg: r.nartKg, qte: r.qte })),
+    });
+  }
+  nonBipes.sort((a, b) => a.nart.localeCompare(b.nart));
+
   return {
     basecomp: {
       existe: true,
@@ -370,6 +419,7 @@ export const verifierProformas = async (entreprise, numfacts) => {
     manquants: [...manquantsParNart.values()].sort((a, b) =>
       a.nart.localeCompare(b.nart),
     ),
+    nonBipes,
     introuvables,
   };
 };

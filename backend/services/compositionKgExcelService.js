@@ -1,8 +1,15 @@
 // backend/services/compositionKgExcelService.js
 //
-// Export Excel du module « Composition KG » : les OUBLIS d'abord (articles des
-// proformas absents de basecomp.dbf), puis le détail complet ligne par ligne
-// et une synthèse par proforma. Même moteur exceljs que les autres rapports.
+// Export Excel du module « Composition KG » :
+//   1. Oubliés — articles des proformas SANS AUCUNE correspondance KG
+//      (ni lien basecomp, ni fiche jumelle), avec proforma + numéro de ligne NL ;
+//   2. Réf KG via fiche jumelle — rapprochements indicatifs (doublons) ;
+//   3. KG non bipés — le mode INVERSE : articles couverts par une réf KG
+//      (NART « K… ») absents des proformas données ;
+//   4. Détail des lignes — tout, ligne par ligne ;
+//   5. Synthèse par proforma.
+// Les quantités (QTE basecomp = articles par kg, qtés proforma) sont des
+// colonnes NUMÉRIQUES : elles doivent se trier/comparer dans Excel.
 import ExcelJS from "exceljs";
 
 const ENTETE_FILL = {
@@ -29,8 +36,7 @@ const fmtDate = (d) => {
     : date.toLocaleDateString("fr-FR");
 };
 
-// Liens au-delà du premier (kits multi-composants) — cellule texte de secours,
-// le premier lien ayant ses propres colonnes NART + QTE numérique.
+// Liens au-delà du premier (kits multi-composants).
 const fmtAutresLiens = (lien) =>
   (lien || [])
     .slice(1)
@@ -45,60 +51,104 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
   const wb = new ExcelJS.Workbook();
   wb.created = new Date();
 
-  // ── Oubliés (dédupliqués par NART) ─────────────────────────────────────
-  const wsOublies = wb.addWorksheet("Oubliés (absents basecomp)");
+  // ── 1. Oubliés : AUCUNE correspondance KG ──────────────────────────────
+  // UNE LIGNE PAR OCCURRENCE SUR LES PROFORMAS (demande client du
+  // 30/11/2026) : chaque ligne du classeur porte SA proforma et SON numéro de
+  // ligne (prodet.NL) — c'est lui que l'utilisateur pointe sur le papier.
+  const wsOublies = wb.addWorksheet("Oubliés (aucune corresp. KG)");
   wsOublies.columns = [
+    { header: "Proforma", key: "numfact", width: 12 },
+    { header: "N° ligne proforma", key: "nl", width: 17 },
     { header: "NART", key: "nart", width: 10 },
     { header: "GENCOD", key: "gencod", width: 16 },
     { header: "Désignation", key: "designation", width: 55 },
-    { header: "Qté cumulée (proformas)", key: "qteTotale", width: 20 },
-    { header: "Proformas", key: "proformas", width: 28 },
-    // Rapprochement INDICATIF par fiche jumelle (doublons sans GENDOUBL) :
-    // la réf KG qui couvre une AUTRE fiche du même produit, avec son QTE en
-    // colonne NUMÉRIQUE pour trier/comparer.
+    { header: "Qté", key: "qteProforma", width: 10 },
+  ];
+  styliser(wsOublies, 6);
+  resultat.lignes
+    .filter((l) => l.statut === "manquant")
+    .forEach((l) =>
+      wsOublies.addRow({
+        ...l,
+        nl: l.nl == null ? null : Number(l.nl),
+        qteProforma: Number(l.qteProforma) || 0,
+      }),
+    );
+
+  // ── 2. Rapprochements indicatifs par fiche jumelle (doublons) ──────────
+  const wsJumelles = wb.addWorksheet("Réf KG via fiche jumelle");
+  wsJumelles.columns = [
+    { header: "Proforma", key: "numfact", width: 12 },
+    { header: "N° ligne proforma", key: "nl", width: 17 },
+    { header: "NART", key: "nart", width: 10 },
+    { header: "GENCOD", key: "gencod", width: 16 },
+    { header: "Désignation", key: "designation", width: 55 },
     { header: "Réf KG possible", key: "refKg", width: 15 },
     { header: "Articles par kg (QTE)", key: "refKgQte", width: 18 },
-    { header: "Via fiche jumelle", key: "refKgVia", width: 45 },
+    { header: "Via fiche jumelle", key: "refKgVia", width: 50 },
   ];
-  styliser(wsOublies, 8);
-  resultat.manquants.forEach((m) => {
-    const p = (m.refKgPossible || [])[0] || null;
-    const row = wsOublies.addRow({
-      ...m,
-      qteTotale: Number(m.qteTotale) || 0,
-      proformas: m.proformas.join(", "),
-      refKg: p ? p.nartKg : "",
-      refKgQte: p ? Number(p.qte) || 0 : null,
-      refKgVia: p ? `${p.viaComposant} ${p.viaDesignation}` : "",
-    });
-    if (p) {
+  styliser(wsJumelles, 8);
+  resultat.lignes
+    .filter((l) => l.statut === "jumelle")
+    .forEach((l) => {
+      const p = (l.refKgPossible || [])[0] || null;
+      const row = wsJumelles.addRow({
+        ...l,
+        refKg: p ? p.nartKg : "",
+        refKgQte: p ? Number(p.qte) || 0 : null,
+        refKgVia: p ? `${p.viaComposant} ${p.viaDesignation}` : "",
+      });
       row.getCell("refKg").font = { bold: true, color: { argb: "FFB45F06" } };
-    }
+    });
+
+  // ── 3. Mode inverse : couverts par une réf KG mais non bipés ───────────
+  const wsNonBipes = wb.addWorksheet("KG non bipés");
+  wsNonBipes.columns = [
+    { header: "NART", key: "nart", width: 10 },
+    { header: "GENCOD", key: "gencod", width: 16 },
+    { header: "Désignation", key: "designation", width: 55 },
+    { header: "Réf KG", key: "refKg", width: 12 },
+    { header: "Articles par kg (QTE)", key: "refKgQte", width: 18 },
+    { header: "Rayon (GISM1)", key: "gism1", width: 14 },
+    { header: "Dock (GISM2)", key: "gism2", width: 14 },
+    { header: "Stock S1", key: "s1", width: 10 },
+  ];
+  styliser(wsNonBipes, 8);
+  (resultat.nonBipes || []).forEach((n) => {
+    const ref = (n.refsKg || [])[0] || null;
+    wsNonBipes.addRow({
+      ...n,
+      designation: n.introuvable
+        ? "(fiche article introuvable)"
+        : n.designation,
+      refKg: ref ? ref.nartKg : "",
+      refKgQte: ref ? Number(ref.qte) || 0 : null,
+      s1: n.s1 == null ? null : Number(n.s1),
+    });
   });
 
-  // ── Détail ligne par ligne ─────────────────────────────────────────────
+  // ── 4. Détail ligne par ligne ──────────────────────────────────────────
   const LIBELLES = {
     ref_kg: "Réf KG (composée)",
     composant: "Composant d'une réf KG",
+    jumelle: "Réf KG via fiche jumelle",
     manquant: "MANQUANT",
   };
   const wsDetail = wb.addWorksheet("Détail des lignes");
   wsDetail.columns = [
     { header: "Proforma", key: "numfact", width: 12 },
+    { header: "N° ligne proforma", key: "nl", width: 17 },
     { header: "NART", key: "nart", width: 10 },
     { header: "GENCOD", key: "gencod", width: 16 },
     { header: "Désignation", key: "designation", width: 55 },
     { header: "Qté proforma", key: "qteProforma", width: 13 },
-    { header: "Statut", key: "statut", width: 22 },
+    { header: "Statut", key: "statut", width: 24 },
     { header: "Réf basecomp liée", key: "lienNart", width: 16 },
-    // Colonne NUMÉRIQUE (demande client du 30/11/2026) : le QTE de basecomp —
-    // le nombre d'articles par kg — doit se trier/comparer dans Excel, pas
-    // vivre concaténé dans une chaîne.
     { header: "Articles par kg (QTE)", key: "articlesParKg", width: 18 },
     { header: "Désignation réf liée", key: "lienDesign", width: 45 },
     { header: "Autres liens · Réf KG possible", key: "autresLiens", width: 50 },
   ];
-  styliser(wsDetail, 10);
+  styliser(wsDetail, 11);
   resultat.lignes.forEach((l) => {
     const premier = (l.lien || [])[0] || null;
     const possible = (l.refKgPossible || [])[0] || null;
@@ -115,10 +165,12 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     });
     if (l.statut === "manquant") {
       row.getCell("statut").font = { bold: true, color: { argb: "FFC00000" } };
+    } else if (l.statut === "jumelle") {
+      row.getCell("statut").font = { bold: true, color: { argb: "FFB45F06" } };
     }
   });
 
-  // ── Synthèse par proforma ──────────────────────────────────────────────
+  // ── 5. Synthèse par proforma ───────────────────────────────────────────
   const wsSynth = wb.addWorksheet("Synthèse");
   wsSynth.columns = [
     { header: "Proforma", key: "numfact", width: 12 },
@@ -128,10 +180,11 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     { header: "Lignes article", key: "nbLignes", width: 14 },
     { header: "Réfs KG", key: "refKg", width: 10 },
     { header: "Composants", key: "composant", width: 12 },
+    { header: "Via jumelle", key: "jumelle", width: 12 },
     { header: "Manquants", key: "manquant", width: 12 },
     { header: "Commentaires de la proforma (lignes !)", key: "commentaires", width: 60 },
   ];
-  styliser(wsSynth, 9);
+  styliser(wsSynth, 10);
   resultat.proformas.forEach((p) =>
     wsSynth.addRow({
       ...p,
@@ -144,14 +197,17 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
       nbLignes: t.nbLignes + p.nbLignes,
       refKg: t.refKg + p.refKg,
       composant: t.composant + p.composant,
+      jumelle: t.jumelle + (p.jumelle || 0),
       manquant: t.manquant + p.manquant,
     }),
-    { nbLignes: 0, refKg: 0, composant: 0, manquant: 0 },
+    { nbLignes: 0, refKg: 0, composant: 0, jumelle: 0, manquant: 0 },
   );
   const rowTot = wsSynth.addRow({ numfact: "TOTAL", ...totaux });
   rowTot.font = { bold: true };
+  wsSynth.addRow({
+    numfact: `KG non bipés : ${(resultat.nonBipes || []).length}`,
+  });
   if (resultat.introuvables.length) {
-    wsSynth.addRow({});
     wsSynth.addRow({
       numfact: `Numéros introuvables : ${resultat.introuvables.join(", ")}`,
     });

@@ -138,6 +138,30 @@
   font-size: 13px;
 }
 
+/* ── Bascule de mode (vérification / KG non bipés) ── */
+.ckg-modes {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ckg-mode {
+  padding: 8px 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-secondary);
+  color: var(--admin-text-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ckg-mode.active {
+  background: var(--admin-primary);
+  border-color: var(--admin-primary);
+  color: #fff;
+}
+
 /* ── Cartes compteurs (cliquables = filtre) ── */
 .ckg-cartes {
   display: flex;
@@ -181,6 +205,10 @@
 
 .ckg-carte-info .ckg-carte-nb {
   color: var(--admin-primary);
+}
+
+.ckg-carte-warn .ckg-carte-nb {
+  color: #e8a33d;
 }
 
 /* ── Cartes proforma (cliquables = filtre sur la proforma) ── */
@@ -388,6 +416,11 @@
 .ckg-statut.ckg-info {
   color: var(--admin-primary);
   border-color: var(--admin-primary);
+}
+
+.ckg-statut.ckg-warn {
+  color: #e8a33d;
+  border-color: #e8a33d;
 }
 
 .ckg-lien {
