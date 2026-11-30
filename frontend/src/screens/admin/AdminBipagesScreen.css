@@ -2,10 +2,10 @@
    Écran Détail des bipages.
    Passe « contraste » 12/2026, même langage que le tableau de bord et la
    Progression inventaire : surfaces locales plus claires que le fond, titres
-   blancs, bordures franches, focus visibles. Les barres « Feuille d'écarts »
-   et « Intégration Stock XL » vivent désormais EN PIED D'ÉCRAN, sous le
-   tableau (demande client du 01/12/2026), derrière l'intercalaire « Sorties
-   de fin d'inventaire ».
+   blancs, bordures franches, focus visibles. La barre « Feuille d'écarts »
+   vit EN TÊTE d'écran (son bouton « Calcul des écarts » pilote le tableau en
+   dessous) ; la barre « Intégration Stock XL », elle, vit EN PIED, sous le
+   tableau — le dernier geste de l'inventaire (arbitrages client 01/12/2026).
 
    ⚠️ Les styles sont scopés sous `.admin-bipages` : l'ancienne version
    laissait fuir .btn-primary, .filter-select, .admin-table… dans le bundle
@@ -224,8 +224,8 @@
   color: var(--text-muted);
 }
 
-/* Intercalaire « Sorties de fin d'inventaire » : sépare la consultation des
-   lignes (au-dessus) des documents à générer (au-dessous). */
+/* Intercalaire « Fin d'inventaire » : sépare le tableau (au-dessus) de la
+   barre d'intégration Stock XL (au-dessous), le dernier geste. */
 .bip-groupe {
   display: flex;
   align-items: center;
@@ -483,10 +483,8 @@
   font-weight: 600;
 }
 
-/* ── Feuille d'écarts (EN PIED D'ÉCRAN, sous le tableau) ─────────────────────
-   Déplacée sous le tableau le 01/12/2026 (demande client) : on relit les
-   lignes d'abord, la sortie se génère ensuite. Mêmes réglages que l'écran
-   Inventaire proforma (même document). */
+/* ── Feuille d'écarts (en tête d'écran) ──────────────────────────────────────
+   Mêmes réglages que l'écran Inventaire proforma (même document). */
 .ecarts-bar {
   display: flex;
   align-items: flex-end;
@@ -902,12 +900,11 @@
   color: #a78bfa;
 }
 
-/* La bulle s'ouvre AU-DESSUS du bouton : la barre vit en pied d'écran, vers
-   le bas la bulle sortirait de la fenêtre. */
+/* La bulle s'ouvre sous le bouton : la barre vit en tête d'écran. */
 .ecarts-aide-bulle {
   position: absolute;
   z-index: 60;
-  bottom: calc(100% + 8px);
+  top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
   width: min(340px, 80vw);

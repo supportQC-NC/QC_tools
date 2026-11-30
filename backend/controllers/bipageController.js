@@ -2206,10 +2206,31 @@ const recommencerZone = asyncHandler(async (req, res) => {
     throw new Error("Aucun inventaire actif");
   }
 
-  // 1) Fiches de contrôle de la zone → fichiers à supprimer sur le partage.
+  // Correspondance TOLÉRANTE du code zone (casse et espaces ignorés) : les
+  // lignes IMPORTÉES (proforma / Excel, ajout comme déduction) portent le code
+  // de la FICHE DE ZONE, les lignes du collecteur celui du nom du .dat — une
+  // différence d'écriture entre les deux laissait survivre les imports au
+  // « Recommencer » (constaté client 01/12/2026 : l'historique d'import et le
+  // calcul des écarts gardaient la zone). En rattrapage, le MOTIF DE RÉFÉRENCE
+  // des imports est visé aussi (« [deduction ]proforma <n> <zone>[_EMPL] »,
+  // « [deduction ]excel <fichier> <zone>[_EMPL] », « imports <zone>[_EMPL] ») :
+  // la zone y est EN FIN de référence, suivie au plus de son emplacement —
+  // borné pour ne jamais toucher A_10 en recommençant A_1, ni un fichier Excel
+  // dont le NOM contiendrait le code d'une autre zone.
+  const rxZone = new RegExp(`^\\s*${escapeRegex(code)}\\s*$`, "i");
+  const rxRefImport = new RegExp(
+    `^(?:deduction |excel |proforma |imports )(?:.* )?${escapeRegex(code)}(?:_[^ ]*)?$`,
+    "i",
+  );
+  const filtreZone = {
+    $or: [{ zoneCode: rxZone }, { datFileName: rxRefImport }],
+  };
+
+  // 1) Fiches de contrôle de la zone (fiches .DAT du collecteur ET fiche
+  //    groupée des imports) → fichiers à supprimer sur le partage.
   const fiches = await FicheControle.find({
     session: session._id,
-    zoneCode: code,
+    ...filtreZone,
   });
 
   // Base recalculée pour l'environnement courant (slug unique), comme le watcher
@@ -2265,14 +2286,17 @@ const recommencerZone = asyncHandler(async (req, res) => {
     }
   }
 
-  // 2) Purge BDD : fiches (lève le verrou printed) + lignes bipées.
+  // 2) Purge BDD : fiches (lève le verrou printed) + lignes bipées — TOUTES
+  //    les sources (collecteur, ajouts manuels, contrôle, ET les imports
+  //    proforma / Excel, déductions comprises) : « Recommencer » remet la zone
+  //    entière à zéro, le calcul des écarts et l'historique d'import suivent.
   const fichesSupprimees = await FicheControle.deleteMany({
     session: session._id,
-    zoneCode: code,
+    ...filtreZone,
   });
   const lignesSupprimees = await LigneBipage.deleteMany({
     session: session._id,
-    zoneCode: code,
+    ...filtreZone,
   });
 
   // La VÉRIFICATION CONTRÔLE de la zone tombe avec son comptage (tous
@@ -2280,7 +2304,7 @@ const recommencerZone = asyncHandler(async (req, res) => {
   // recommencée est à re-relire. Atomique : ne touche pas au doc chargé.
   await InventaireZoneSession.updateOne(
     { _id: session._id },
-    { $pull: { verificationsControle: { code } } },
+    { $pull: { verificationsControle: { code: rxZone } } },
   );
 
   // 2 bis) Collectes du collecteur : marquées ANNULÉES, pas supprimées — le
@@ -2293,7 +2317,7 @@ const recommencerZone = asyncHandler(async (req, res) => {
     {
       entreprise: entreprise._id,
       session: session._id,
-      zoneCode: code,
+      zoneCode: rxZone,
       annulee: { $ne: true },
     },
     {
@@ -2301,10 +2325,15 @@ const recommencerZone = asyncHandler(async (req, res) => {
     },
   );
 
-  // 3) Réinitialiser la phase bipage de la zone (papillonnage/contrôle inchangés).
-  const zone = session.zones.find((z) => z.code === code);
-  if (zone) {
-    zone.bipage = { fait: false, at: null, by: null, agents: [] };
+  // 3) Réinitialiser la phase bipage de la zone (papillonnage/contrôle
+  //    inchangés). TOUTES les zones du code (un même code peut exister en
+  //    MAGASIN et au DOCK — la purge ci-dessus les vide toutes les deux, leur
+  //    phase doit suivre).
+  const zonesTouchees = session.zones.filter((z) => rxZone.test(z.code || ""));
+  if (zonesTouchees.length) {
+    for (const zone of zonesTouchees) {
+      zone.bipage = { fait: false, at: null, by: null, agents: [] };
+    }
     session.markModified("zones");
     await session.save();
   }
