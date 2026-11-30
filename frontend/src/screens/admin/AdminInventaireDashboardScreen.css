@@ -4,6 +4,10 @@
    titre + anneau de progression SVG), bande de KPI unifiée à séparateurs
    hairline, en-têtes de cartes normalisés (titre à gauche, lien d'action à
    droite), grille 12 colonnes rythmée par des intercalaires de groupe.
+   Passe « contraste & lisibilité » : pleine largeur, surfaces LOCALES plus
+   claires que le fond (#0a0a0f) pour décoller les cartes, bordures plus
+   franches, KPI agrandis (valeur blanche, pastille d'icône teintée), textes
+   d'aide et libellés éclaircis.
    Les COULEURS DES GRAPHIQUES ne bougent pas (validées contre le daltonisme le
    30/10/2026, voir le JSX).
 
@@ -13,29 +17,37 @@
    déjà arrivé trois fois dans ce projet. */
 
 .invd-screen {
-  padding: 20px 24px 48px;
+  /* Surfaces propres à l'écran : un cran plus claires que les --admin-bg-* —
+     sur le fond #0a0a0f les cartes se détachaient trop peu. Scopées ici pour
+     ne pas toucher les autres écrans. */
+  --invd-surface: #171722;
+  --invd-surface-2: #20202e;
+  --invd-ligne: #35354e;
+  padding: 20px 28px 48px;
   color: var(--admin-text);
-  max-width: 1440px;
-  margin: 0 auto;
+  /* Pleine largeur : c'est un écran de supervision, la place sert aux
+     tableaux et aux graphiques. */
+  max-width: none;
 }
 
 /* ── Hero : identité + anneau d'avancement ───────────────────────────────── */
 .invd-hero {
   margin-bottom: 20px;
-  border: 1px solid var(--admin-border);
+  border: 1px solid var(--invd-ligne);
   border-radius: var(--admin-radius);
   background:
     radial-gradient(
-      640px 240px at 0% 0%,
-      rgba(77, 166, 255, 0.09),
+      720px 260px at 0% 0%,
+      rgba(77, 166, 255, 0.13),
       transparent 60%
     ),
     radial-gradient(
-      540px 220px at 100% 100%,
-      rgba(139, 92, 246, 0.07),
+      600px 240px at 100% 100%,
+      rgba(139, 92, 246, 0.1),
       transparent 60%
     ),
-    var(--admin-bg-secondary);
+    var(--invd-surface);
+  box-shadow: var(--admin-shadow-lg);
   overflow: hidden;
 }
 
@@ -43,7 +55,7 @@
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 20px 22px;
+  padding: 20px 24px;
 }
 
 .invd-hero-textes {
@@ -63,10 +75,11 @@
 
 .invd-hero-textes h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  color: #fff;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -75,7 +88,7 @@
 .invd-sous {
   margin: 5px 0 0;
   font-size: 13px;
-  color: var(--admin-text-muted);
+  color: var(--admin-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,8 +102,8 @@
   width: 38px;
   height: 38px;
   border-radius: var(--admin-radius-sm);
-  border: 1px solid var(--admin-border);
-  background: var(--admin-bg-tertiary);
+  border: 1px solid var(--invd-ligne);
+  background: var(--invd-surface-2);
   color: var(--admin-text-secondary);
   font-size: 17px;
   cursor: pointer;
@@ -117,8 +130,8 @@
    l'identité de l'écran). Le % est en HTML centré par-dessus le SVG. */
 .invd-hero-jauge {
   position: relative;
-  width: 118px;
-  height: 118px;
+  width: 124px;
+  height: 124px;
   flex-shrink: 0;
 }
 
@@ -130,7 +143,7 @@
 
 .invd-ring-piste {
   fill: none;
-  stroke: var(--admin-bg-tertiary);
+  stroke: rgba(255, 255, 255, 0.08);
   stroke-width: 9;
 }
 
@@ -157,11 +170,12 @@
 }
 
 .invd-ring-centre b {
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  color: #fff;
 }
 
 .invd-ring-centre b i {
@@ -177,7 +191,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--admin-text-muted);
+  color: var(--admin-text-secondary);
 }
 
 /* Projection de fin : bandeau pleine largeur sous le corps du hero — la date
@@ -187,11 +201,11 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 11px 22px;
-  font-size: 13px;
+  padding: 11px 24px;
+  font-size: 13.5px;
   color: var(--admin-text-secondary);
-  border-top: 1px solid var(--admin-border);
-  background: rgba(255, 255, 255, 0.015);
+  border-top: 1px solid var(--invd-ligne);
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .invd-hero-eta svg {
@@ -202,7 +216,7 @@
 
 .invd-hero-eta b {
   font-weight: 800;
-  color: var(--admin-text);
+  color: #fff;
 }
 
 /* ── Compteurs : bande unifiée, séparateurs hairline ─────────────────────────
@@ -211,69 +225,99 @@
    gérer « premier de rangée » à la main. */
 .invd-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 1px;
   margin-bottom: 24px;
-  background: var(--admin-border);
-  border: 1px solid var(--admin-border);
+  background: var(--invd-ligne);
+  border: 1px solid var(--invd-ligne);
   border-radius: var(--admin-radius);
+  box-shadow: var(--admin-shadow);
   overflow: hidden;
 }
 
+/* Cellule : pastille d'icône à gauche (2 rangées), valeur au-dessus du libellé
+   à droite. `.invd-kpi-tete` est aplati par display:contents — ses enfants
+   (icône, libellé) se placent directement dans la grille de la cellule. */
 .invd-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 14px 16px 13px;
-  background: var(--admin-bg-secondary);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 13px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 15px 18px;
+  background: var(--invd-surface);
   transition: background 0.15s ease;
+  /* Un montant long (« +1 234 567 F ») ne doit jamais baver sur la cellule
+     voisine : au pire il se tronque dans la sienne. */
+  overflow: hidden;
 }
 
 .invd-kpi:hover {
-  background: var(--admin-bg-tertiary);
+  background: var(--invd-surface-2);
 }
 
 .invd-kpi-tete {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+  display: contents;
 }
 
+/* Pastille d'icône teintée : neutre = bleu primaire, ok = vert, warn = ambre.
+   Elle sert de repère de balayage ; l'information reste la valeur. */
 .invd-kpi-ico {
+  grid-row: 1 / 3;
   display: inline-flex;
-  font-size: 14px;
-  color: var(--admin-text-muted);
-  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 17px;
+  color: var(--admin-primary);
+  background: rgba(77, 166, 255, 0.14);
 }
 
-.invd-kpi-lbl {
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--admin-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.invd-kpi-ok .invd-kpi-ico {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.invd-kpi-warn .invd-kpi-ico {
+  color: #fbbf24;
+  background: var(--admin-warning-light);
 }
 
 .invd-kpi-val {
-  font-size: 23px;
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 25px;
   font-weight: 800;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
   white-space: nowrap;
+  color: #fff;
 }
 
-/* Le ton colore la VALEUR (l'information), plus une pastille d'icône. */
+.invd-kpi-lbl {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--admin-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Le ton colore AUSSI la valeur — l'information, pas seulement le repère. */
 .invd-kpi-ok .invd-kpi-val {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .invd-kpi-warn .invd-kpi-val {
-  color: var(--admin-warning);
+  color: #fbbf24;
 }
 
 /* ── Grille : 12 colonnes, rythmée par les intercalaires de groupe ───────── */
@@ -287,9 +331,9 @@
 .invd-carte {
   grid-column: span 12;
   padding: 16px 18px;
-  border: 1px solid var(--admin-border);
+  border: 1px solid var(--invd-ligne);
   border-radius: var(--admin-radius);
-  background: var(--admin-bg-secondary);
+  background: var(--invd-surface);
   box-shadow: var(--admin-shadow);
 }
 
@@ -311,11 +355,11 @@
   align-items: center;
   gap: 12px;
   margin: 10px 0 -4px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  color: var(--admin-text-muted);
+  color: var(--admin-text-secondary);
 }
 
 .invd-groupe:first-child {
@@ -326,7 +370,7 @@
   content: "";
   flex: 1;
   height: 1px;
-  background: var(--admin-border);
+  background: var(--invd-ligne);
 }
 
 /* ── En-tête de carte : titre à gauche, lien d'action à droite ───────────── */
@@ -342,9 +386,10 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  color: #fff;
   min-width: 0;
 }
 
@@ -355,10 +400,10 @@
 
 .invd-carte-aide {
   margin: 0 0 14px;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.55;
   color: var(--admin-text-muted);
-  max-width: 72ch;
+  max-width: 78ch;
 }
 
 .invd-carte-aide b {
@@ -385,21 +430,21 @@
 
 .invd-phase-chiffre {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--admin-text-secondary);
+  color: var(--admin-text);
 }
 
 .invd-phase-pct {
-  color: var(--admin-text-muted);
+  color: var(--admin-text-secondary);
 }
 
 .invd-bar {
   display: flex;
   width: 100%;
-  height: 7px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--admin-bg-tertiary);
+  background: rgba(255, 255, 255, 0.07);
   overflow: hidden;
 }
 
@@ -423,12 +468,12 @@
 
 /* ── Tooltip des graphiques recharts ─────────────────────────────────────── */
 .invd-tooltip {
-  background: var(--admin-bg-secondary);
-  border: 1px solid var(--admin-border);
+  background: var(--invd-surface-2);
+  border: 1px solid var(--invd-ligne);
   border-radius: var(--admin-radius);
   padding: 0.5rem 0.7rem;
-  font-size: 0.78rem;
-  box-shadow: var(--admin-shadow);
+  font-size: 0.8rem;
+  box-shadow: var(--admin-shadow-lg);
 }
 
 .invd-tooltip-label {
@@ -463,24 +508,25 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 11px 6px 9px;
+  padding: 12px 6px 10px;
   border-radius: var(--admin-radius-sm);
-  background: var(--admin-bg-tertiary);
+  background: var(--invd-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .invd-rep-val {
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--admin-text);
+  color: #fff;
 }
 
 .invd-rep-lbl {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--admin-text-muted);
+  color: var(--admin-text-secondary);
   text-align: center;
 }
 
@@ -489,25 +535,25 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .invd-table th {
   padding: 8px 10px;
   text-align: left;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--admin-text-muted);
-  border-bottom: 1px solid var(--admin-border);
+  color: var(--admin-text-secondary);
+  border-bottom: 1px solid var(--invd-ligne);
 }
 
 .invd-table td {
   padding: 9px 10px;
   vertical-align: middle;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .invd-table tbody tr:last-child td {
@@ -515,7 +561,7 @@
 }
 
 .invd-table tbody tr:hover td {
-  background: var(--admin-bg-hover);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .invd-num {
@@ -527,6 +573,7 @@
 .invd-agent {
   display: block;
   font-weight: 650;
+  color: var(--admin-text);
 }
 
 .invd-agent-mail {
@@ -547,8 +594,8 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--admin-primary);
-  background: rgba(77, 166, 255, 0.08);
-  border: 1px solid transparent;
+  background: rgba(77, 166, 255, 0.1);
+  border: 1px solid rgba(77, 166, 255, 0.22);
   text-decoration: none;
   white-space: nowrap;
   transition: var(--admin-transition);
@@ -556,6 +603,8 @@
 
 .invd-lien:hover {
   border-color: var(--admin-primary);
+  color: #fff;
+  background: rgba(77, 166, 255, 0.18);
   text-decoration: none;
 }
 
@@ -589,9 +638,9 @@
   padding: 70px 20px;
   color: var(--admin-text-muted);
   text-align: center;
-  border: 1px dashed var(--admin-border);
+  border: 1px dashed var(--invd-ligne);
   border-radius: var(--admin-radius);
-  background: var(--admin-bg-secondary);
+  background: var(--invd-surface);
 }
 
 .invd-screen .invd-vide svg {
@@ -610,9 +659,9 @@
 
 .invd-empl {
   padding: 12px 13px;
-  border: 1px solid var(--admin-border);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: var(--admin-radius-sm);
-  background: var(--admin-bg-tertiary);
+  background: var(--invd-surface-2);
 }
 
 .invd-empl-tete {
@@ -651,10 +700,12 @@
   font-size: 10px;
 }
 
+/* Violet éclairci : le #8b5cf6 d'origine descendait sous 4,5:1 sur les
+   nouvelles surfaces — même famille, contraste AA. */
 .invd-zone-code {
   display: block;
   font-weight: 700;
-  color: #8b5cf6;
+  color: #a78bfa;
 }
 
 .invd-zone-lib {
@@ -666,13 +717,13 @@
 
 .invd-part {
   font-weight: 700;
-  color: var(--admin-text-secondary);
+  color: var(--admin-text);
 }
 
 /* Au-delà d'un quart de la zone reprise à la main, le comptage mérite qu'on
    aille voir : on le signale sans crier. */
 .invd-part-fort {
-  color: var(--admin-warning);
+  color: #fbbf24;
 }
 
 .invd-part-sur {
@@ -704,7 +755,8 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--admin-text-secondary);
-  background: var(--admin-bg-tertiary);
+  background: var(--invd-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   text-transform: none;
   letter-spacing: 0;
   white-space: nowrap;
@@ -719,7 +771,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--admin-text-secondary);
-  background: var(--admin-bg-tertiary);
+  background: var(--invd-surface-2);
   vertical-align: middle;
 }
 
@@ -741,7 +793,7 @@
 }
 
 .invd-live-actif {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .invd-live-actif .invd-live-dot {
@@ -749,11 +801,11 @@
 }
 
 .invd-live-pause {
-  color: #f59e0b;
+  color: #fbbf24;
 }
 
 .invd-live-silence {
-  color: #ef4444;
+  color: #f87171;
 }
 
 @keyframes invd-pulse {
@@ -769,13 +821,14 @@
 /* ── Écarts de stock ──────────────────────────────────────────────────────
    Le SIGNE est l'information : manquant en rouge, excédent en vert. Les deux
    sont des anomalies — le vert ne veut pas dire « bon », seulement « en plus ».
-   D'où le même poids typographique pour les deux. */
+   D'où le même poids typographique pour les deux. Teintes -400 de la même
+   famille que les graphiques : plus lisibles sur les surfaces éclaircies. */
 .invd-ec-moins {
-  color: #ef4444;
+  color: #f87171;
 }
 
 .invd-ec-plus {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .invd-ec-totaux {
@@ -826,8 +879,8 @@
 
   .invd-hero-jauge {
     order: 2;
-    width: 96px;
-    height: 96px;
+    width: 100px;
+    height: 100px;
     margin: 0 auto;
   }
 
@@ -836,7 +889,7 @@
   }
 
   .invd-kpis {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   }
 
   .invd-repartition {
