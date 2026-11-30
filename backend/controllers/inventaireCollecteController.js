@@ -1004,6 +1004,7 @@ import os from "os";
 import { memeNart, memeCodeBarres } from "../utils/codeBarres.js";
 import { fmtQteDat } from "../utils/qteDat.js";
 import { emitInventaireMaj } from "../socket/inventaireEvents.js";
+import { getEntrepriseCachee } from "../services/permissionCacheService.js";
 import {
   PAUSE_BIPAGE_MS,
   calculerTempsBipage,
@@ -1461,7 +1462,12 @@ const scanArticleCollecte = asyncHandler(async (req, res) => {
   const { code } = req.body;
   const startTime = Date.now();
 
-  const collecte = await InventaireCollecte.findById(req.params.id);
+  // Chemin CHAUD (un appel par bip) : projection — le document complet porte
+  // toutes les lignes déjà bipées et grossit avec la zone, alors que seul le
+  // statut compte ici. Lean : rien n'est réécrit.
+  const collecte = await InventaireCollecte.findById(req.params.id)
+    .select("status entreprise")
+    .lean();
   if (!collecte) {
     res.status(404);
     throw new Error("Collecte non trouvée");
@@ -1471,12 +1477,13 @@ const scanArticleCollecte = asyncHandler(async (req, res) => {
     throw new Error("Cette zone est déjà déposée");
   }
 
-  const entreprise = await Entreprise.findById(collecte.entreprise);
-  const dbfPath = path.join(
-    entreprise.cheminBase,
-    entreprise.nomDossierDBF,
-    "article.dbf",
-  );
+  // Entreprise via le cache 60 s (document hydraté partagé, lecture seule) :
+  // Mongo est un Atlas distant, ce findById coûtait un RTT à chaque bip.
+  const entreprise = await getEntrepriseCachee({ id: collecte.entreprise });
+  if (!entreprise) {
+    res.status(404);
+    throw new Error("Entreprise non trouvée");
+  }
 
   // ⚠️ `codeScanne` est renvoyé à l'app pour qu'elle le REPOSTE au moment
   // d'ajouter la ligne : c'est la seule façon de conserver ce qui a été
@@ -1497,32 +1504,33 @@ const scanArticleCollecte = asyncHandler(async (req, res) => {
     nombreRenvois: 0,
   };
 
-  if (fs.existsSync(dbfPath)) {
-    try {
-      const article = await articleCacheService.findByCode(
-        entreprise,
-        code.trim(),
-      );
+  // Plus de fs.existsSync préalable (synchrone sur le partage réseau, il
+  // bloquait l'event loop à chaque bip) : un DBF introuvable fait échouer
+  // findByCode, attrapé ici — même résultat, « article inconnu ».
+  try {
+    const article = await articleCacheService.findByCode(
+      entreprise,
+      code.trim(),
+    );
 
-      if (article) {
-        const resultatRenvoi = await suivreChaineRenvois(entreprise, article);
-        const articleFinal = resultatRenvoi.articleFinal;
+    if (article) {
+      const resultatRenvoi = await suivreChaineRenvois(entreprise, article);
+      const articleFinal = resultatRenvoi.articleFinal;
 
-        articleInfo = {
-          nart: articleFinal.NART ? articleFinal.NART.trim() : code,
-          gencod: articleFinal.GENCOD ? articleFinal.GENCOD.trim() : "",
-          codeScanne,
-          designation: articleFinal.DESIGN ? articleFinal.DESIGN.trim() : "",
-          isUnknown: false,
-          isRenvoi: resultatRenvoi.isRenvoi,
-          articleOriginal: resultatRenvoi.articleOriginal,
-          chaineRenvois: resultatRenvoi.chaineRenvois,
-          nombreRenvois: resultatRenvoi.nombreRenvois,
-        };
-      }
-    } catch (error) {
-      console.error("Erreur recherche article:", error);
+      articleInfo = {
+        nart: articleFinal.NART ? articleFinal.NART.trim() : code,
+        gencod: articleFinal.GENCOD ? articleFinal.GENCOD.trim() : "",
+        codeScanne,
+        designation: articleFinal.DESIGN ? articleFinal.DESIGN.trim() : "",
+        isUnknown: false,
+        isRenvoi: resultatRenvoi.isRenvoi,
+        articleOriginal: resultatRenvoi.articleOriginal,
+        chaineRenvois: resultatRenvoi.chaineRenvois,
+        nombreRenvois: resultatRenvoi.nombreRenvois,
+      };
     }
+  } catch (error) {
+    console.error("Erreur recherche article:", error);
   }
 
   res.json({

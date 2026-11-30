@@ -6,6 +6,7 @@ import asyncHandler from "../middleware/asyncHandler.js";
 import BipageCollecte from "../models/BipageCollecteModel.js";
 import Entreprise from "../models/EntrepriseModel.js";
 import articleCacheService from "../services/articleService.js";
+import { getEntrepriseCachee } from "../services/permissionCacheService.js";
 import path from "path";
 import fs from "fs";
 import { memeNart, memeCodeBarres } from "../utils/codeBarres.js";
@@ -130,7 +131,11 @@ const scanArticleBipage = asyncHandler(async (req, res) => {
   const { code } = req.body;
   const startTime = Date.now();
 
-  const bipage = await BipageCollecte.findById(req.params.id);
+  // Chemin CHAUD (un appel par bip) : projection + lean — le document complet
+  // porte toutes les lignes déjà bipées, seul le statut compte ici.
+  const bipage = await BipageCollecte.findById(req.params.id)
+    .select("status entreprise")
+    .lean();
   if (!bipage) {
     res.status(404);
     throw new Error("Bipage non trouvé");
@@ -140,12 +145,13 @@ const scanArticleBipage = asyncHandler(async (req, res) => {
     throw new Error("Ce bipage est déjà terminé");
   }
 
-  const entreprise = await Entreprise.findById(bipage.entreprise);
-  const dbfPath = path.join(
-    entreprise.cheminBase,
-    entreprise.nomDossierDBF,
-    "article.dbf",
-  );
+  // Entreprise via le cache 60 s (document hydraté partagé, lecture seule) :
+  // Mongo est un Atlas distant, ce findById coûtait un RTT à chaque bip.
+  const entreprise = await getEntrepriseCachee({ id: bipage.entreprise });
+  if (!entreprise) {
+    res.status(404);
+    throw new Error("Entreprise non trouvée");
+  }
 
   const stocksLabels = entreprise.mappingEntrepots || {
     S1: "Magasin",
@@ -169,38 +175,39 @@ const scanArticleBipage = asyncHandler(async (req, res) => {
     nombreRenvois: 0,
   };
 
-  if (fs.existsSync(dbfPath)) {
-    try {
-      const article = await articleCacheService.findByCode(
-        entreprise,
-        code.trim(),
-      );
-      if (article) {
-        const resultatRenvoi = await suivreChaineRenvois(entreprise, article);
-        const articleFinal = resultatRenvoi.articleFinal;
-        articleInfo = {
-          nart: articleFinal.NART ? articleFinal.NART.trim() : code,
-          gencod: articleFinal.GENCOD ? articleFinal.GENCOD.trim() : "",
-          designation: articleFinal.DESIGN ? articleFinal.DESIGN.trim() : "",
-          refer: articleFinal.REFER ? articleFinal.REFER.trim() : "",
-          stocks: {
-            S1: parseFloat(articleFinal.S1) || 0,
-            S2: parseFloat(articleFinal.S2) || 0,
-            S3: parseFloat(articleFinal.S3) || 0,
-            S4: parseFloat(articleFinal.S4) || 0,
-            S5: parseFloat(articleFinal.S5) || 0,
-          },
-          stocksLabels,
-          isUnknown: false,
-          isRenvoi: resultatRenvoi.isRenvoi,
-          articleOriginal: resultatRenvoi.articleOriginal,
-          chaineRenvois: resultatRenvoi.chaineRenvois,
-          nombreRenvois: resultatRenvoi.nombreRenvois,
-        };
-      }
-    } catch (error) {
-      console.error("Erreur recherche article:", error);
+  // Plus de fs.existsSync préalable (synchrone sur le partage réseau, il
+  // bloquait l'event loop à chaque bip) : un DBF introuvable fait échouer
+  // findByCode, attrapé ici — même résultat, « article inconnu ».
+  try {
+    const article = await articleCacheService.findByCode(
+      entreprise,
+      code.trim(),
+    );
+    if (article) {
+      const resultatRenvoi = await suivreChaineRenvois(entreprise, article);
+      const articleFinal = resultatRenvoi.articleFinal;
+      articleInfo = {
+        nart: articleFinal.NART ? articleFinal.NART.trim() : code,
+        gencod: articleFinal.GENCOD ? articleFinal.GENCOD.trim() : "",
+        designation: articleFinal.DESIGN ? articleFinal.DESIGN.trim() : "",
+        refer: articleFinal.REFER ? articleFinal.REFER.trim() : "",
+        stocks: {
+          S1: parseFloat(articleFinal.S1) || 0,
+          S2: parseFloat(articleFinal.S2) || 0,
+          S3: parseFloat(articleFinal.S3) || 0,
+          S4: parseFloat(articleFinal.S4) || 0,
+          S5: parseFloat(articleFinal.S5) || 0,
+        },
+        stocksLabels,
+        isUnknown: false,
+        isRenvoi: resultatRenvoi.isRenvoi,
+        articleOriginal: resultatRenvoi.articleOriginal,
+        chaineRenvois: resultatRenvoi.chaineRenvois,
+        nombreRenvois: resultatRenvoi.nombreRenvois,
+      };
     }
+  } catch (error) {
+    console.error("Erreur recherche article:", error);
   }
 
   const queryTime = Date.now() - startTime;

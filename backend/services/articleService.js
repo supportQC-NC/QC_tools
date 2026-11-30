@@ -35,6 +35,9 @@ class ArticleCacheService {
     this.cacheTTL = 5 * 60 * 1000;
     // Locks pour éviter les chargements multiples simultanés
     this.loadingLocks = new Map();
+    // Dernier échec de rechargement en fond par société (throttle des retries
+    // quand le partage est injoignable — le cache périmé continue de servir).
+    this.echecsRechargement = new Map();
   }
 
   /**
@@ -311,31 +314,20 @@ class ArticleCacheService {
   }
 
   /**
-   * Vérifie si le cache est valide
-   */
-  isCacheValid(cacheEntry, dbfPath) {
-    if (!cacheEntry) return false;
-
-    // Vérifier le TTL
-    if (Date.now() - cacheEntry.loadedAt > this.cacheTTL) {
-      return false;
-    }
-
-    // Vérifier si le fichier a été modifié
-    try {
-      const stats = fs.statSync(dbfPath);
-      if (stats.mtime.getTime() !== cacheEntry.lastModified.getTime()) {
-        return false;
-      }
-    } catch {
-      return false;
-    }
-
-    return true;
-  }
-
-  /**
-   * Charge ou récupère du cache les articles d'une entreprise
+   * Charge ou récupère du cache les articles d'une entreprise.
+   *
+   * STALE-WHILE-REVALIDATE (01/12/2026) : une requête ne paie JAMAIS un
+   * rechargement tant qu'un cache existe — périmé, il est servi tel quel et le
+   * rechargement part en arrière-plan. L'ancienne politique (TTL 5 min + mtime
+   * vérifié par fs.statSync à CHAQUE accès) faisait payer la relecture
+   * complète du DBF (90 000+ articles, partage réseau 5× plus lent depuis le
+   * VPS) au bipage qui tombait dessus : article.dbf porte les stocks S1..S5,
+   * son mtime bouge à chaque vente, le cache mourait donc quasi en continu en
+   * journée — d'où les pauses de 15-60 s constatées entre deux bips
+   * d'inventaire. Seul le TOUT premier chargement (aucun cache) reste
+   * bloquant. Le mtime n'est plus consulté qu'en tâche de fond, au plus une
+   * fois toutes les MTIME_CHECK_MS, en fs.promises.stat (le statSync sur un
+   * partage réseau bloquait l'event loop pour tout le monde).
    */
   async getArticles(entreprise) {
     const cacheKey = entreprise.nomDossierDBF;
@@ -345,19 +337,75 @@ class ArticleCacheService {
       "article.dbf",
     );
 
-    // Vérifier le cache
     const cached = this.cache.get(cacheKey);
-    if (this.isCacheValid(cached, dbfPath)) {
+    if (cached) {
+      if (Date.now() - cached.loadedAt > this.cacheTTL) {
+        this.rechargerEnFond(cacheKey, dbfPath);
+      } else {
+        this.verifierMtimeEnFond(cacheKey, dbfPath, cached);
+      }
       return cached;
     }
 
-    // Éviter les chargements multiples simultanés
+    // Aucun cache : chargement bloquant, mutualisé entre appels concurrents.
     if (this.loadingLocks.has(cacheKey)) {
-      // Attendre que le chargement en cours se termine
       await this.loadingLocks.get(cacheKey);
-      return this.cache.get(cacheKey);
+      const charge = this.cache.get(cacheKey);
+      if (charge) return charge;
+      // Le chargement attendu a échoué : retenter (et échouer) soi-même.
     }
+    return this.chargerCache(cacheKey, dbfPath);
+  }
 
+  /**
+   * Contrôle du mtime en tâche de fond, au plus une fois par MTIME_CHECK_MS
+   * par société : si le fichier a bougé, on recharge en arrière-plan — le
+   * cache en place continue de servir pendant ce temps.
+   */
+  verifierMtimeEnFond(cacheKey, dbfPath, cacheEntry) {
+    const MTIME_CHECK_MS = 30 * 1000;
+    const now = Date.now();
+    if (now - (cacheEntry.dernierStatAt || 0) < MTIME_CHECK_MS) return;
+    cacheEntry.dernierStatAt = now;
+    fs.promises
+      .stat(dbfPath)
+      .then((stats) => {
+        if (stats.mtime.getTime() !== cacheEntry.lastModified.getTime()) {
+          this.rechargerEnFond(cacheKey, dbfPath);
+        }
+      })
+      .catch(() => {
+        // Partage injoignable : on garde le cache en place, le prochain
+        // contrôle retentera. Ne surtout pas invalider — ce serait retomber
+        // sur un chargement bloquant alors que le fichier est inaccessible.
+      });
+  }
+
+  /**
+   * Rechargement en arrière-plan : jamais attendu par une requête. Un échec
+   * est throttlé (RETRY_ECHEC_MS) pour ne pas marteler un partage en panne à
+   * chaque accès pendant que le cache périmé continue de servir.
+   */
+  rechargerEnFond(cacheKey, dbfPath) {
+    const RETRY_ECHEC_MS = 30 * 1000;
+    if (this.loadingLocks.has(cacheKey)) return;
+    const dernierEchec = this.echecsRechargement.get(cacheKey) || 0;
+    if (Date.now() - dernierEchec < RETRY_ECHEC_MS) return;
+    this.chargerCache(cacheKey, dbfPath).catch((err) => {
+      this.echecsRechargement.set(cacheKey, Date.now());
+      console.error(
+        `[ArticleCache] Rechargement en fond échoué pour ${cacheKey}:`,
+        err.message,
+      );
+    });
+  }
+
+  /**
+   * Chargement effectif du DBF (verrouillé par société). C'est le SEUL
+   * endroit qui lit le fichier ; il n'est attendu que par le premier
+   * chargement à froid, les suivants passent par rechargerEnFond.
+   */
+  async chargerCache(cacheKey, dbfPath) {
     // Créer un lock pour ce chargement
     let resolveLock;
     const lockPromise = new Promise((resolve) => {
@@ -369,13 +417,15 @@ class ArticleCacheService {
       console.log(`[ArticleCache] Chargement du cache pour ${cacheKey}...`);
       const startTime = Date.now();
 
-      if (!fs.existsSync(dbfPath)) {
+      // fs.promises.stat sert aussi de test d'existence — pas de
+      // existsSync/statSync : synchrones sur un partage réseau, ils
+      // bloquaient l'event loop entier.
+      const stats = await fs.promises.stat(dbfPath).catch(() => {
         throw new Error(`Fichier DBF non trouvé: ${dbfPath}`);
-      }
+      });
 
       const dbf = await DBFFile.open(dbfPath, { readMode: "loose" });
       const records = await dbf.readRecords();
-      const stats = fs.statSync(dbfPath);
 
       const dbfInfo = {
         path: dbfPath,
@@ -387,6 +437,7 @@ class ArticleCacheService {
 
       const cacheEntry = this.createCacheEntry(records, dbfInfo);
       this.cache.set(cacheKey, cacheEntry);
+      this.echecsRechargement.delete(cacheKey);
 
       const loadTime = Date.now() - startTime;
       console.log(
