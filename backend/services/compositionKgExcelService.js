@@ -90,16 +90,21 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
   wsSynth.columns = [
     { header: "Proforma", key: "numfact", width: 12 },
     { header: "Client / libellé", key: "nom", width: 30 },
-    { header: "Observation", key: "texte", width: 30 },
+    { header: "Observation (TEXTE)", key: "texte", width: 30 },
     { header: "Date", key: "date", width: 12 },
     { header: "Lignes article", key: "nbLignes", width: 14 },
     { header: "Réfs KG", key: "refKg", width: 10 },
     { header: "Composants", key: "composant", width: 12 },
     { header: "Manquants", key: "manquant", width: 12 },
+    { header: "Commentaires de la proforma (lignes !)", key: "commentaires", width: 60 },
   ];
-  styliser(wsSynth, 8);
+  styliser(wsSynth, 9);
   resultat.proformas.forEach((p) =>
-    wsSynth.addRow({ ...p, date: fmtDate(p.date) }),
+    wsSynth.addRow({
+      ...p,
+      date: fmtDate(p.date),
+      commentaires: (p.commentaires || []).join(" | "),
+    }),
   );
   const totaux = resultat.proformas.reduce(
     (t, p) => ({

@@ -12,6 +12,8 @@ import {
   HiExclamationCircle,
   HiDownload,
   HiSearch,
+  HiAnnotation,
+  HiX,
 } from "react-icons/hi";
 import {
   selectGlobalDossier,
@@ -37,12 +39,29 @@ const fmtQte = (v) => {
   return String(Math.round(n * 1000) / 1000).replace(".", ",");
 };
 
+const fmtDate = (d) => {
+  if (!d) return "";
+  const date = new Date(d);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("fr-FR");
+};
+
+// Recherche sans accent ni casse (même règle que la recherche de la sidebar).
+const normaliser = (v) =>
+  String(v || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+
 const AdminCompositionKgScreen = () => {
   const nomDossierDBF = useSelector(selectGlobalDossier);
   const entreprise = useSelector(selectGlobalEntreprise);
 
   const [saisie, setSaisie] = useState("");
   const [filtre, setFiltre] = useState("tous"); // tous | manquant | ref_kg | composant
+  // Filtres de lisibilité : une proforma (clic sur sa carte, "" = toutes) et
+  // une recherche libre NART / désignation / gencod / réf liée.
+  const [filtreProforma, setFiltreProforma] = useState("");
+  const [recherche, setRecherche] = useState("");
   const [erreur, setErreur] = useState("");
   const [excelLoading, setExcelLoading] = useState(false);
 
@@ -61,16 +80,35 @@ const AdminCompositionKgScreen = () => {
     }
     try {
       await verifier({ nomDossierDBF, numfacts }).unwrap();
+      // Nouveau résultat : le filtre proforma de l'ancien n'a plus de sens.
+      setFiltreProforma("");
     } catch (e) {
       setErreur(e?.data?.message || "Vérification impossible.");
     }
   };
 
   const lignesAffichees = useMemo(() => {
-    const lignes = data?.lignes || [];
-    if (filtre === "tous") return lignes;
-    return lignes.filter((l) => l.statut === filtre);
-  }, [data, filtre]);
+    let lignes = data?.lignes || [];
+    if (filtre !== "tous") lignes = lignes.filter((l) => l.statut === filtre);
+    if (filtreProforma)
+      lignes = lignes.filter((l) => l.numfact === filtreProforma);
+    const q = normaliser(recherche).trim();
+    if (q) {
+      const mots = q.split(/\s+/);
+      lignes = lignes.filter((l) => {
+        const texte = normaliser(
+          [
+            l.nart,
+            l.designation,
+            l.gencod,
+            ...(l.lien || []).flatMap((c) => [c.nart, c.designation]),
+          ].join(" "),
+        );
+        return mots.every((m) => texte.includes(m));
+      });
+    }
+    return lignes;
+  }, [data, filtre, filtreProforma, recherche]);
 
   const totaux = useMemo(() => {
     const t = { lignes: 0, ref_kg: 0, composant: 0, manquant: 0 };
@@ -227,21 +265,103 @@ const AdminCompositionKgScreen = () => {
                 </button>
               </section>
 
+              {/* Une carte par proforma : entête ERP (client, date,
+                  OBSERVATION = champ TEXTE) + commentaires de la proforma
+                  (lignes dont le NART contient « ! », texte dans DESIGN).
+                  Cliquer la carte filtre le tableau sur cette proforma. */}
               <section className="ckg-proformas">
                 {data.proformas.map((p) => (
-                  <div key={p.numfact} className="ckg-proforma">
-                    <strong>{p.numfact}</strong>
-                    {p.nom && <span> · {p.nom}</span>}
-                    <span className="ckg-proforma-stats">
+                  <div
+                    key={p.numfact}
+                    role="button"
+                    tabIndex={0}
+                    className={`ckg-proforma ${
+                      filtreProforma === p.numfact ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      setFiltreProforma((f) =>
+                        f === p.numfact ? "" : p.numfact,
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter")
+                        setFiltreProforma((f) =>
+                          f === p.numfact ? "" : p.numfact,
+                        );
+                    }}
+                  >
+                    <div className="ckg-proforma-titre">
+                      <strong>{p.numfact}</strong>
+                      {p.nom && <span className="ckg-proforma-nom">{p.nom}</span>}
+                      {p.date && (
+                        <span className="ckg-proforma-date">
+                          {fmtDate(p.date)}
+                        </span>
+                      )}
+                    </div>
+                    {p.texte && (
+                      <div className="ckg-proforma-observ">
+                        Observation&nbsp;: <strong>{p.texte}</strong>
+                      </div>
+                    )}
+                    <div className="ckg-proforma-stats">
                       {p.nbLignes} lignes — {p.refKg} réfs KG, {p.composant}{" "}
                       composants,{" "}
                       <strong className={p.manquant ? "ckg-rouge" : ""}>
                         {p.manquant} manquants
                       </strong>
-                    </span>
+                    </div>
+                    {(p.commentaires || []).length > 0 && (
+                      <ul className="ckg-proforma-commentaires">
+                        {p.commentaires.map((c, i) => (
+                          <li key={i}>
+                            <HiAnnotation /> {c}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 ))}
               </section>
+
+              {/* Barre de filtres du tableau : recherche libre + rappel du
+                  filtre proforma actif. Les cartes de statut au-dessus font
+                  office de 3e filtre. */}
+              <div className="ckg-filtres">
+                <div className="ckg-recherche">
+                  <HiSearch />
+                  <input
+                    type="text"
+                    value={recherche}
+                    onChange={(e) => setRecherche(e.target.value)}
+                    placeholder="Filtrer : NART, désignation, gencod, réf liée…"
+                  />
+                  {recherche && (
+                    <button
+                      type="button"
+                      className="ckg-recherche-clear"
+                      title="Effacer la recherche"
+                      onClick={() => setRecherche("")}
+                    >
+                      <HiX />
+                    </button>
+                  )}
+                </div>
+                {filtreProforma && (
+                  <button
+                    type="button"
+                    className="ckg-filtre-actif"
+                    title="Revoir toutes les proformas"
+                    onClick={() => setFiltreProforma("")}
+                  >
+                    Proforma {filtreProforma} <HiX />
+                  </button>
+                )}
+                <span className="ckg-compteur">
+                  {lignesAffichees.length} / {totaux.lignes} ligne
+                  {totaux.lignes > 1 ? "s" : ""}
+                </span>
+              </div>
 
               <div className="ckg-table-wrap">
                 <table className="ckg-table">

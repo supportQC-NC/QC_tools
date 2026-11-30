@@ -183,18 +183,143 @@
   color: var(--admin-primary);
 }
 
-/* ── Rappel par proforma ── */
+/* ── Cartes proforma (cliquables = filtre sur la proforma) ── */
 .ckg-proformas {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
   font-size: 13px;
 }
 
-.ckg-proforma-stats {
-  margin-left: 8px;
+.ckg-proforma {
+  flex: 1 1 320px;
+  max-width: 480px;
+  padding: 10px 14px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-secondary);
+  cursor: pointer;
+}
+
+.ckg-proforma.active {
+  border-color: var(--admin-primary);
+  box-shadow: 0 0 0 1px var(--admin-primary);
+}
+
+.ckg-proforma-titre {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ckg-proforma-nom {
   color: var(--admin-text-muted);
+}
+
+.ckg-proforma-date {
+  margin-left: auto;
+  color: var(--admin-text-muted);
+  font-size: 12px;
+}
+
+/* Observation ERP (champ TEXTE de l'entête) : mise en avant, c'est souvent
+   le nom du rayon ou la consigne du comptage. */
+.ckg-proforma-observ {
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--admin-primary);
+  background: var(--admin-bg-tertiary);
+  border-radius: 0 var(--admin-radius-sm) var(--admin-radius-sm) 0;
+  font-size: 12.5px;
+}
+
+.ckg-proforma-stats {
+  margin-top: 6px;
+  color: var(--admin-text-muted);
+}
+
+/* Commentaires de la proforma (lignes « ! » du détail). */
+.ckg-proforma-commentaires {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--admin-text-muted);
+}
+
+.ckg-proforma-commentaires li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 1px 0;
+}
+
+.ckg-proforma-commentaires svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--admin-primary);
+}
+
+/* ── Barre de filtres du tableau ── */
+.ckg-filtres {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ckg-recherche {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  max-width: 420px;
+  padding: 7px 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-text-muted);
+}
+
+.ckg-recherche input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--admin-text);
+  font-size: 13px;
+}
+
+.ckg-recherche-clear {
+  display: inline-flex;
+  border: none;
+  background: transparent;
+  color: var(--admin-text-muted);
+  cursor: pointer;
+  padding: 2px;
+}
+
+.ckg-filtre-actif {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--admin-primary);
+  border-radius: 999px;
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ckg-compteur {
+  margin-left: auto;
+  color: var(--admin-text-muted);
+  font-size: 12.5px;
 }
 
 .ckg-rouge {

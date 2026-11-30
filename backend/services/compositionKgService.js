@@ -206,9 +206,17 @@ export const verifierProformas = async (entreprise, numfacts) => {
       numfact,
     );
     const stats = { nbLignes: 0, refKg: 0, composant: 0, manquant: 0 };
+    // Lignes commentaire de la proforma (NART vide ou contenant « ! ») : le
+    // texte est dans DESIGN. Elles ne se vérifient pas, mais l'utilisateur
+    // veut les lire — elles décrivent souvent le rayon ou une consigne.
+    const commentaires = [];
 
     for (const l of detail) {
-      if (l._isComment) continue;
+      if (l._isComment) {
+        const txt = safeTrim(l.DESIGN);
+        if (txt) commentaires.push(txt);
+        continue;
+      }
       const nart = safeTrim(l.NART);
       stats.nbLignes += 1;
 
@@ -275,9 +283,12 @@ export const verifierProformas = async (entreprise, numfacts) => {
     proformas.push({
       numfact,
       nom: safeTrim(entete.NOM),
+      // « Observation » de l'ERP = le champ TEXTE(C60) de l'entête (il n'y a
+      // pas de champ OBSERV dans proforma.dbf).
       texte: safeTrim(entete.TEXTE),
       date: entete.DATFACT || null,
       etat: entete.ETAT ?? null,
+      commentaires,
       ...stats,
     });
   }
