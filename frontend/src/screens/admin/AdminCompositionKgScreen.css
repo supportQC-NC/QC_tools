@@ -398,6 +398,12 @@
   color: var(--admin-text-muted);
 }
 
+/* Réf KG possible via une fiche jumelle (rapprochement indicatif). */
+.ckg-lien-possible {
+  color: #e8a33d;
+  font-weight: 600;
+}
+
 .ckg-vide {
   text-align: center;
   color: var(--admin-text-muted);

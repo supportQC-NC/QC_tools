@@ -171,6 +171,43 @@ const designationArticle = async (entreprise, nart) => {
   }
 };
 
+// ── Rapprochement INDICATIF des fiches jumelles (décision client 30/11/2026) ──
+// La base articles porte des DOUBLONS sans renvoi GENDOUBL : le même produit
+// sous plusieurs NART (« CHEV CLOU TF 8X120 UNITE (BTE 50) » = 530835,
+// « …(BTE100) » = 530320), et basecomp ne couvre qu'UNE des fiches. La ligne
+// reste MANQUANTE (c'est factuel), mais on signale la réf KG qui couvre une
+// fiche JUMELLE — même désignation une fois le conditionnement « (BTE…) »
+// retiré. Heuristique assumée : purement indicative, jamais un statut.
+const cleJumelle = (design) => {
+  const cle = String(design || "")
+    .toUpperCase()
+    .replace(/\(\s*BTE[^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Une clé trop courte rapprocherait n'importe quoi.
+  return cle.length >= 10 ? cle : "";
+};
+
+// Index « désignation normalisée -> fiches couvertes par basecomp » (chaque
+// composant avec ses réfs KG). Mémoïsé sur l'entrée de cache basecomp : il vit
+// et meurt avec elle (TTL 5 min / mtime).
+const getIndexJumelles = (entreprise, basecomp) => {
+  if (!basecomp._indexJumelles) {
+    basecomp._indexJumelles = (async () => {
+      const index = new Map();
+      for (const [composant, refs] of basecomp.byComposant) {
+        const design = await designationArticle(entreprise, composant);
+        const cle = cleJumelle(design);
+        if (!cle) continue;
+        if (!index.has(cle)) index.set(cle, []);
+        index.get(cle).push({ composant, design, refs });
+      }
+      return index;
+    })();
+  }
+  return basecomp._indexJumelles;
+};
+
 /**
  * Vérifie une liste de numéros de proforma contre basecomp.dbf.
  * @returns {Promise<{basecomp, proformas, lignes, manquants, introuvables}>}
@@ -254,6 +291,32 @@ export const verifierProformas = async (entreprise, numfacts) => {
       } else {
         statut = "manquant";
         stats.manquant += 1;
+      }
+
+      // Réf KG POSSIBLE d'un manquant : une fiche JUMELLE (même désignation
+      // sans le conditionnement) est couverte par basecomp. Indicatif
+      // seulement — le statut reste « manquant ».
+      let refKgPossible = [];
+      if (statut === "manquant") {
+        const index = await getIndexJumelles(entreprise, basecomp);
+        const jumelles = index.get(cleJumelle(designation)) || [];
+        const vus = new Set();
+        for (const j of jumelles) {
+          if (j.composant === nart) continue;
+          for (const r of j.refs) {
+            if (vus.has(r.nartKg)) continue;
+            vus.add(r.nartKg);
+            refKgPossible.push({
+              nartKg: r.nartKg,
+              qte: r.qte,
+              viaComposant: j.composant,
+              viaDesignation: j.design,
+            });
+          }
+        }
+      }
+
+      if (statut === "manquant") {
         const cle = nart;
         if (!manquantsParNart.has(cle)) {
           manquantsParNart.set(cle, {
@@ -262,6 +325,7 @@ export const verifierProformas = async (entreprise, numfacts) => {
             gencod,
             proformas: [],
             qteTotale: 0,
+            refKgPossible,
           });
         }
         const m = manquantsParNart.get(cle);
@@ -277,6 +341,7 @@ export const verifierProformas = async (entreprise, numfacts) => {
         qteProforma: Number(l.QTE) || 0,
         statut,
         lien,
+        refKgPossible,
       });
     }
 

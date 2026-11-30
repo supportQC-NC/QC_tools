@@ -29,9 +29,11 @@ const fmtDate = (d) => {
     : date.toLocaleDateString("fr-FR");
 };
 
-// « 123456 ×250/kg, 123457 ×100/kg » — lisible dans une cellule unique.
-const fmtLien = (lien) =>
+// Liens au-delà du premier (kits multi-composants) — cellule texte de secours,
+// le premier lien ayant ses propres colonnes NART + QTE numérique.
+const fmtAutresLiens = (lien) =>
   (lien || [])
+    .slice(1)
     .map((c) => `${c.nart} (${c.qte}/kg)${c.designation ? ` ${c.designation}` : ""}`)
     .join(" | ");
 
@@ -51,11 +53,28 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     { header: "Désignation", key: "designation", width: 55 },
     { header: "Qté cumulée (proformas)", key: "qteTotale", width: 20 },
     { header: "Proformas", key: "proformas", width: 28 },
+    // Rapprochement INDICATIF par fiche jumelle (doublons sans GENDOUBL) :
+    // la réf KG qui couvre une AUTRE fiche du même produit, avec son QTE en
+    // colonne NUMÉRIQUE pour trier/comparer.
+    { header: "Réf KG possible", key: "refKg", width: 15 },
+    { header: "Articles par kg (QTE)", key: "refKgQte", width: 18 },
+    { header: "Via fiche jumelle", key: "refKgVia", width: 45 },
   ];
-  styliser(wsOublies, 5);
-  resultat.manquants.forEach((m) =>
-    wsOublies.addRow({ ...m, proformas: m.proformas.join(", ") }),
-  );
+  styliser(wsOublies, 8);
+  resultat.manquants.forEach((m) => {
+    const p = (m.refKgPossible || [])[0] || null;
+    const row = wsOublies.addRow({
+      ...m,
+      qteTotale: Number(m.qteTotale) || 0,
+      proformas: m.proformas.join(", "),
+      refKg: p ? p.nartKg : "",
+      refKgQte: p ? Number(p.qte) || 0 : null,
+      refKgVia: p ? `${p.viaComposant} ${p.viaDesignation}` : "",
+    });
+    if (p) {
+      row.getCell("refKg").font = { bold: true, color: { argb: "FFB45F06" } };
+    }
+  });
 
   // ── Détail ligne par ligne ─────────────────────────────────────────────
   const LIBELLES = {
@@ -71,14 +90,28 @@ export const genererExcelCompositionKg = async (resultat, entreprise) => {
     { header: "Désignation", key: "designation", width: 55 },
     { header: "Qté proforma", key: "qteProforma", width: 13 },
     { header: "Statut", key: "statut", width: 22 },
-    { header: "Lien basecomp (NART, articles/kg)", key: "lien", width: 60 },
+    { header: "Réf basecomp liée", key: "lienNart", width: 16 },
+    // Colonne NUMÉRIQUE (demande client du 30/11/2026) : le QTE de basecomp —
+    // le nombre d'articles par kg — doit se trier/comparer dans Excel, pas
+    // vivre concaténé dans une chaîne.
+    { header: "Articles par kg (QTE)", key: "articlesParKg", width: 18 },
+    { header: "Désignation réf liée", key: "lienDesign", width: 45 },
+    { header: "Autres liens · Réf KG possible", key: "autresLiens", width: 50 },
   ];
-  styliser(wsDetail, 7);
+  styliser(wsDetail, 10);
   resultat.lignes.forEach((l) => {
+    const premier = (l.lien || [])[0] || null;
+    const possible = (l.refKgPossible || [])[0] || null;
     const row = wsDetail.addRow({
       ...l,
+      qteProforma: Number(l.qteProforma) || 0,
       statut: LIBELLES[l.statut] || l.statut,
-      lien: fmtLien(l.lien),
+      lienNart: premier ? premier.nart : "",
+      articlesParKg: premier ? Number(premier.qte) || 0 : null,
+      lienDesign: premier ? premier.designation : "",
+      autresLiens: possible
+        ? `Réf KG possible : ${possible.nartKg} (${possible.qte}/kg) via ${possible.viaComposant}`
+        : fmtAutresLiens(l.lien),
     });
     if (l.statut === "manquant") {
       row.getCell("statut").font = { bold: true, color: { argb: "FFC00000" } };

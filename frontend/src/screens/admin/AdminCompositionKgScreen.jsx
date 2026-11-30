@@ -102,6 +102,7 @@ const AdminCompositionKgScreen = () => {
             l.designation,
             l.gencod,
             ...(l.lien || []).flatMap((c) => [c.nart, c.designation]),
+            ...(l.refKgPossible || []).flatMap((c) => [c.nartKg, c.viaComposant]),
           ].join(" "),
         );
         return mots.every((m) => texte.includes(m));
@@ -404,6 +405,19 @@ const AdminCompositionKgScreen = () => {
                                   {c.designation}
                                 </span>
                               )}
+                            </div>
+                          ))}
+                          {/* Rapprochement INDICATIF : une fiche JUMELLE du
+                              même produit (doublon sans GENDOUBL) est couverte
+                              — la ligne reste manquante, on signale la piste. */}
+                          {(l.refKgPossible || []).map((c) => (
+                            <div key={c.nartKg} className="ckg-lien ckg-lien-possible">
+                              Possible&nbsp;: <span className="ckg-mono">{c.nartKg}</span>
+                              {" · "}
+                              {fmtQte(c.qte)}/kg
+                              <span className="ckg-lien-design">
+                                {" "}via {c.viaComposant} {c.viaDesignation}
+                              </span>
                             </div>
                           ))}
                         </td>
