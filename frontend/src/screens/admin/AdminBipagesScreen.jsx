@@ -986,303 +986,6 @@ const AdminBipagesScreen = () => {
         </div>
       ) : (
         <>
-          {/* Feuilles d'écarts — en tête d'écran : c'est la sortie qu'on vient
-              chercher ici en fin de comptage. Réglages identiques à l'écran
-              Inventaire proforma, documents identiques. */}
-          <div className="ecarts-bar">
-            <span className="ecarts-titre">
-              <HiDocumentReport /> Feuille d'écarts
-            </span>
-
-            <label>
-              Regrouper par
-              <select
-                className="filter-select"
-                value={groupBy}
-                onChange={(e) => setGroupBy(e.target.value)}
-              >
-                <option value="famille">Famille (2 1ers car. NART)</option>
-                <option value="fournisseur">Fournisseur</option>
-                {artplusDispo?.groupe && (
-                  <option value="ap_groupe">Groupe (artplus)</option>
-                )}
-                {artplusDispo?.famille && (
-                  <option value="ap_famille">Famille (artplus)</option>
-                )}
-                {artplusDispo?.sousFamille && (
-                  <option value="ap_sousfamille">Sous-famille (artplus)</option>
-                )}
-              </select>
-            </label>
-
-            <label>
-              Trier par
-              <select
-                className="filter-select"
-                value={ordre}
-                onChange={(e) => setOrdre(e.target.value)}
-                title="Ordre des articles À L'INTÉRIEUR de chaque groupe, à l'écran comme sur le document"
-              >
-                <option value="nart">NART</option>
-                <option value="design">Désignation (A→Z)</option>
-              </select>
-            </label>
-
-            <label>
-              Anomalie
-              <select
-                className="filter-select"
-                value={anomalie}
-                onChange={(e) => setAnomalie(e.target.value)}
-                title="Ne garder qu'un type d'anomalie — à l'écran comme sur le document imprimé (sous-totaux recalculés sur la sélection)"
-              >
-                <option value="">Toutes</option>
-                <option value="manquant">Manquants (diff &lt; 0)</option>
-                <option value="excedent">Excédents (diff &gt; 0)</option>
-                <option value="multizone">Multi-zones (D)</option>
-                <option value="inconnu">Articles inconnus</option>
-              </select>
-            </label>
-
-            <label>
-              Seuil écart (XPF)
-              <input
-                type="number"
-                min="0"
-                step="1"
-                className="ecarts-seuil"
-                value={seuil}
-                onChange={(e) => setSeuil(e.target.value)}
-                placeholder="0"
-                title="Les articles dont l'écart en valeur absolue est inférieur ou égal au seuil sont exclus du document."
-              />
-            </label>
-
-            <label>
-              <span className="ecarts-label-aide">
-                Périmètre
-                <span className="ecarts-aide">
-                  <button
-                    type="button"
-                    className="ecarts-aide-btn"
-                    onClick={(e) => {
-                      // Le bouton vit dans un <label> : sans ça, le clic
-                      // déclencherait aussi l'ouverture du <select> associé.
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setAidePerimetre((o) => !o);
-                    }}
-                    aria-expanded={aidePerimetre}
-                    aria-label="À quoi sert le périmètre ?"
-                    title="À quoi sert le périmètre ?"
-                  >
-                    <HiInformationCircle />
-                  </button>
-                  {aidePerimetre && (
-                    <div
-                      className="ecarts-aide-bulle"
-                      role="tooltip"
-                      onClick={(e) => e.preventDefault()}
-                    >
-                      <b>Quels articles entrent dans le document ?</b>
-                      <p>
-                        <b>Articles comptés</b> — seulement ceux qui ont été
-                        bipés. Un article en stock que personne n'a compté
-                        n'apparaît pas.
-                      </p>
-                      <p>
-                        <b>Stock complet</b> — les articles comptés <i>plus</i>{" "}
-                        tous ceux dont l'ERP dit qu'il reste du stock. Ceux qui
-                        n'ont jamais été comptés sortent avec une quantité de 0
-                        et un écart négatif égal à tout leur stock.
-                      </p>
-                      <p className="ecarts-aide-regle">
-                        <b>Pendant l'inventaire</b>, gardez « Articles comptés » :
-                        les rayons pas encore faits rempliraient le document
-                        d'écarts négatifs qui ne veulent rien dire.{" "}
-                        <b>Une fois tous les rayons comptés</b>, passez à « Stock
-                        complet » : ce qui ressort à 0 a été oublié, ou a
-                        réellement disparu.
-                      </p>
-                    </div>
-                  )}
-                </span>
-              </span>
-              <select
-                className="filter-select"
-                value={perimetre}
-                onChange={(e) => setPerimetre(e.target.value)}
-              >
-                <option value="comptes">Articles comptés</option>
-                <option value="stock">Stock complet</option>
-              </select>
-            </label>
-
-            <div className="ecarts-actions">
-              {/* Mode « Calcul des écarts » : la feuille s'affiche À L'ÉCRAN
-                  (mêmes groupes, mêmes filtres que le document), relisible et
-                  corrigible gisement par gisement avant d'imprimer. */}
-              <button
-                className={modeEcarts ? "btn-primary mode-ecarts-actif" : "btn-secondary"}
-                onClick={() => setModeEcarts((v) => !v)}
-                title={
-                  modeEcarts
-                    ? "Revenir au tableau des lignes bipées"
-                    : "Afficher la feuille d'écarts à l'écran, pour la relire et la corriger avant impression"
-                }
-              >
-                <HiTable />{" "}
-                {modeEcarts ? "Retour aux lignes" : "Calcul des écarts"}
-              </button>
-              <button
-                className="btn-primary"
-                onClick={() => exporterEcarts("pdf")}
-                disabled={!!ecartsLoading}
-                title="Feuille d'écarts (PDF paysage)"
-              >
-                <HiDocumentReport />{" "}
-                {ecartsLoading === "pdf" ? "Génération…" : "PDF"}
-              </button>
-              <button
-                className="btn-primary"
-                onClick={() => exporterEcarts("xlsx")}
-                disabled={!!ecartsLoading}
-                title="Feuille d'écarts (classeur Excel)"
-              >
-                <HiTable />{" "}
-                {ecartsLoading === "xlsx" ? "Génération…" : "Excel"}
-              </button>
-              {/* Les lignes corrigées restent affichées même sous le seuil
-                  (repère C) ; ce bouton lève ce forçage — portée = les filtres
-                  courants de l'écran. La trace de correction est conservée. */}
-              {modeEcarts && (
-                <button
-                  className="btn-secondary"
-                  onClick={purgerAffichageCorrections}
-                  disabled={purgeEnCours}
-                  title="Les lignes corrigées (repère C) ne seront plus forcées sur la feuille : celles sous le seuil disparaîtront. La trace des corrections est conservée (mode lignes)."
-                >
-                  <HiTrash />{" "}
-                  {purgeEnCours ? "Purge…" : "Purger les corrections"}
-                </button>
-              )}
-              {/* Stock figé : la feuille d'écarts compare à la PHOTO du stock
-                  prise au gel (colonne STOCK FIGÉ + colonne STOCK LIVE
-                  indicative), pas au stock réel qui bouge pendant
-                  l'inventaire. Défiger CONSERVE la photo (retour au live) ;
-                  « Reprendre » la réactive telle quelle ; « Figer » prend
-                  toujours une photo neuve. */}
-              {stockFige?.actif ? (
-                <button
-                  className="btn-danger"
-                  onClick={() => changerStockFige("defiger")}
-                  disabled={figeEnCours}
-                  title="Défiger : les écarts repartent du stock réel (live). La photo est conservée et pourra être reprise."
-                >
-                  {figeEnCours ? "En cours…" : "Défiger le stock"}
-                </button>
-              ) : (
-                <>
-                  <button
-                    className="btn-secondary"
-                    onClick={() => changerStockFige("figer")}
-                    disabled={figeEnCours}
-                    title={
-                      stockFige?.at
-                        ? "Figer : prend une NOUVELLE photo du stock actuel (remplace la photo conservée)"
-                        : "Figer : photographie le stock actuel, les écarts compareront à cette photo"
-                    }
-                  >
-                    {figeEnCours
-                      ? "En cours…"
-                      : stockFige?.at
-                        ? "Figer le stock (nouvelle photo)"
-                        : "Figer le stock"}
-                  </button>
-                  {stockFige?.at && (
-                    <button
-                      className="btn-secondary"
-                      onClick={() => changerStockFige("reprendre")}
-                      disabled={figeEnCours}
-                      title={`Reprendre : les écarts comparent de nouveau à la photo conservée du ${datePhotoFige} (aucune nouvelle photo)`}
-                    >
-                      {figeEnCours
-                        ? "En cours…"
-                        : `Reprendre le stock figé (${datePhotoFige})`}
-                    </button>
-                  )}
-                </>
-              )}
-              {stockFige?.at && (
-                <span
-                  className="ecarts-fige-info"
-                  title={
-                    stockFige.actif
-                      ? "Tout le catalogue est couvert par la photo : les articles sans stock au moment du gel y valent 0. Les documents d'écarts portent aussi le stock live, à titre indicatif."
-                      : "Photo conservée mais NON utilisée : les écarts comparent au stock réel (live). « Reprendre le stock figé » la réactive."
-                  }
-                >
-                  Photo du {datePhotoFige}
-                  {stockFige.actif ? "" : " (conservée, écarts sur le stock live)"}
-                  {" — "}
-                  {stockFige.nbCatalogue
-                    ? `${new Intl.NumberFormat("fr-FR").format(stockFige.nbCatalogue)} articles couverts, dont ${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} en stock`
-                    : `${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} articles en stock photographiés`}
-                </span>
-              )}
-            </div>
-
-            <span className="ecarts-hint">
-              Les filtres ci-dessous (emplacement, zone, provenance, recherche)
-              cadrent aussi le document. Exception : le filtre «&nbsp;Vérif.&nbsp;»
-              ne joue que sur la liste des lignes et l'export CSV — la feuille
-              d'écarts couvre toujours les zones vérifiées.
-            </span>
-          </div>
-
-          {/* ── Fichiers .dat d'intégration Stock XL ──
-              Un fichier par DÉPÔT (S1..S5) : tous les bipages de la session,
-              sommés par article (une ligne par article et par dépôt). Chaque
-              emplacement est associé au dépôt où intégrer son comptage. */}
-          <div className="ecarts-bar integration-bar">
-            <span className="ecarts-titre">
-              <HiDownload /> Intégration Stock XL
-            </span>
-            {typesIntegration.map((t) => (
-              <label key={t || "(sans)"}>
-                {nomEmplacement(t)} →
-                <select
-                  className="filter-select"
-                  value={depotPour(t)}
-                  onChange={(e) =>
-                    setMapDepots((prev) => ({ ...prev, [t]: e.target.value }))
-                  }
-                  title={`Dépôt Stock XL où intégrer le comptage de l'emplacement ${nomEmplacement(t)}`}
-                >
-                  {DEPOTS.map((d) => (
-                    <option key={d} value={d}>
-                      {nomDepot(d)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <button
-              className="btn-primary"
-              onClick={genererIntegration}
-              disabled={!types.length}
-              title="Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, une ligne par article (quantités sommées sur toutes les zones)"
-            >
-              <HiDownload /> Générer les .dat (ZIP)
-            </button>
-            <span className="ecarts-hint">
-              Un fichier par dépôt, nommé «&nbsp;stock.dat
-              S1_inventaire_&lt;date&gt;&nbsp;» ; un article compté dans
-              plusieurs rayons est sommé (une seule ligne). Copie aussi déposée
-              sur le FTP (dossier integration de l'inventaire).
-            </span>
-          </div>
-
           <div className="bipages-toolbar">
             <select
               className="filter-select"
@@ -1823,6 +1526,305 @@ const AdminBipagesScreen = () => {
             </table>
           </div>
           )}
+
+          {/* Feuilles d'écarts — EN PIED D'ÉCRAN, sous le tableau (demande
+              client du 01/12/2026) : on relit les lignes d'abord, la sortie se
+              génère ensuite. Réglages identiques à l'écran Inventaire
+              proforma, documents identiques. */}
+          <h3 className="bip-groupe">Sorties de fin d'inventaire</h3>
+          <div className="ecarts-bar">
+            <span className="ecarts-titre">
+              <HiDocumentReport /> Feuille d'écarts
+            </span>
+
+            <label>
+              Regrouper par
+              <select
+                className="filter-select"
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value)}
+              >
+                <option value="famille">Famille (2 1ers car. NART)</option>
+                <option value="fournisseur">Fournisseur</option>
+                {artplusDispo?.groupe && (
+                  <option value="ap_groupe">Groupe (artplus)</option>
+                )}
+                {artplusDispo?.famille && (
+                  <option value="ap_famille">Famille (artplus)</option>
+                )}
+                {artplusDispo?.sousFamille && (
+                  <option value="ap_sousfamille">Sous-famille (artplus)</option>
+                )}
+              </select>
+            </label>
+
+            <label>
+              Trier par
+              <select
+                className="filter-select"
+                value={ordre}
+                onChange={(e) => setOrdre(e.target.value)}
+                title="Ordre des articles À L'INTÉRIEUR de chaque groupe, à l'écran comme sur le document"
+              >
+                <option value="nart">NART</option>
+                <option value="design">Désignation (A→Z)</option>
+              </select>
+            </label>
+
+            <label>
+              Anomalie
+              <select
+                className="filter-select"
+                value={anomalie}
+                onChange={(e) => setAnomalie(e.target.value)}
+                title="Ne garder qu'un type d'anomalie — à l'écran comme sur le document imprimé (sous-totaux recalculés sur la sélection)"
+              >
+                <option value="">Toutes</option>
+                <option value="manquant">Manquants (diff &lt; 0)</option>
+                <option value="excedent">Excédents (diff &gt; 0)</option>
+                <option value="multizone">Multi-zones (D)</option>
+                <option value="inconnu">Articles inconnus</option>
+              </select>
+            </label>
+
+            <label>
+              Seuil écart (XPF)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="ecarts-seuil"
+                value={seuil}
+                onChange={(e) => setSeuil(e.target.value)}
+                placeholder="0"
+                title="Les articles dont l'écart en valeur absolue est inférieur ou égal au seuil sont exclus du document."
+              />
+            </label>
+
+            <label>
+              <span className="ecarts-label-aide">
+                Périmètre
+                <span className="ecarts-aide">
+                  <button
+                    type="button"
+                    className="ecarts-aide-btn"
+                    onClick={(e) => {
+                      // Le bouton vit dans un <label> : sans ça, le clic
+                      // déclencherait aussi l'ouverture du <select> associé.
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAidePerimetre((o) => !o);
+                    }}
+                    aria-expanded={aidePerimetre}
+                    aria-label="À quoi sert le périmètre ?"
+                    title="À quoi sert le périmètre ?"
+                  >
+                    <HiInformationCircle />
+                  </button>
+                  {aidePerimetre && (
+                    <div
+                      className="ecarts-aide-bulle"
+                      role="tooltip"
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <b>Quels articles entrent dans le document ?</b>
+                      <p>
+                        <b>Articles comptés</b> — seulement ceux qui ont été
+                        bipés. Un article en stock que personne n'a compté
+                        n'apparaît pas.
+                      </p>
+                      <p>
+                        <b>Stock complet</b> — les articles comptés <i>plus</i>{" "}
+                        tous ceux dont l'ERP dit qu'il reste du stock. Ceux qui
+                        n'ont jamais été comptés sortent avec une quantité de 0
+                        et un écart négatif égal à tout leur stock.
+                      </p>
+                      <p className="ecarts-aide-regle">
+                        <b>Pendant l'inventaire</b>, gardez « Articles comptés » :
+                        les rayons pas encore faits rempliraient le document
+                        d'écarts négatifs qui ne veulent rien dire.{" "}
+                        <b>Une fois tous les rayons comptés</b>, passez à « Stock
+                        complet » : ce qui ressort à 0 a été oublié, ou a
+                        réellement disparu.
+                      </p>
+                    </div>
+                  )}
+                </span>
+              </span>
+              <select
+                className="filter-select"
+                value={perimetre}
+                onChange={(e) => setPerimetre(e.target.value)}
+              >
+                <option value="comptes">Articles comptés</option>
+                <option value="stock">Stock complet</option>
+              </select>
+            </label>
+
+            <div className="ecarts-actions">
+              {/* Mode « Calcul des écarts » : la feuille s'affiche À L'ÉCRAN
+                  (mêmes groupes, mêmes filtres que le document), relisible et
+                  corrigible gisement par gisement avant d'imprimer. */}
+              <button
+                className={modeEcarts ? "btn-primary mode-ecarts-actif" : "btn-secondary"}
+                onClick={() => setModeEcarts((v) => !v)}
+                title={
+                  modeEcarts
+                    ? "Revenir au tableau des lignes bipées"
+                    : "Afficher la feuille d'écarts à l'écran, pour la relire et la corriger avant impression"
+                }
+              >
+                <HiTable />{" "}
+                {modeEcarts ? "Retour aux lignes" : "Calcul des écarts"}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("pdf")}
+                disabled={!!ecartsLoading}
+                title="Feuille d'écarts (PDF paysage)"
+              >
+                <HiDocumentReport />{" "}
+                {ecartsLoading === "pdf" ? "Génération…" : "PDF"}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("xlsx")}
+                disabled={!!ecartsLoading}
+                title="Feuille d'écarts (classeur Excel)"
+              >
+                <HiTable />{" "}
+                {ecartsLoading === "xlsx" ? "Génération…" : "Excel"}
+              </button>
+              {/* Les lignes corrigées restent affichées même sous le seuil
+                  (repère C) ; ce bouton lève ce forçage — portée = les filtres
+                  courants de l'écran. La trace de correction est conservée. */}
+              {modeEcarts && (
+                <button
+                  className="btn-secondary"
+                  onClick={purgerAffichageCorrections}
+                  disabled={purgeEnCours}
+                  title="Les lignes corrigées (repère C) ne seront plus forcées sur la feuille : celles sous le seuil disparaîtront. La trace des corrections est conservée (mode lignes)."
+                >
+                  <HiTrash />{" "}
+                  {purgeEnCours ? "Purge…" : "Purger les corrections"}
+                </button>
+              )}
+              {/* Stock figé : la feuille d'écarts compare à la PHOTO du stock
+                  prise au gel (colonne STOCK FIGÉ + colonne STOCK LIVE
+                  indicative), pas au stock réel qui bouge pendant
+                  l'inventaire. Défiger CONSERVE la photo (retour au live) ;
+                  « Reprendre » la réactive telle quelle ; « Figer » prend
+                  toujours une photo neuve. */}
+              {stockFige?.actif ? (
+                <button
+                  className="btn-danger"
+                  onClick={() => changerStockFige("defiger")}
+                  disabled={figeEnCours}
+                  title="Défiger : les écarts repartent du stock réel (live). La photo est conservée et pourra être reprise."
+                >
+                  {figeEnCours ? "En cours…" : "Défiger le stock"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => changerStockFige("figer")}
+                    disabled={figeEnCours}
+                    title={
+                      stockFige?.at
+                        ? "Figer : prend une NOUVELLE photo du stock actuel (remplace la photo conservée)"
+                        : "Figer : photographie le stock actuel, les écarts compareront à cette photo"
+                    }
+                  >
+                    {figeEnCours
+                      ? "En cours…"
+                      : stockFige?.at
+                        ? "Figer le stock (nouvelle photo)"
+                        : "Figer le stock"}
+                  </button>
+                  {stockFige?.at && (
+                    <button
+                      className="btn-secondary"
+                      onClick={() => changerStockFige("reprendre")}
+                      disabled={figeEnCours}
+                      title={`Reprendre : les écarts comparent de nouveau à la photo conservée du ${datePhotoFige} (aucune nouvelle photo)`}
+                    >
+                      {figeEnCours
+                        ? "En cours…"
+                        : `Reprendre le stock figé (${datePhotoFige})`}
+                    </button>
+                  )}
+                </>
+              )}
+              {stockFige?.at && (
+                <span
+                  className="ecarts-fige-info"
+                  title={
+                    stockFige.actif
+                      ? "Tout le catalogue est couvert par la photo : les articles sans stock au moment du gel y valent 0. Les documents d'écarts portent aussi le stock live, à titre indicatif."
+                      : "Photo conservée mais NON utilisée : les écarts comparent au stock réel (live). « Reprendre le stock figé » la réactive."
+                  }
+                >
+                  Photo du {datePhotoFige}
+                  {stockFige.actif ? "" : " (conservée, écarts sur le stock live)"}
+                  {" — "}
+                  {stockFige.nbCatalogue
+                    ? `${new Intl.NumberFormat("fr-FR").format(stockFige.nbCatalogue)} articles couverts, dont ${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} en stock`
+                    : `${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} articles en stock photographiés`}
+                </span>
+              )}
+            </div>
+
+            <span className="ecarts-hint">
+              Les filtres ci-dessous (emplacement, zone, provenance, recherche)
+              cadrent aussi le document. Exception : le filtre «&nbsp;Vérif.&nbsp;»
+              ne joue que sur la liste des lignes et l'export CSV — la feuille
+              d'écarts couvre toujours les zones vérifiées.
+            </span>
+          </div>
+
+          {/* ── Fichiers .dat d'intégration Stock XL ──
+              Un fichier par DÉPÔT (S1..S5) : tous les bipages de la session,
+              sommés par article (une ligne par article et par dépôt). Chaque
+              emplacement est associé au dépôt où intégrer son comptage. */}
+          <div className="ecarts-bar integration-bar">
+            <span className="ecarts-titre">
+              <HiDownload /> Intégration Stock XL
+            </span>
+            {typesIntegration.map((t) => (
+              <label key={t || "(sans)"}>
+                {nomEmplacement(t)} →
+                <select
+                  className="filter-select"
+                  value={depotPour(t)}
+                  onChange={(e) =>
+                    setMapDepots((prev) => ({ ...prev, [t]: e.target.value }))
+                  }
+                  title={`Dépôt Stock XL où intégrer le comptage de l'emplacement ${nomEmplacement(t)}`}
+                >
+                  {DEPOTS.map((d) => (
+                    <option key={d} value={d}>
+                      {nomDepot(d)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <button
+              className="btn-primary"
+              onClick={genererIntegration}
+              disabled={!types.length}
+              title="Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, une ligne par article (quantités sommées sur toutes les zones)"
+            >
+              <HiDownload /> Générer les .dat (ZIP)
+            </button>
+            <span className="ecarts-hint">
+              Un fichier par dépôt, nommé «&nbsp;stock.dat
+              S1_inventaire_&lt;date&gt;&nbsp;» ; un article compté dans
+              plusieurs rayons est sommé (une seule ligne). Copie aussi déposée
+              sur le FTP (dossier integration de l'inventaire).
+            </span>
+          </div>
         </>
       )}
 
