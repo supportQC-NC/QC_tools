@@ -548,3 +548,23 @@
   gap: 0.25rem;
   font-size: 0.75rem;
 }
+
+/* Filtre « sans les gisements GISMx » (01/12/2026) : case alignée sur le bas
+   de la rangée, à côté du sélecteur de zone. */
+.icz-filtre-gism {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-end;
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.icz-filtre-gism input {
+  accent-color: #f59e0b;
+  cursor: pointer;
+  flex: 0 0 auto;
+}

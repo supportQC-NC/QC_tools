@@ -100,6 +100,11 @@ const ImportComptageZone = ({
   // proforma.
   const [emplacement, setEmplacement] = useState("");
   const [zoneKey, setZoneKey] = useState("");
+  // Filtre « sans les gisements GISMx » (demande client du 01/12/2026) :
+  // masque les codes qui ne viennent QUE de la fiche article (colonne GISMx de
+  // l'ERP, souvent polluée) — ne restent que les rayons du dictionnaire et les
+  // fiches de zone de l'inventaire.
+  const [sansGismx, setSansGismx] = useState(false);
   const [mode, setMode] = useState("inventaire");
   const [showProformas, setShowProformas] = useState(false);
   const [editionFiltre, setEditionFiltre] = useState(false);
@@ -147,6 +152,11 @@ const ImportComptageZone = ({
     if (!emplacement) return [];
     const parCode = new Map();
     for (const g of gisementsData?.gisements || []) {
+      // Filtre actif : on écarte les codes qui ne viennent QUE de la fiche
+      // article (GISMx). Ceux que le dictionnaire connaît aussi restent, et
+      // les fiches de zone de la session sont ajoutées juste après, quoi
+      // qu'il arrive.
+      if (sansGismx && g.depuisArticles && !g.depuisDictionnaire) continue;
       parCode.set(g.code.toUpperCase(), {
         code: g.code,
         type: emplacement,
@@ -178,7 +188,9 @@ const ImportComptageZone = ({
     // S3/S4/S5 (un entrepôt peut n'avoir aucun gisement dans la fiche
     // article) ; la règle vaut maintenant pour tout emplacement déclaré, le
     // type de zone étant libre.
-    if (liste.length === 0 && !gisementsLoading) {
+    // ⚠️ Pas quand le filtre GISMx vient de vider la liste : proposer « tout
+    // l'emplacement » laisserait croire qu'il n'y a rien d'autre à compter.
+    if (liste.length === 0 && !gisementsLoading && !sansGismx) {
       liste.push({
         code: emplacement,
         type: emplacement,
@@ -186,7 +198,7 @@ const ImportComptageZone = ({
       });
     }
     return liste;
-  }, [emplacement, gisementsData, gisementsLoading, zones]);
+  }, [emplacement, gisementsData, gisementsLoading, zones, sansGismx]);
 
   const zoneChoisie = useMemo(
     () => zonesEmplacement.find((z) => cleZone(z) === zoneKey) || null,
@@ -281,6 +293,26 @@ const ImportComptageZone = ({
                   </option>
                 ))}
               </select>
+            </label>
+
+            {/* Filtre de provenance : écarte les codes qui ne viennent QUE de
+                la colonne GISMx des fiches articles (souvent polluée) —
+                restent le dictionnaire des rayons et les fiches de zone. */}
+            <label
+              className="icz-filtre-gism"
+              title="Masquer les gisements qui ne viennent que des fiches articles (colonne GISMx de l'ERP) : ne garder que les rayons du dictionnaire des rayons et les fiches de zone de l'inventaire."
+            >
+              <input
+                type="checkbox"
+                checked={sansGismx}
+                onChange={(e) => {
+                  setSansGismx(e.target.checked);
+                  // La zone choisie peut disparaître avec le filtre : on
+                  // repart d'une sélection vide, c'est prévisible.
+                  setZoneKey("");
+                }}
+              />
+              Sans les gisements des fiches articles (GISMx)
             </label>
 
             <label className="icz-field">

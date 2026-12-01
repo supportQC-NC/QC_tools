@@ -747,6 +747,9 @@ const getGisementsEmplacement = asyncHandler(async (req, res) => {
       const cle = brut.toUpperCase();
       const cur = parCode.get(cle) || { code: brut, nbArticles: 0, libelle: "" };
       cur.nbArticles += 1;
+      // Provenance (01/12/2026) : l'écran d'import propose un filtre « sans
+      // les gisements GISMx » — il lui faut savoir d'où vient chaque code.
+      cur.depuisArticles = true;
       parCode.set(cle, cur);
     }
   }
@@ -763,6 +766,7 @@ const getGisementsEmplacement = asyncHandler(async (req, res) => {
       const dedup = code.toUpperCase();
       const cur = parCode.get(dedup) || { code, nbArticles: 0, libelle: "" };
       if (!cur.libelle) cur.libelle = valeur.libelle || "";
+      cur.depuisDictionnaire = true;
       parCode.set(dedup, cur);
     }
   } catch (e) {
