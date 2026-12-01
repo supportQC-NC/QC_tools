@@ -618,7 +618,9 @@ const AdminBipagesScreen = () => {
   const zonesMeta = data?.zonesMeta;
 
   // Options de zones filtrées par le type sélectionné (codes distincts).
-  const zoneOptions = useMemo(
+  // Liste de BASE : le filtre « Vérif. » s'applique ensuite (zoneOptions,
+  // plus bas — il a besoin de codesVerifies, calculé après).
+  const zoneOptionsBase = useMemo(
     () => [
       ...new Set(
         (type
@@ -671,6 +673,21 @@ const AdminBipagesScreen = () => {
     });
     return parCode;
   }, [zonesMeta, type, verifSet]);
+
+  // Le menu des zones SUIT le filtre « Vérif. » (demande client du
+  // 01/12/2026) : en « À vérifier » il ne liste que les zones restant à
+  // vérifier, en « Vérifiées » que les zones marquées — plus lisible que la
+  // liste complète où seul le ✓ distinguait. La zone déjà sélectionnée reste
+  // listée même quand elle sort du filtre (on vient par exemple de la marquer
+  // vérifiée) : sans ça le <select> afficherait une valeur fantôme.
+  const zoneOptions = useMemo(() => {
+    let codes = zoneOptionsBase;
+    if (verif === "oui") codes = codes.filter((z) => codesVerifies.get(z));
+    else if (verif === "non")
+      codes = codes.filter((z) => !codesVerifies.get(z));
+    if (zone && !codes.includes(zone)) codes = [...codes, zone];
+    return codes;
+  }, [zoneOptionsBase, verif, codesVerifies, zone]);
 
   const basculerVerification = async () => {
     if (!paireVerif) return;
