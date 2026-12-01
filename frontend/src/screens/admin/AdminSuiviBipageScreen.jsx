@@ -22,12 +22,17 @@ import {
   HiCheckCircle,
   HiPencilAlt,
   HiArrowUp,
+  HiTrash,
+  HiMinusCircle,
+  HiReply,
 } from "react-icons/hi";
 import * as XLSX from "xlsx";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import {
   useGetSuiviBipageQuery,
   useUpdateObservationBipageMutation,
+  useSetMiseAZeroBipageMutation,
+  useSupprimerBipageMutation,
 } from "../../slices/inventaireCollecteApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
 import "./AdminSuiviBipageScreen.css";
@@ -128,6 +133,74 @@ const AdminSuiviBipageScreen = () => {
   useInventaireMaj(selectedEntreprise, refetch);
 
   const [updateObservation] = useUpdateObservationBipageMutation();
+  const [setMiseAZero, { isLoading: miseAZeroEnCours }] =
+    useSetMiseAZeroBipageMutation();
+  const [supprimerBipage, { isLoading: suppressionEnCours }] =
+    useSupprimerBipageMutation();
+
+  // Actions par bipage (mise à 0, suppression) : INVENTAIRE ACTIF seulement —
+  // le serveur refuse de toucher une session archivée, on ne montre donc les
+  // boutons que sur le filtre « Inventaire en cours ».
+  const actionsVisibles = session === "active";
+
+  // MISE À 0 (réversible) : les lignes du bipage restent dans le Détail des
+  // bipages et la feuille d'écarts, mais comptent pour une quantité nulle.
+  const basculerMiseAZero = async (b) => {
+    const versZero = !b.miseAZero;
+    const ok = window.confirm(
+      versZero
+        ? `Mettre à 0 le bipage de la zone « ${b.zoneCode} »${
+            b.agent?.nom ? ` (${b.agent.nom})` : ""
+          } ?\n\nSes ${b.totalArticles} ligne(s) restent visibles dans le Détail ` +
+            `des bipages et la feuille d'écarts, mais compteront pour une ` +
+            `quantité NULLE. La fiche de contrôle de la zone sera réimprimée.\n\n` +
+            `Réversible : « Rétablir » restaure les quantités d'origine.`
+        : `Rétablir le bipage de la zone « ${b.zoneCode} »${
+            b.agent?.nom ? ` (${b.agent.nom})` : ""
+          } ?\n\nSes quantités d'origine reviennent dans le comptage de la zone ` +
+            `(détail, écarts et fiche de contrôle recomposés).`,
+    );
+    if (!ok) return;
+    try {
+      const r = await setMiseAZero({
+        entrepriseId: selectedEntreprise,
+        id: b._id,
+        actif: versZero,
+      }).unwrap();
+      setMsg(r?.message || "Bipage mis à jour.");
+    } catch (e) {
+      setMsg(e?.data?.message || "Échec de la mise à 0 du bipage.");
+    }
+  };
+
+  // SUPPRESSION : la zone est recomposée sans ce comptage — ses lignes
+  // disparaissent du détail et des écarts (un AJOUT ne retire que ses
+  // propres lignes).
+  const supprimerUnBipage = async (b) => {
+    const ok = window.confirm(
+      `Supprimer le bipage de la zone « ${b.zoneCode} »${
+        b.agent?.nom ? ` (${b.agent.nom})` : ""
+      } ?\n\n${
+        b.estComplement
+          ? "C'est un bipage d'AJOUT : seules ses propres lignes sont retirées, " +
+            "le comptage initial de la zone est conservé."
+          : "Toutes les lignes de CE bipage sont retirées du Détail des bipages " +
+            "et du calcul des écarts. Les autres bipages et les imports de la " +
+            "zone sont conservés."
+      }\n\nLa fiche de contrôle de la zone est régénérée. Action irréversible ` +
+        `(la ligne reste visible ici, marquée « annulé »).`,
+    );
+    if (!ok) return;
+    try {
+      const r = await supprimerBipage({
+        entrepriseId: selectedEntreprise,
+        id: b._id,
+      }).unwrap();
+      setMsg(r?.message || "Bipage supprimé.");
+    } catch (e) {
+      setMsg(e?.data?.message || "Échec de la suppression du bipage.");
+    }
+  };
 
   const bipages = useMemo(() => data?.bipages || [], [data]);
   const agents = data?.agents || [];
@@ -172,6 +245,7 @@ const AdminSuiviBipageScreen = () => {
       Statut: b.status === "exporte" ? "Terminé" : "En cours",
       "Complément": b.estComplement ? "Oui" : "",
       "Annulé": b.annulee ? "Oui" : "",
+      "Mis à 0": b.miseAZero ? "Oui" : "",
       Début: fmtDateHeure(b.debutAt),
       "Premier scan": fmtDateHeure(b.premierScanAt),
       Fin: fmtDateHeure(b.finAt),
@@ -353,12 +427,20 @@ const AdminSuiviBipageScreen = () => {
                   <th className="num">Articles</th>
                   <th className="num">Unités</th>
                   <th>Observations</th>
+                  {actionsVisibles && (
+                    <th
+                      className="sb-actions-col"
+                      title="Mettre à 0 (réversible) ou supprimer un bipage — inventaire en cours seulement"
+                    >
+                      Actions
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {bipages.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="vide">
+                    <td colSpan={actionsVisibles ? 10 : 9} className="vide">
                       Aucun bipage pour ce filtre. Les zones apparaissent ici dès
                       qu'un agent en ouvre une sur le collecteur.
                     </td>
@@ -383,9 +465,21 @@ const AdminSuiviBipageScreen = () => {
                           {b.annulee && (
                             <span
                               className="badge-annulee"
-                              title="Comptage jeté par « Recommencer la zone » : il n'alimente plus ni la fiche ni les écarts"
+                              title="Comptage supprimé (« Recommencer la zone » ou suppression depuis cet écran) : il n'alimente plus ni la fiche ni les écarts"
                             >
                               annulé
+                            </span>
+                          )}
+                          {!b.annulee && b.miseAZero && (
+                            <span
+                              className="badge-zero"
+                              title={`Bipage MIS À 0${
+                                b.miseAZeroAt
+                                  ? ` le ${fmtDateHeure(b.miseAZeroAt)}`
+                                  : ""
+                              } : ses lignes restent visibles dans le détail et les écarts, avec une quantité nulle. « Rétablir » restaure les quantités.`}
+                            >
+                              mis à 0
                             </span>
                           )}
                         </div>
@@ -437,6 +531,44 @@ const AdminSuiviBipageScreen = () => {
                           </div>
                         )}
                       </td>
+                      {actionsVisibles && (
+                        <td className="sb-actions-cell">
+                          {!b.annulee && (
+                            <>
+                              {/* Mise à 0 : seulement sur un bipage DÉPOSÉ (un
+                                  bipage en cours n'a pas encore de lignes). */}
+                              {b.status === "exporte" && (
+                                <button
+                                  className={`sb-act${b.miseAZero ? " sb-act-retablir" : ""}`}
+                                  onClick={() => basculerMiseAZero(b)}
+                                  disabled={miseAZeroEnCours || suppressionEnCours}
+                                  title={
+                                    b.miseAZero
+                                      ? "Rétablir : restaurer les quantités d'origine de ce bipage"
+                                      : "Mettre à 0 : ses lignes restent visibles mais comptent pour une quantité nulle (réversible)"
+                                  }
+                                  aria-label={
+                                    b.miseAZero
+                                      ? `Rétablir le bipage de la zone ${b.zoneCode}`
+                                      : `Mettre à 0 le bipage de la zone ${b.zoneCode}`
+                                  }
+                                >
+                                  {b.miseAZero ? <HiReply /> : <HiMinusCircle />}
+                                </button>
+                              )}
+                              <button
+                                className="sb-act sb-act-danger"
+                                onClick={() => supprimerUnBipage(b)}
+                                disabled={miseAZeroEnCours || suppressionEnCours}
+                                title="Supprimer ce bipage : ses lignes sont retirées du Détail des bipages et du calcul des écarts (un ajout ne retire que ses propres lignes)"
+                                aria-label={`Supprimer le bipage de la zone ${b.zoneCode}`}
+                              >
+                                <HiTrash />
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}

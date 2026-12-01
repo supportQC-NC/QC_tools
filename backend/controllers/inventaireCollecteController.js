@@ -981,6 +981,7 @@ import InventaireZoneSession from "../models/InventaireZoneSessionModel.js";
 import Entreprise from "../models/EntrepriseModel.js";
 import Zone from "../models/ZoneModel.js";
 import LigneBipage from "../models/LigneBipageModel.js";
+import FicheControle from "../models/FicheControleModel.js";
 import articleCacheService from "../services/articleService.js";
 import {
   construireLignes,
@@ -2352,6 +2353,325 @@ const deleteCollecte = asyncHandler(async (req, res) => {
   res.json({ message: "Collecte supprimée" });
 });
 
+// ===========================================
+// ACTIONS SUR UN BIPAGE DEPUIS LE SUIVI (01/12/2026)
+// ===========================================
+// Les LigneBipage d'une zone ne sont PAS rattachées à une collecte : elles
+// sont régénérées depuis le CUMUL des collectes déposées de la zone (dépôt →
+// .dat → watcher). Toute action « par bipage » (suppression, mise à 0) passe
+// donc par une RECOMPOSITION de la zone : réécrire le .dat avec le cumul
+// restant (l'agent d'impression le retraitera et réimprimera la fiche) ET
+// régénérer immédiatement les LigneBipage en base — le Détail des bipages et
+// la feuille d'écarts n'attendent pas le passage de l'agent.
+
+/**
+ * Recompose une zone après qu'une collecte a été annulée ou (dé)mise à 0 :
+ *  - cumul restant NON VIDE → réécrit le .dat (même nom que le dépôt),
+ *    régénère les LigneBipage (même construction que le watcher) et marque la
+ *    fiche à réimprimer ;
+ *  - cumul VIDE (plus aucune collecte, ou que des annulées) → supprime les
+ *    LigneBipage et la fiche du collecteur, efface les fichiers .dat/PDF et
+ *    remet la phase bipage de la zone à zéro.
+ * ⚠️ Ne touche JAMAIS aux comptages importés (proforma / Excel) de la zone :
+ * ils ne vivent pas dans les collectes et gardent leur propre fiche.
+ */
+const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType) => {
+  const code = String(zoneCode || "").trim();
+  const type = String(zoneType || "").trim();
+  // Clé logique des lignes/fiche du collecteur — celle que pose le watcher
+  // (`<EMPLACEMENT>/stock.dat <code>`). Match insensible à la casse : le
+  // watcher écrit le code RÉSOLU de la fiche de zone, la collecte porte celui
+  // du scan.
+  const rxLogical = new RegExp(
+    `^${escapeRegex(emplacementDir(type))}/stock\\.dat ${escapeRegex(code)}$`,
+    "i",
+  );
+  const logicalName = `${emplacementDir(type)}/stock.dat ${code}`;
+
+  const slug = session.dossierSlug || session.nom;
+  const base = slug
+    ? getInventaireDirs(slug, racineInventaire(session.destination, entreprise))
+        .base
+    : "";
+
+  const cumul = await chargerCumulZone({
+    entrepriseId: entreprise._id,
+    sessionId: session._id,
+    zoneCode: code,
+    zoneType: type,
+  });
+
+  const avertissements = [];
+  const tryUnlink = (p) => {
+    try {
+      if (p && fs.existsSync(p)) fs.unlinkSync(p);
+    } catch (err) {
+      avertissements.push(`${p} : ${err.message}`);
+    }
+  };
+
+  if (cumul.lignes.length) {
+    const contenu = genererContenuFichier(cumul.lignes);
+    // a) .dat réécrit comme un dépôt (nom de dépôt à la racine) : le watcher le
+    //    retraite (mtime changé), range, régénère la fiche PDF et réimprime.
+    if (base) {
+      try {
+        if (!fs.existsSync(base)) fs.mkdirSync(base, { recursive: true });
+        fs.writeFileSync(
+          path.join(base, nomFichierZone(code, type)),
+          contenu,
+          "utf8",
+        );
+        // Le .dat déjà RANGÉ par le watcher est réécrit aussi : sans ça, deux
+        // contenus différents coexisteraient le temps du retraitement.
+        const range = path.join(base, emplacementDir(type), `stock.dat ${code}`);
+        if (fs.existsSync(range)) fs.writeFileSync(range, contenu, "utf8");
+      } catch (err) {
+        avertissements.push(`Écriture .dat impossible : ${err.message}`);
+      }
+    }
+    // Miroir FTP best-effort, même convention que le dépôt (jamais bloquant).
+    if (slug && miroirInventaireActif(entreprise)) {
+      void deposerFichierInventaireFtp(
+        entreprise.trigramme,
+        slug,
+        emplacementDir(type),
+        `stock.dat ${code.replace(/[\\/:*?"<>|]/g, "_")}`,
+        Buffer.from(contenu, "utf8"),
+      );
+    }
+
+    // b) LigneBipage régénérées IMMÉDIATEMENT (même construction que le
+    //    watcher : codeScanne d'abord, agent par ligne).
+    const lignesDat = [];
+    const lignesSource = [];
+    for (const l of cumul.lignes) {
+      const codeLigne =
+        (l.codeScanne && String(l.codeScanne).trim()) ||
+        (l.nart && String(l.nart).trim()) ||
+        String(l.gencod || "").trim();
+      if (!codeLigne) continue;
+      lignesSource.push(l);
+      lignesDat.push({ code: codeLigne, quantite: Number(l.quantite) || 0 });
+    }
+    const { rows, stats } = await construireLignes(entreprise, lignesDat);
+    await LigneBipage.deleteMany({
+      session: session._id,
+      datFileName: rxLogical,
+    });
+    if (rows.length) {
+      await LigneBipage.insertMany(
+        rows.map((r) => ({
+          entreprise: entreprise._id,
+          session: session._id,
+          datFileName: logicalName,
+          zoneCode: code,
+          zoneType: type,
+          ordre: r.n,
+          eanArticle: r.code,
+          codeScanne: r.codeScanne || r.code,
+          qteScan: r.qte,
+          nart: r.nart === "-" ? "" : r.nart,
+          gencod: r.gencod || "",
+          designation: r.designation,
+          observation: "",
+          stock: typeof r.stock === "number" ? r.stock : null,
+          found: !r.nonTrouve,
+          source: "dat",
+          sourceRef: `stock.dat ${code}`,
+          agentNom: lignesSource[r.n - 1]?.agentNom || "",
+        })),
+      );
+    }
+    // c) Fiche : stats recalées, papier marqué à réimprimer (l'agent local
+    //    régénère le PDF et l'imprime — le retraitement du .dat fera pareil).
+    await FicheControle.updateMany(
+      { session: session._id, datFileName: rxLogical },
+      {
+        $set: {
+          stats: stats || {},
+          bipePar: (cumul.agents || []).join(" / "),
+          printed: false,
+          reprintRequested: true,
+          reprintRequestedAt: new Date(),
+        },
+      },
+    );
+    return { lignes: rows.length, zoneVidee: false, avertissements };
+  }
+
+  // Cumul VIDE : plus aucun comptage collecteur sur la zone.
+  await LigneBipage.deleteMany({ session: session._id, datFileName: rxLogical });
+  const fiches = await FicheControle.find({
+    session: session._id,
+    datFileName: rxLogical,
+  });
+  if (base) {
+    tryUnlink(path.join(base, nomFichierZone(code, type)));
+    tryUnlink(path.join(base, emplacementDir(type), `stock.dat ${code}`));
+    for (const f of fiches) {
+      if (f.pdfPath) tryUnlink(f.pdfPath);
+      if (f.pdfFileName)
+        tryUnlink(path.join(base, emplacementDir(type), path.basename(f.pdfFileName)));
+    }
+  }
+  await FicheControle.deleteMany({
+    session: session._id,
+    datFileName: rxLogical,
+  });
+  // La phase bipage retombe (le dépôt l'avait cochée) — papillonnage conservé,
+  // même règle que « Recommencer la zone ».
+  const norm = (s) => String(s || "").trim().toUpperCase();
+  const zone =
+    session.zones.find(
+      (z) => norm(z.code) === norm(code) && norm(z.type) === norm(type),
+    ) || session.zones.find((z) => norm(z.code) === norm(code));
+  if (zone?.bipage?.fait) {
+    zone.bipage = { fait: false, at: null, by: null, agents: [] };
+    session.markModified("zones");
+    await session.save();
+  }
+  return { lignes: 0, zoneVidee: true, avertissements };
+};
+
+/** Collecte + session active validées pour une action du Suivi bipage. */
+const chargerCollectePourAction = async (req, res) => {
+  const entreprise = await Entreprise.findById(req.params.entrepriseId);
+  if (!entreprise) {
+    res.status(404);
+    throw new Error("Entreprise non trouvée");
+  }
+  const collecte = await InventaireCollecte.findById(req.params.id);
+  if (
+    !collecte ||
+    String(collecte.entreprise) !== String(entreprise._id)
+  ) {
+    res.status(404);
+    throw new Error("Bipage introuvable");
+  }
+  // Borné à l'inventaire ACTIF : retoucher le comptage d'une session archivée
+  // fausserait un historique déjà clos (bilans, localisation inventaire).
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  });
+  if (!session || String(collecte.session || "") !== String(session._id)) {
+    res.status(400);
+    throw new Error(
+      "Seuls les bipages de l'inventaire actif peuvent être modifiés.",
+    );
+  }
+  return { entreprise, collecte, session };
+};
+
+/**
+ * @desc    SUPPRIMER un bipage : la collecte est marquée annulée (le suivi
+ *          garde la trace, comme « Recommencer la zone ») et la zone est
+ *          recomposée sans elle — ses lignes disparaissent du Détail des
+ *          bipages et du calcul des écarts. Supprimer un COMPLÉMENT (bipage
+ *          d'ajout) ne retire que ses propres lignes ; supprimer la dernière
+ *          collecte vide la zone (fiche et fichiers retirés, phase bipage
+ *          remise à zéro). Les imports (proforma / Excel) ne sont pas touchés.
+ * @route   DELETE /api/inventaires-collecte/suivi-bipage/:entrepriseId/:id
+ * @access  Private (module inventaire, write)
+ */
+const supprimerBipageCollecte = asyncHandler(async (req, res) => {
+  const { entreprise, collecte, session } = await chargerCollectePourAction(
+    req,
+    res,
+  );
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error("Ce bipage est déjà supprimé.");
+  }
+
+  const etaitDeposee = collecte.status === "exporte";
+  collecte.annulee = true;
+  collecte.annuleeAt = new Date();
+  collecte.annuleePar = req.user._id;
+  await collecte.save();
+
+  // Une collecte encore EN COURS n'a jamais alimenté le .dat ni les lignes :
+  // l'annuler suffit (elle sort du suivi des zones ouvertes).
+  const recomposition = etaitDeposee
+    ? await recomposerZoneCollecteur(
+        entreprise,
+        session,
+        collecte.zoneCode,
+        collecte.zoneType,
+      )
+    : { lignes: 0, zoneVidee: false, avertissements: [] };
+
+  emitInventaireMaj(entreprise._id, "depot");
+  res.json({
+    message: !etaitDeposee
+      ? `Bipage en cours supprimé — la zone ${collecte.zoneCode} est libérée.`
+      : recomposition.zoneVidee
+        ? `Bipage supprimé — la zone ${collecte.zoneCode} n'a plus de comptage collecteur (fiche retirée, bipage à refaire).`
+        : `Bipage${collecte.estComplement ? " d'ajout" : ""} supprimé — la zone ${collecte.zoneCode} a été recomposée (${recomposition.lignes} ligne${recomposition.lignes > 1 ? "s" : ""}, fiche à réimprimer).`,
+    zoneCode: collecte.zoneCode,
+    zoneType: collecte.zoneType,
+    ...recomposition,
+  });
+});
+
+/**
+ * @desc    METTRE À 0 un bipage (ou le rétablir) : ses lignes RESTENT dans le
+ *          Détail des bipages et la feuille d'écarts, mais comptent pour une
+ *          quantité nulle. Réversible — les quantités d'origine de la collecte
+ *          ne sont jamais touchées, seul le drapeau joue.
+ * @route   PATCH /api/inventaires-collecte/suivi-bipage/:entrepriseId/:id/mise-a-zero
+ * @body    { actif: true|false }
+ * @access  Private (module inventaire, write)
+ */
+const setMiseAZeroCollecte = asyncHandler(async (req, res) => {
+  const { entreprise, collecte, session } = await chargerCollectePourAction(
+    req,
+    res,
+  );
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error("Ce bipage est supprimé : il n'y a plus rien à mettre à 0.");
+  }
+  if (collecte.status !== "exporte") {
+    res.status(400);
+    throw new Error(
+      "Ce bipage est encore en cours sur le collecteur : il n'a pas encore de lignes déposées.",
+    );
+  }
+
+  const actif = req.body.actif !== false;
+  if (!!collecte.miseAZero === actif) {
+    res.status(400);
+    throw new Error(
+      actif ? "Ce bipage est déjà mis à 0." : "Ce bipage n'est pas mis à 0.",
+    );
+  }
+
+  collecte.miseAZero = actif;
+  collecte.miseAZeroAt = actif ? new Date() : null;
+  collecte.miseAZeroPar = actif ? req.user._id : null;
+  await collecte.save();
+
+  const recomposition = await recomposerZoneCollecteur(
+    entreprise,
+    session,
+    collecte.zoneCode,
+    collecte.zoneType,
+  );
+
+  emitInventaireMaj(entreprise._id, "depot");
+  res.json({
+    message: actif
+      ? `Bipage mis à 0 — ses lignes restent visibles sur la zone ${collecte.zoneCode} avec une quantité nulle (fiche à réimprimer).`
+      : `Mise à 0 annulée — les quantités d'origine du bipage sont rétablies sur la zone ${collecte.zoneCode}.`,
+    zoneCode: collecte.zoneCode,
+    zoneType: collecte.zoneType,
+    miseAZero: actif,
+    ...recomposition,
+  });
+});
+
 // @desc    Indique si un inventaire (session ZONE) est EN COURS pour l'entreprise.
 //          Sert de porte d'entrée à l'app mobile : on n'entre dans l'inventaire
 //          que s'il y a une session active (sinon le dépôt .dat ne serait pas
@@ -2436,8 +2756,8 @@ const getSuiviBipage = asyncHandler(async (req, res) => {
     .select(
       "zoneCode zoneLibelle zoneType sessionNom status user observationPar " +
         "createdAt exportedAt totalArticles totalQuantite estComplement " +
-        "annulee fichierExport observationAgent observation observationAt " +
-        "lignes.scannedAt",
+        "annulee miseAZero miseAZeroAt fichierExport observationAgent " +
+        "observation observationAt lignes.scannedAt",
     )
     .populate("user", "nom prenom email")
     .populate("observationPar", "nom prenom email")
@@ -2466,6 +2786,9 @@ const getSuiviBipage = asyncHandler(async (req, res) => {
       // distinguer d'un bipage normal.
       estComplement: !!c.estComplement,
       annulee: !!c.annulee,
+      // Bipage MIS À 0 depuis cet écran : lignes conservées, quantités nulles.
+      miseAZero: !!c.miseAZero,
+      miseAZeroAt: c.miseAZeroAt || null,
       fichierExport: c.fichierExport || "",
       observationAgent: c.observationAgent || "",
       observation: c.observation || "",
@@ -2766,6 +3089,8 @@ export {
   getSessionActive,
   createCollecte,
   getSuiviBipage,
+  supprimerBipageCollecte,
+  setMiseAZeroCollecte,
   getAgentsInventaire,
   updateObservationCollecte,
   getCollectesEnCours,

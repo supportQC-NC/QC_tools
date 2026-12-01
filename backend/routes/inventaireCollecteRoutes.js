@@ -17,6 +17,8 @@ import {
   getSuiviBipage,
   getAgentsInventaire,
   updateObservationCollecte,
+  supprimerBipageCollecte,
+  setMiseAZeroCollecte,
   getCatalogueOffline,
   depotHorsLigne,
 } from "../controllers/inventaireCollecteController.js";
@@ -67,6 +69,25 @@ router
     checkEntrepriseAccess,
     checkModuleAccess("inventaire", "write"),
     updateObservationCollecte,
+  );
+// Actions sur UN bipage depuis le suivi (inventaire ACTIF seulement) :
+// suppression (lignes retirées du détail et des écarts, zone recomposée) et
+// mise à 0 réversible (lignes conservées, quantités nulles).
+router
+  .route("/suivi-bipage/:entrepriseId/:id")
+  .delete(
+    protect,
+    checkEntrepriseAccess,
+    checkModuleAccess("inventaire", "write"),
+    supprimerBipageCollecte,
+  );
+router
+  .route("/suivi-bipage/:entrepriseId/:id/mise-a-zero")
+  .patch(
+    protect,
+    checkEntrepriseAccess,
+    checkModuleAccess("inventaire", "write"),
+    setMiseAZeroCollecte,
   );
 // ─── Mode HORS LIGNE du collecteur ─────────────────────────────────────────
 // Catalogue articles compact (image de la base, téléchargée avant de passer

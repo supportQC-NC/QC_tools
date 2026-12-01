@@ -75,6 +75,7 @@ const AdminSuiviPreparationScreen = React.lazy(() => import("./screens/admin/Adm
 const AdminAgentsInventaireScreen = React.lazy(() => import("./screens/admin/AdminAgentsInventaireScreen"));
 const AdminInventaireDashboardScreen = React.lazy(() => import("./screens/admin/AdminInventaireDashboardScreen"));
 const AdminLocalisationInventaireScreen = React.lazy(() => import("./screens/admin/AdminLocalisationInventaireScreen"));
+const AdminDetectionDoublonsScreen = React.lazy(() => import("./screens/admin/AdminDetectionDoublonsScreen"));
 const AdminVerificationPointRougeScreen = React.lazy(() => import("./screens/admin/AdminVerificationPointRougeScreen"));
 const AdminInventaireBilansScreen = React.lazy(() => import("./screens/admin/AdminInventaireBilansScreen"));
 const AdminZonesRetoucheesScreen = React.lazy(() => import("./screens/admin/AdminZonesRetoucheesScreen"));
@@ -496,6 +497,10 @@ const router = createBrowserRouter(
           element={<AdminSuiviInventaireScreen />}
         />
         <Route path="/admin/suivi-bipage" element={<AdminSuiviBipageScreen />} />
+        <Route
+          path="/admin/detection-doublons"
+          element={<AdminDetectionDoublonsScreen />}
+        />
         <Route
           path="/admin/agents-inventaire"
           element={<AdminAgentsInventaireScreen />}

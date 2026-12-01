@@ -153,6 +153,26 @@ const inventaireCollecteSchema = new mongoose.Schema(
       default: null,
     },
 
+    // MISE À 0 d'un bipage (écran Suivi bipage, demande client du 01/12/2026) :
+    // ses lignes restent dans le détail des bipages et la feuille d'écarts,
+    // mais comptent pour une quantité NULLE — le cas de l'agent qui a re-bipé
+    // par erreur une zone déjà comptée. RÉVERSIBLE : les quantités d'origine
+    // de `lignes[]` ne sont jamais touchées, seul ce drapeau joue (appliqué
+    // par fusionnerLignesCollectes et par le calcul d'écarts).
+    miseAZero: {
+      type: Boolean,
+      default: false,
+    },
+    miseAZeroAt: {
+      type: Date,
+      default: null,
+    },
+    miseAZeroPar: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     // Identifiant CLIENT d'un dépôt HORS LIGNE (généré par le collecteur) :
     // un même fichier local renvoyé deux fois (retry réseau) ne crée pas de
     // seconde collecte. Vide pour les collectes en ligne classiques.

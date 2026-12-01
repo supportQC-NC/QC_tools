@@ -65,6 +65,11 @@ export const fusionnerLignesCollectes = (collectes = []) => {
   for (const c of collectes) {
     const agent = nomAgent(c?.user);
     if (agent && !agents.includes(agent)) agents.push(agent);
+    // Collecte MISE À 0 (Suivi bipage, 01/12/2026) : ses lignes restent dans
+    // le cumul — donc sur le .dat, la fiche et le Détail des bipages — mais
+    // pour une quantité NULLE. Les quantités d'origine de la collecte ne sont
+    // pas touchées : décocher la mise à 0 les fait ressortir telles quelles.
+    const aZero = !!c?.miseAZero;
 
     for (const l of c?.lignes || []) {
       lignesBrutes += 1;
@@ -73,7 +78,7 @@ export const fusionnerLignesCollectes = (collectes = []) => {
         gencod: safe(l.gencod),
         codeScanne: safe(l.codeScanne),
         designation: safe(l.designation),
-        quantite: round3(l.quantite),
+        quantite: aZero ? 0 : round3(l.quantite),
         isUnknown: !!l.isUnknown,
         isRenvoi: !!l.isRenvoi,
         agents: agent ? [agent] : [],

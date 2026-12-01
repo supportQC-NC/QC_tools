@@ -157,6 +157,7 @@ export const PATH_MODULE_MAP = [
   { path: "/admin/suivi-inventaire", key: "inventaire" },
   { path: "/admin/inventaire-bilans", key: "inventaire" },
   { path: "/admin/suivi-bipage", key: "inventaire" },
+  { path: "/admin/detection-doublons", key: "inventaire" },
   { path: "/admin/agents-inventaire", key: "inventaire" },
   { path: "/admin/localisation-inventaire", key: "localisation_inventaire" },
   { path: "/admin/verification-point-rouge", key: "verification_inventaire" },

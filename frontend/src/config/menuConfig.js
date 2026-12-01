@@ -36,7 +36,8 @@ import {
   HiPresentationChartBar,
   HiArchive,
   HiLocationMarker,
-  HiBadgeCheck
+  HiBadgeCheck,
+  HiDuplicate
 } from "react-icons/hi";
 import { moduleForPath, estCommercial } from "./adminModules";
 
@@ -170,6 +171,14 @@ export const moduleMenuStructure = [
         label: "Détail des bipages",
         path: "/admin/bipages",
         icon: HiClipboardList,
+      },
+      {
+        // Zones où un même article revient plusieurs fois avec la même
+        // quantité : signature d'une zone re-bipée par erreur. Consultation
+        // seule — la correction se fait au Suivi bipage.
+        label: "Détection doublons",
+        path: "/admin/detection-doublons",
+        icon: HiDuplicate,
       },
       {
         // Saisie des bipages OUBLIÉS découverts au contrôle d'une zone
@@ -754,6 +763,8 @@ export const DEFAULT_MENU_HINTS = {
   "/admin/factures": "Factures clients.",
   "/admin/demandes-bipage": "Demandes d'articles à biper (collecteur).",
   "/admin/bipages": "Détail des bipages remontés.",
+  "/admin/detection-doublons":
+    "Zones où un même article revient plusieurs fois avec la même quantité (zone probablement re-bipée par erreur).",
   "/admin/ajout-controle-inventaire":
     "Ajouter les bipages oubliés découverts au contrôle (zone facultative).",
   "/admin/suivi-receptions": "Suivi des réceptions de marchandises.",

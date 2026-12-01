@@ -1,0 +1,91 @@
+/* src/screens/admin/AdminDetectionDoublonsScreen.css
+   Détection doublons — compléments de la coque partagée (invd-* + zr-*) :
+   bandeaux de zone repliables et colonnes propres à l'écran. Classes
+   préfixées `dd-` (le CSS de CRA est global). */
+
+.dd-zone td {
+  background: var(--invd-surface-2, #20202e);
+  cursor: pointer;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  border-top: 1px solid var(--invd-ligne, #35354e);
+}
+
+.dd-zone:hover td {
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.dd-zone-ligne {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.dd-zone-ligne svg {
+  color: var(--admin-text-muted, #8b8b9e);
+  flex-shrink: 0;
+}
+
+.dd-zone-ligne .invd-zone-code {
+  display: inline;
+  font-size: 13.5px;
+}
+
+.dd-zone-type {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--admin-primary, #4da6ff);
+  border: 1px solid rgba(77, 166, 255, 0.4);
+}
+
+.dd-zone-lib {
+  font-size: 12px;
+  color: var(--admin-text-secondary, #a7a7b8);
+}
+
+.dd-zone-stats {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.dd-nart {
+  font-weight: 700;
+  color: #a78bfa;
+  white-space: nowrap;
+}
+
+.dd-design {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dd-fois {
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.dd-ordres {
+  font-size: 12px;
+  color: var(--admin-text-secondary, #a7a7b8);
+  white-space: nowrap;
+}
+
+.dd-agents {
+  font-size: 12px;
+  color: var(--admin-text-secondary, #a7a7b8);
+}
+
+.dd-liens {
+  margin-top: 4px;
+}

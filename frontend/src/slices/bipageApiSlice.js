@@ -64,6 +64,17 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
       ],
     }),
 
+    // Détection doublons : zones où un même article revient plusieurs fois
+    // avec la même quantité bipée (zone probablement re-bipée par erreur).
+    // Rafraîchie par toute invalidation du type « Bipage » (mise à 0,
+    // suppression d'un bipage, recommencer la zone…).
+    getDoublonsBipage: builder.query({
+      query: (entrepriseId) => `${BASE}/${entrepriseId}/doublons`,
+      providesTags: (r, e, entrepriseId) => [
+        { type: "Bipage", id: `DOUBLONS-${entrepriseId}` },
+      ],
+    }),
+
     // Proformas intégrées par zone sur l'inventaire actif (tableau de bord).
     getStatsProformasZones: builder.query({
       query: ({ entrepriseId }) => `${BASE}/${entrepriseId}/stats-proformas-zones`,
@@ -350,6 +361,7 @@ export const getModeleExcelBipageUrl = (entrepriseId) =>
 export const {
   useGetBipagesQuery,
   useGetStatsZonesRetoucheesQuery,
+  useGetDoublonsBipageQuery,
   useGetStatsProformasZonesQuery,
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,

@@ -56,6 +56,27 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ["SuiviBipage"],
     }),
+
+    // ─── Actions sur UN bipage (inventaire actif seulement, 01/12/2026) ───
+    // Mise à 0 réversible (lignes conservées, quantités nulles) et suppression
+    // (zone recomposée sans ce comptage). Invalident AUSSI le type « Bipage »
+    // entier : le Détail des bipages et la feuille d'écarts doivent refléter
+    // la recomposition de la zone.
+    setMiseAZeroBipage: builder.mutation({
+      query: ({ entrepriseId, id, actif }) => ({
+        url: `${BASE}/suivi-bipage/${entrepriseId}/${id}/mise-a-zero`,
+        method: "PATCH",
+        body: { actif },
+      }),
+      invalidatesTags: ["SuiviBipage", "InventaireZone", "Bipage"],
+    }),
+    supprimerBipage: builder.mutation({
+      query: ({ entrepriseId, id }) => ({
+        url: `${BASE}/suivi-bipage/${entrepriseId}/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["SuiviBipage", "InventaireZone", "Bipage"],
+    }),
   }),
 });
 
@@ -65,4 +86,6 @@ export const {
   useGetSuiviBipageQuery,
   useGetAgentsInventaireQuery,
   useUpdateObservationBipageMutation,
+  useSetMiseAZeroBipageMutation,
+  useSupprimerBipageMutation,
 } = inventaireCollecteApiSlice;

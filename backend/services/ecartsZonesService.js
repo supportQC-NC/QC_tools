@@ -43,7 +43,7 @@ export const calculerEcartsZones = async (entreprise, session) => {
   // récap, feuille d'écarts et bilan.
   const collectes = await InventaireCollecte.find(filtreCollecte)
     .select(
-      "zoneCode zoneType zoneLibelle lignes.nart lignes.gencod " +
+      "zoneCode zoneType zoneLibelle miseAZero lignes.nart lignes.gencod " +
         "lignes.quantite lignes.designation lignes.isRenvoi lignes.isUnknown",
     )
     .sort({ zoneCode: 1, updatedAt: 1 })
@@ -143,7 +143,9 @@ export const calculerEcartsZones = async (entreprise, session) => {
         ligne.nart,
         ligne.gencod,
       );
-      const qteBipee = parseFloat(ligne.quantite) || 0;
+      // Collecte MISE À 0 (Suivi bipage) : ses lignes comptent pour 0 — même
+      // règle que fusionnerLignesCollectes (cumul .dat / fiche / détail).
+      const qteBipee = collecte.miseAZero ? 0 : parseFloat(ligne.quantite) || 0;
       const ecart = qteBipee - stock;
       const ecartXpf = ecart * prixAchat;
 

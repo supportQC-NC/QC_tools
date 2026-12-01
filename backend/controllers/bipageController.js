@@ -2876,6 +2876,143 @@ const getStatsZonesRetouchees = asyncHandler(async (req, res) => {
  * @route   GET /api/bipages/:entrepriseId/stats-proformas-zones
  * @access  Private (module inventaire ou bipage, read)
  */
+/**
+ * @desc    DÉTECTION DOUBLONS (demande client du 01/12/2026) : zones où un même
+ *          article revient PLUSIEURS FOIS AVEC LA MÊME QUANTITÉ bipée — la
+ *          signature typique d'une zone re-bipée en entier par un agent qui
+ *          n'a pas vu qu'elle était déjà comptée. Un vrai complément (autre
+ *          quantité) ne ressort pas. CONSULTATION SEULE : la correction se
+ *          fait depuis le Suivi bipage (mise à 0 / suppression du bipage
+ *          fautif) ou le Détail des bipages.
+ *          Les lignes à quantité nulle sont ignorées (bipages mis à 0 : toutes
+ *          leurs lignes sortiraient en faux doublons de 0).
+ * @route   GET /api/bipages/:entrepriseId/doublons
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const getDoublonsBipage = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("nom zones.code zones.type zones.libelle");
+  if (!session) {
+    return res.json({ active: false, session: null, zones: [], totaux: null });
+  }
+
+  const lignes = await LigneBipage.find({ session: session._id })
+    .select(
+      "zoneCode zoneType nart codeScanne eanArticle gencod designation qteScan ordre agentNom source",
+    )
+    .lean();
+
+  const round3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+  // Libellés des zones depuis le snapshot de session.
+  const libelles = new Map(
+    (session.zones || []).map((z) => [
+      `${String(z.code || "").trim()}|${String(z.type || "").trim()}`,
+      z.libelle || "",
+    ]),
+  );
+
+  // Groupes (zone, article, quantité) : un doublon = le MÊME article avec la
+  // MÊME quantité, au moins deux fois dans la même zone.
+  const groupes = new Map();
+  for (const l of lignes) {
+    const qte = round3(l.qteScan);
+    if (!qte) continue;
+    const art = String(l.nart || l.codeScanne || l.eanArticle || "")
+      .trim()
+      .toUpperCase();
+    if (!art) continue;
+    const zoneCode = String(l.zoneCode || "").trim();
+    const zoneType = String(l.zoneType || "").trim();
+    const cle = `${zoneCode}|${zoneType}|${art}|${qte}`;
+    let g = groupes.get(cle);
+    if (!g) {
+      g = {
+        zoneCode,
+        zoneType,
+        nart: String(l.nart || "").trim(),
+        code: String(l.nart || l.codeScanne || l.eanArticle || "").trim(),
+        gencod: String(l.gencod || "").trim(),
+        designation: l.designation || "",
+        qte,
+        occurrences: 0,
+        ordres: [],
+        agents: new Set(),
+        sources: new Set(),
+      };
+      groupes.set(cle, g);
+    }
+    g.occurrences += 1;
+    if (Number(l.ordre) > 0) g.ordres.push(Number(l.ordre));
+    if (l.agentNom) g.agents.add(l.agentNom);
+    g.sources.add(l.source || "dat");
+    if (!g.designation && l.designation) g.designation = l.designation;
+  }
+
+  // Agrégation par zone : seules les zones portant au moins un doublon sortent.
+  const parZone = new Map();
+  for (const g of groupes.values()) {
+    if (g.occurrences < 2) continue;
+    const cleZone = `${g.zoneCode}|${g.zoneType}`;
+    let z = parZone.get(cleZone);
+    if (!z) {
+      z = {
+        zoneCode: g.zoneCode,
+        zoneType: g.zoneType,
+        zoneLibelle: libelles.get(cleZone) || "",
+        nbDoublons: 0,
+        lignesEnTrop: 0,
+        unitesEnTrop: 0,
+        groupes: [],
+      };
+      parZone.set(cleZone, z);
+    }
+    z.nbDoublons += 1;
+    z.lignesEnTrop += g.occurrences - 1;
+    z.unitesEnTrop = round3(z.unitesEnTrop + (g.occurrences - 1) * g.qte);
+    z.groupes.push({
+      nart: g.nart,
+      code: g.code,
+      gencod: g.gencod,
+      designation: g.designation,
+      qte: g.qte,
+      occurrences: g.occurrences,
+      ordres: g.ordres.sort((a, b) => a - b),
+      agents: [...g.agents],
+      sources: [...g.sources],
+    });
+  }
+
+  const zones = [...parZone.values()]
+    .map((z) => ({
+      ...z,
+      groupes: z.groupes.sort(
+        (a, b) =>
+          b.occurrences - a.occurrences ||
+          b.qte * (b.occurrences - 1) - a.qte * (a.occurrences - 1),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        b.nbDoublons - a.nbDoublons ||
+        b.lignesEnTrop - a.lignesEnTrop ||
+        a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }),
+    );
+
+  res.json({
+    active: true,
+    session: { _id: session._id, nom: session.nom },
+    totaux: {
+      nbZones: zones.length,
+      nbDoublons: zones.reduce((s, z) => s + z.nbDoublons, 0),
+      lignesEnTrop: zones.reduce((s, z) => s + z.lignesEnTrop, 0),
+      unitesEnTrop: round3(zones.reduce((s, z) => s + z.unitesEnTrop, 0)),
+    },
+    zones,
+  });
+});
+
 const getStatsProformasZones = asyncHandler(async (req, res) => {
   const session = await InventaireZoneSession.findOne({
     entreprise: req.entreprise._id,
@@ -3032,6 +3169,7 @@ export {
   ajouterLigneBipage,
   exportCsv,
   recommencerZone,
+  getDoublonsBipage,
   setVerificationZone,
   setStockFige,
   genererDatIntegration,
