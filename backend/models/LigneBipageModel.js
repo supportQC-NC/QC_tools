@@ -80,6 +80,13 @@ const ligneBipageSchema = new mongoose.Schema(
     // N° de proforma ou nom du fichier Excel d'origine.
     sourceRef: { type: String, default: "" },
 
+    // Ligne issue d'un bipage d'AJOUT (collecte `estComplement` : zone
+    // complétée après un premier dépôt, demande client du 02/12/2026).
+    // Annotée « AJ » sur la fiche de contrôle, repérable/filtrable au Détail
+    // des bipages et signalée sur la feuille d'écarts. Posée par le watcher et
+    // par `recomposerZoneCollecteur` depuis le cumul des collectes.
+    estAjout: { type: Boolean, default: false },
+
     // Mode de comptage :
     // "inventaire" : comptage normal, quantités positives ;
     // "deduction"  : quantités NÉGATIVES — les ventes réalisées dans une partie

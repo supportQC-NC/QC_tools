@@ -702,6 +702,22 @@
   font-style: italic;
 }
 
+/* « AJ » = l'article comprend un bipage d'ajout : bleu (une provenance, pas
+   une anomalie) — même famille de couleur que l'ajout manuel. */
+.att-chip.att-chip-ajout {
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.4);
+}
+
+/* Mention « ajout » sur la sous-ligne du gisement comprenant un bipage
+   d'ajout (zone complétée après un premier dépôt). */
+.ecart-zone-ajout {
+  color: #60a5fa;
+  font-size: 11px;
+  font-style: italic;
+}
+
 /* Stock live : indicatif — en retrait visuel par rapport au stock figé,
    la référence du calcul. */
 .ecarts-table td.ecart-live {
@@ -1063,6 +1079,25 @@
 
 .marq-controle {
   color: #4ade80;
+}
+
+/* Bipage d'AJOUT (collecte estComplement, zone complétée après un premier
+   dépôt) : petite pastille texte « AJ », la même annotation que la fiche de
+   contrôle. Dimensions propres : .marq (15×15) est taillé pour une icône et
+   .marq-cell écrase le line-height. */
+.marq.marq-ajout {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 4px;
+  border-radius: 7px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.3px;
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.4);
 }
 
 /* Vérif point rouge : la couleur DU point rouge, évidemment. */

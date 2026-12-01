@@ -50,6 +50,9 @@ export const dessinerDocInventaire = async ({
   grandTotal,
   groupLabel,
   outPath,
+  // Légende du repère ATT : surchargée par les écarts bipage (repère AJ en
+  // plus) ; le défaut reste le texte historique de l'inventaire proforma.
+  legende,
 }) => {
   const mod = await import("pdfkit").catch(() => {
     throw new Error("Module 'pdfkit' introuvable. Lancez : npm i pdfkit");
@@ -279,7 +282,8 @@ export const dessinerDocInventaire = async ({
     .fontSize(7)
     .fillColor("#555")
     .text(
-      "ATT : D = doublon (NART présent ≥ 2 fois sur la même proforma) | XX = quantité excédentaire (qté > stock) | C = quantité corrigée après bipage",
+      legende ||
+        "ATT : D = doublon (NART présent ≥ 2 fois sur la même proforma) | XX = quantité excédentaire (qté > stock) | C = quantité corrigée après bipage",
       left,
       y,
       { width: tableW },

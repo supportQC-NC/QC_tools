@@ -96,6 +96,10 @@ const buildFilter = (session, query) => {
   //                  inventaire » (provenance distincte, demande client) ;
   //   verification : seulement les ajouts de la VÉRIFICATION POINT ROUGE
   //                  (24/11/2026) — à relire séparément pour les contrôler ;
+  //   ajout        : lignes d'un bipage d'AJOUT au collecteur (collecte
+  //                  estComplement — zone complétée après un premier dépôt,
+  //                  02/12/2026). ⚠️ Elles restent « brutes de collecteur » :
+  //                  ni « ajoutees » ni « touchees » ne les englobent ;
   //   modifiees    : lignes issues du terrain dont le NART ou la quantité a
   //                  été corrigé ;
   //   touchees     : le tout — « tout ce qui n'est pas brut de
@@ -103,6 +107,7 @@ const buildFilter = (session, query) => {
   //                  d'inventaire.
   if (query.marque === "ajoutees")
     clauses.push({ source: { $in: ["manuel", "controle", "verification"] } });
+  else if (query.marque === "ajout") clauses.push({ estAjout: true });
   else if (query.marque === "controle") clauses.push({ source: "controle" });
   else if (query.marque === "verification")
     clauses.push({ source: "verification" });
@@ -412,7 +417,7 @@ const getBipages = asyncHandler(async (req, res) => {
     .select(
       "zoneCode zoneType ordre codeScanne eanArticle gencod qteScan nart " +
         "designation found stock agentCode agentNom observation source " +
-        "sourceRef modeImport modifie modifieAt modifieParNom " +
+        "sourceRef modeImport estAjout modifie modifieAt modifieParNom " +
         "qteScanOrigine nartOrigine datFileName createdAt",
     )
     .sort({ zoneType: 1, zoneCode: 1, datFileName: 1, ordre: 1 })
@@ -956,7 +961,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // recherche), pour que le document reflète ce que l'utilisateur regarde.
   const lignes = await LigneBipage.find(buildFilter(session, req.query))
     .select(
-      "nart eanArticle qteScan designation zoneCode zoneType ordre datFileName modifie modifieAt modifieParNom correctionPurgee",
+      "nart eanArticle qteScan designation zoneCode zoneType ordre datFileName estAjout modifie modifieAt modifieParNom correctionPurgee",
     )
     .lean();
 
@@ -1013,6 +1018,12 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // Ligne CORRIGÉE (et pas encore purgée) : l'article restera affiché sur la
     // feuille même sous le seuil (demande client 17/11/2026). On retient la
     // correction la plus récente pour l'infobulle « corrigée par X ».
+    // Bipage d'AJOUT (zone complétée au collecteur) : signalé sur l'article
+    // (repère AJ) et sur le gisement touché (mention « ajout »).
+    if (l.estAjout) {
+      cur.ajout = true;
+      pz.ajout = true;
+    }
     if (l.modifie && !l.correctionPurgee) {
       cur.corrige = true;
       pz.corrige = true;
@@ -1133,6 +1144,8 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       cible.corrigeParNom = info.corrigeParNom || "";
       cible.corrigeAt = info.corrigeAt || null;
     }
+    // Au moins une ligne de l'article vient d'un bipage d'AJOUT : repère AJ.
+    if (info.ajout) cible.ajout = true;
     // Détail par gisement, TOUJOURS renvoyé (même un seul) : le contrôleur
     // doit savoir où aller vérifier.
     cible.zonesBipees = [...info.parZone.values()].sort(
@@ -1159,6 +1172,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     if (row.doublon) flags.push("D");
     if (row.qte > row.stock) flags.push("XX");
     if (row.corrige) flags.push("C");
+    // « AJ » en dernier : l'article comprend un bipage d'AJOUT (zone
+    // complétée) — provenance, pas anomalie.
+    if (row.ajout) flags.push("AJ");
     rows.push({ ...row, diff, diffval, att: flags.join(" ") });
   }
 
@@ -1184,9 +1200,10 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       r.detail = r.zonesBipees.map((z) => ({
         // « ligne 12/125 » = position de l'article sur la fiche de contrôle
         // bipage de cette zone : le contrôleur va droit à la bonne ligne.
+        // « ajout » = le gisement comprend un bipage d'AJOUT (zone complétée).
         texte: `Gisement ${z.code}${z.type ? ` · ${z.type}` : ""}${
           z.ligne ? ` · ligne ${z.ligne}${z.lignesFiche ? `/${z.lignesFiche}` : ""}` : ""
-        }`,
+        }${z.ajout ? " · ajout" : ""}`,
         numfact: "",
         qte: z.qte,
       }));
@@ -1342,6 +1359,10 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     grandTotal,
     groupLabel,
     outPath: tmp,
+    // Légende propre aux écarts BIPAGE : D y signifie « plusieurs zones »
+    // (pas la ligne répétée d'une proforma) et le repère AJ existe ici.
+    legende:
+      "ATT : D = compté dans plusieurs zones | XX = quantité excédentaire (qté > stock) | C = quantité corrigée après bipage | AJ = bipage d'ajout (zone complétée)",
   });
 
   res.setHeader("Content-Type", "application/pdf");

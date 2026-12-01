@@ -53,9 +53,17 @@ const nomAgent = (u) => {
  * c'est cet ordre que la fiche de contrôle restitue, l'agent qui complète voit
  * donc ses ajouts à la fin.
  *
+ * AJOUTS EN FIN DE LISTE (demande client du 02/12/2026) : chaque ligne d'une
+ * collecte `estComplement` porte `estAjout` (→ annotation « AJ » sur la fiche,
+ * repère au Détail des bipages et aux écarts), et les lignes d'ajout sont
+ * REGROUPÉES à la fin du cumul — donc en fin de .dat et de fiche de contrôle.
+ * L'ordre chronologique les y met déjà presque toujours ; la partition couvre
+ * le cas du re-dépôt (retry réseau) d'une collecte initiale APRÈS un
+ * complément, qui sinon repasserait derrière les ajouts.
+ *
  * Renvoie { lignes, agents, collectes, lignesBrutes } où chaque ligne porte
  * { nart, gencod, codeScanne, designation, quantite, isUnknown, isRenvoi,
- *   agentNom, agents[], scannedAt }.
+ *   estAjout, agentNom, agents[], scannedAt }.
  */
 export const fusionnerLignesCollectes = (collectes = []) => {
   const lignes = [];
@@ -81,6 +89,9 @@ export const fusionnerLignesCollectes = (collectes = []) => {
         quantite: aZero ? 0 : round3(l.quantite),
         isUnknown: !!l.isUnknown,
         isRenvoi: !!l.isRenvoi,
+        // Ligne issue d'un bipage d'AJOUT (zone complétée après un premier
+        // dépôt) : annotée « AJ » sur la fiche, repérable partout.
+        estAjout: !!c?.estComplement,
         agents: agent ? [agent] : [],
         scannedAt: l.scannedAt || null,
       });
@@ -92,7 +103,14 @@ export const fusionnerLignesCollectes = (collectes = []) => {
   // plus qu'un agent — le tableau est conservé pour les consommateurs.
   for (const l of lignes) l.agentNom = l.agents.join(" / ");
 
-  return { lignes, agents, collectes: collectes.length, lignesBrutes };
+  // Partition STABLE : les lignes d'ajout sortent EN FIN de cumul (fiche,
+  // .dat, Détail des bipages), chaque moitié gardant son ordre de dépôt.
+  const ordonnees = [
+    ...lignes.filter((l) => !l.estAjout),
+    ...lignes.filter((l) => l.estAjout),
+  ];
+
+  return { lignes: ordonnees, agents, collectes: collectes.length, lignesBrutes };
 };
 
 /**

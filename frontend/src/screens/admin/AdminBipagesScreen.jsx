@@ -202,6 +202,16 @@ const LigneTableau = React.memo(function LigneTableau({
             })${l.agentNom ? ` — ${l.agentNom}` : ""}. Ni fiche ni .dat régénérés.`}
           />
         )}
+        {l.estAjout && (
+          <span
+            className="marq marq-ajout"
+            title={`Bipage d'AJOUT : zone complétée après un premier dépôt${
+              l.agentNom ? ` par ${l.agentNom}` : ""
+            } — ligne en fin de fiche de contrôle, repère AJ`}
+          >
+            AJ
+          </span>
+        )}
         {l.modifie && (
           <HiPencilAlt className="marq marq-modifiee" title={resumeCorrection(l)} />
         )}
@@ -1343,6 +1353,7 @@ const AdminBipagesScreen = () => {
               title="Ne montrer que les lignes touchées à la main"
             >
               <option value="">Toutes les lignes</option>
+              <option value="ajout">Bipages d'ajout (AJ)</option>
               <option value="ajoutees">Ajoutées à la main</option>
               <option value="controle">Ajouts contrôle</option>
               <option value="verification">Vérif point rouge</option>
@@ -1570,7 +1581,7 @@ const AdminBipagesScreen = () => {
                       <thead>
                         <tr>
                           <th>NART</th>
-                          <th title="D = compté dans plusieurs zones · XX = quantité excédentaire (qté > stock) · C = corrigée (reste affichée même sous le seuil)">
+                          <th title="D = compté dans plusieurs zones · XX = quantité excédentaire (qté > stock) · C = corrigée (reste affichée même sous le seuil) · AJ = comprend un bipage d'ajout (zone complétée)">
                             ATT
                           </th>
                           <th>Désignation</th>
@@ -1638,7 +1649,9 @@ const AdminBipagesScreen = () => {
                                                 className={
                                                   flag === "C"
                                                     ? "att-chip att-chip-corrige"
-                                                    : "att-chip"
+                                                    : flag === "AJ"
+                                                      ? "att-chip att-chip-ajout"
+                                                      : "att-chip"
                                                 }
                                                 title={
                                                   flag === "D"
@@ -1649,7 +1662,9 @@ const AdminBipagesScreen = () => {
                                                             ? ` par ${r.corrigeParNom}`
                                                             : ""
                                                         } — reste affichée même sous le seuil, jusqu'à « Purger les corrections »`
-                                                      : "Quantité excédentaire (qté > stock)"
+                                                      : flag === "AJ"
+                                                        ? "Comprend un bipage d'AJOUT (zone complétée après un premier dépôt)"
+                                                        : "Quantité excédentaire (qté > stock)"
                                                 }
                                               >
                                                 {flag}
@@ -1715,6 +1730,15 @@ const AdminBipagesScreen = () => {
                                                 : ""}
                                             </span>
                                           ) : null}
+                                          {z.ajout && (
+                                            <span
+                                              className="ecart-zone-ajout"
+                                              title="Ce gisement comprend un bipage d'AJOUT (zone complétée après un premier dépôt)"
+                                            >
+                                              {" "}
+                                              ajout
+                                            </span>
+                                          )}
                                           {z.corrige && (
                                             <span
                                               className="ecart-zone-corrigee"

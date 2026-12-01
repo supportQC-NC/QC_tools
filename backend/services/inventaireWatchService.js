@@ -368,7 +368,12 @@ const traiterFichier = async (
         String(l.gencod || "").trim();
       if (!code) continue;
       lignesSource.push(l);
-      lignesDat.push({ code, quantite: Number(l.quantite) || 0 });
+      lignesDat.push({
+        code,
+        quantite: Number(l.quantite) || 0,
+        // Bipage d'AJOUT (collecte estComplement) : « AJ » sur la fiche.
+        estAjout: !!l.estAjout,
+      });
     }
   } else {
     const content = fs.readFileSync(workFilePath, "utf8");
@@ -403,6 +408,9 @@ const traiterFichier = async (
         found: !r.nonTrouve,
         source: "dat",
         sourceRef: nomFinal,
+        // Bipage d'AJOUT : même drapeau que la fiche (repère/filtre à l'écran
+        // Détail des bipages, signalé sur la feuille d'écarts).
+        estAjout: !!r.estAjout,
         // Agent PAR LIGNE : une zone complétée par un second agent ne doit pas
         // créditer tout le comptage au premier. `lignesSource` suit l'ordre de
         // `rows` (construireLignes conserve l'ordre d'entrée).

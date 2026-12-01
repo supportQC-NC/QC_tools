@@ -241,8 +241,12 @@ export const parseDat = (content) => {
  * row = { n, code, nart, att, designation, reference, qte, stock, rouge, nonTrouve }
  * ATT : A = article inconnu du catalogue, X = surplus de stock (qté bipée >
  * stock, « XX » raccourci en « X » le 18/11/2026), D = doublon dans le
- * fichier — l'anomalie s'écrit AVANT le D (« X D », « A D »). « stock > qté
- * bipée » n'est plus une anomalie (12/11/2026) : trop fréquent, il noyait les
+ * fichier — l'anomalie s'écrit AVANT le D (« X D », « A D ») — et AJ = ligne
+ * issue d'un bipage d'AJOUT (zone complétée après un premier dépôt, demande
+ * client du 02/12/2026), toujours en DERNIER (« X D AJ »). AJ n'est pas une
+ * anomalie : la ligne n'est pas grisée pour lui seul. Le drapeau arrive par
+ * `lignesDat[].estAjout` (cumul des collectes) ; un .dat relu seul ne le
+ * porte pas. « stock > qté bipée » n'est plus une anomalie (12/11/2026) : trop fréquent, il noyait les
  * trois autres.
  *
  * ⚠️ La colonne CODE de la fiche porte le **GENCOD du catalogue** (demande
@@ -306,6 +310,7 @@ export const construireLignes = async (entreprise, lignesDat) => {
         stock: null,
         nonTrouve: true,
         renvoye: false,
+        estAjout: !!l.estAjout,
         dupKey: `CODE:${l.code}`,
       });
     } else {
@@ -323,6 +328,7 @@ export const construireLignes = async (entreprise, lignesDat) => {
         stock,
         nonTrouve: false,
         renvoye,
+        estAjout: !!l.estAjout,
         dupKey: nart ? `NART:${nart}` : `GENCOD:${(record.GENCOD || "").trim()}`,
       });
     }
@@ -373,6 +379,9 @@ export const construireLignes = async (entreprise, lignesDat) => {
       flags.push("X");
     }
     if (estDoublon) flags.push("D");
+    // « AJ » TOUJOURS en dernier (après l'anomalie et le D) : ce n'est pas une
+    // anomalie, juste la provenance — bipage d'AJOUT d'une zone complétée.
+    if (e.estAjout) flags.push("AJ");
 
     if (estDoublon) doublons += 1;
     if (flags.includes("X")) excedent += 1;
@@ -401,7 +410,9 @@ export const construireLignes = async (entreprise, lignesDat) => {
       reference: e.reference,
       qte: e.qte,
       stock: e.nonTrouve ? "-" : e.stock,
-      rouge: flags.length > 0,
+      // AJ seul ne grise pas la ligne : ce n'est pas une anomalie.
+      rouge: flags.some((f) => f !== "AJ"),
+      estAjout: !!e.estAjout,
       nonTrouve: e.nonTrouve,
     };
   });
@@ -686,23 +697,35 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
   });
 
   // ---- Légende ----
+  // Hauteur DYNAMIQUE : depuis l'ajout du repère AJ (02/12/2026) le texte peut
+  // passer sur deux lignes — l'encadré suit, au lieu de laisser déborder.
+  const legTexte =
+    legende ||
+    "   A = Article inconnu | X = Surplus de stock | D = Doublon | AJ = Bipage d'ajout (zone complétée) | R = Renvoi (code bipé → fiche active) | Grisé = Contrôle prioritaire";
+  doc.font("Helvetica").fontSize(7.5);
+  const legH = Math.max(
+    20,
+    Math.ceil(
+      doc.heightOfString(`LÉGENDE : ${legTexte}`, { width: right - left - 8 }),
+    ) + 11,
+  );
   y += 10;
-  if (y > doc.page.height - margin - 30) {
+  if (y + legH > doc.page.height - margin - 10) {
     doc.addPage();
     y = margin;
   }
-  doc.strokeColor("#000").rect(left, y, right - left, 20).stroke();
+  doc.strokeColor("#000").rect(left, y, right - left, legH).stroke();
   doc
     .fillColor("#000")
     .font("Helvetica-Bold")
     .fontSize(7.5)
-    .text("LÉGENDE :", left + 4, y + 6, { continued: true })
+    .text("LÉGENDE :", left + 4, y + 6, {
+      continued: true,
+      width: right - left - 8,
+    })
     .font("Helvetica")
-    .text(
-      legende ||
-        "   A = Article inconnu | X = Surplus de stock | D = Doublon | R = Renvoi (code bipé → fiche active) | Grisé = Contrôle prioritaire",
-    );
-  y += 20;
+    .text(legTexte);
+  y += legH;
 
   // ---- Tableau AJOUT (demande client du 18/11/2026) ----
   // 4 lignes VIERGES entre la légende et le visa : le contrôleur y note les
@@ -986,7 +1009,17 @@ const retrouverLignesDat = async (fiche, entreprise = null) => {
   const datPath = resoudreCheminDat(fiche, entreprise);
   if (datPath) {
     try {
-      const lignes = parseDat(fs.readFileSync(datPath, "utf8"));
+      let lignes = parseDat(fs.readFileSync(datPath, "utf8"));
+      // Le .dat ne porte pas le drapeau AJOUT (format Stock XL figé) : on le
+      // rapatrie des LigneBipage quand elles sont alignées ligne à ligne
+      // (même .dat, même ordre, même nombre) — la fiche régénérée ressort
+      // alors les mêmes « AJ » que le papier du watcher.
+      if (enBase.length === lignes.length) {
+        lignes = lignes.map((l, i) => ({
+          ...l,
+          estAjout: !!enBase[i].estAjout,
+        }));
+      }
       if (lignes.length) return { lignes, origine: "dat", agents };
     } catch {
       /* on bascule sur la base */
@@ -1002,6 +1035,7 @@ const retrouverLignesDat = async (fiche, entreprise = null) => {
         // `eanArticle` pour les lignes antérieures à ce champ.
         code: String(l.codeScanne || l.eanArticle || l.nart || "").trim(),
         quantite: Number(l.qteScan) || 0,
+        estAjout: !!l.estAjout,
       })),
       origine: "base",
       agents,

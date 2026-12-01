@@ -2294,6 +2294,8 @@ const getRecapZonePdf = asyncHandler(async (req, res) => {
   const lignesDat = lignesCumulees.map((ligne) => ({
     code: ligne.gencod || ligne.nart || "",
     quantite: parseFloat(ligne.quantite) || 0,
+    // Bipage d'AJOUT : même annotation « AJ » que la fiche du watcher.
+    estAjout: !!ligne.estAjout,
   }));
 
   const { rows } = await construireLignes(entreprise, lignesDat);
@@ -2452,7 +2454,12 @@ const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType)
         String(l.gencod || "").trim();
       if (!codeLigne) continue;
       lignesSource.push(l);
-      lignesDat.push({ code: codeLigne, quantite: Number(l.quantite) || 0 });
+      lignesDat.push({
+        code: codeLigne,
+        quantite: Number(l.quantite) || 0,
+        // Bipage d'AJOUT (collecte estComplement) : « AJ » sur la fiche.
+        estAjout: !!l.estAjout,
+      });
     }
     const { rows, stats } = await construireLignes(entreprise, lignesDat);
     await LigneBipage.deleteMany({
@@ -2479,6 +2486,7 @@ const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType)
           found: !r.nonTrouve,
           source: "dat",
           sourceRef: `stock.dat ${code}`,
+          estAjout: !!r.estAjout,
           agentNom: lignesSource[r.n - 1]?.agentNom || "",
         })),
       );
