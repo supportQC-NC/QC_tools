@@ -1060,23 +1060,24 @@ const AdminBipagesScreen = () => {
               </select>
             </label>
 
-            {/* Sens de l'écart (libellés explicités le 01/12/2026 — les
-                valeurs ne bougent pas, c'est le contrat avec le serveur) :
-                positifs = excédents, négatifs = manquants. S'applique à
-                l'écran (mode « Calcul des écarts ») ET au PDF/Excel. */}
+            {/* Sens de l'écart (demande client du 01/12/2026) : Tous /
+                Positifs / Négatifs, RIEN D'AUTRE — les entrées multi-zones et
+                articles inconnus ont été retirées du menu à la demande
+                explicite du client (le serveur accepte toujours ces valeurs,
+                seul le menu les propose plus). Se COMBINE au seuil : le
+                serveur applique le seuil puis le sens. S'applique à l'écran
+                (mode « Calcul des écarts ») ET au PDF/Excel. */}
             <label>
               Écarts
               <select
                 className="filter-select"
                 value={anomalie}
                 onChange={(e) => setAnomalie(e.target.value)}
-                title="Ne garder que les écarts positifs (excédents), négatifs (manquants) ou un type d'anomalie — à l'écran comme sur le document imprimé (sous-totaux recalculés sur la sélection)"
+                title="Ne garder que les écarts positifs (excédents) ou négatifs (manquants), en combinaison avec le seuil — à l'écran comme sur le document imprimé"
               >
-                <option value="">Tous (positifs et négatifs)</option>
-                <option value="excedent">Positifs — excédents (diff &gt; 0)</option>
-                <option value="manquant">Négatifs — manquants (diff &lt; 0)</option>
-                <option value="multizone">Multi-zones (D)</option>
-                <option value="inconnu">Articles inconnus</option>
+                <option value="">Tous</option>
+                <option value="excedent">Positifs (diff &gt; 0)</option>
+                <option value="manquant">Négatifs (diff &lt; 0)</option>
               </select>
             </label>
 
