@@ -122,6 +122,43 @@ const appliquerAccesCommercial = (modules, commercial, dejaCommercial = false) =
   return m;
 };
 
+// ── PERMISSIONS DANS LES RÉPONSES DE CONNEXION / PROFIL ─────────────────────
+// L'app collecteur (QcApp) n'a pas d'équivalent de getAccessibleEntreprises :
+// elle lit `permissions.entreprises` TEL QUEL pour proposer les sociétés au
+// choix. Pour un compte « toutes entreprises » (permission.allEntreprises, ou
+// admin hérité SANS document Permission), cette liste est VIDE — le drapeau
+// remplace la liste — et le collecteur affichait « aucune entreprise
+// disponible » alors que le web, qui passe par le middleware, voyait tout
+// (constaté en prod le 02/12/2026, compte achat@quincaillerie.nc).
+// On MATÉRIALISE donc la liste complète dans ces réponses. Le drapeau
+// `allEntreprises` reste vrai : tout ce que le web teste (estSuperAdminClient,
+// SuperAdminRoute, menuConfig) regarde le drapeau AVANT la liste. Ne concerne
+// QUE login / login-badge / profil — les écrans d'administration (getUsers,
+// getUserById) continuent de recevoir le document Permission brut, sinon la
+// fiche d'un super-admin afficherait toutes les sociétés cochées.
+const permissionsPourReponse = async (user) => {
+  const permissions = await Permission.findOne({ user: user._id }).populate(
+    "entreprises",
+    "nomDossierDBF trigramme nomComplet",
+  );
+  const toutes = permissions
+    ? permissions.allEntreprises === true
+    : user.role === "admin";
+  if (!toutes) return permissions || null;
+
+  const entreprises = await Entreprise.find({})
+    .select("nomDossierDBF trigramme nomComplet")
+    .sort({ nomComplet: 1 })
+    .lean();
+  // Admin hérité sans document Permission : objet synthétique équivalent —
+  // le web accepte aussi `!permissions` comme super-admin, mais l'app a
+  // besoin d'un objet qui porte la liste.
+  const base = permissions
+    ? permissions.toObject()
+    : { allEntreprises: true, allModules: true, modules: {} };
+  return { ...base, entreprises };
+};
+
 // @desc    Auth user & get token
 // @route   POST /api/users/login
 // @access  Public
@@ -145,10 +182,9 @@ const authUser = asyncHandler(async (req, res) => {
   user.lastLogin = new Date();
   await user.save({ validateBeforeSave: false });
 
-  const permissions = await Permission.findOne({ user: user._id }).populate(
-    "entreprises",
-    "nomDossierDBF trigramme nomComplet",
-  );
+  // Liste des sociétés matérialisée pour les comptes « toutes entreprises »
+  // (voir permissionsPourReponse) : l'app collecteur la lit telle quelle.
+  const permissions = await permissionsPourReponse(user);
 
   generateToken(res, user._id);
 
@@ -160,7 +196,7 @@ const authUser = asyncHandler(async (req, res) => {
     role: user.role,
     photo: user.photo || null,
     photoUpdatedAt: user.photoUpdatedAt || null,
-    permissions: permissions || null,
+    permissions,
   });
 });
 
@@ -206,10 +242,8 @@ const authUserBadge = asyncHandler(async (req, res) => {
   user.lastLogin = new Date();
   await user.save({ validateBeforeSave: false });
 
-  const permissions = await Permission.findOne({ user: user._id }).populate(
-    "entreprises",
-    "nomDossierDBF trigramme nomComplet",
-  );
+  // Même matérialisation que /login (comptes « toutes entreprises »).
+  const permissions = await permissionsPourReponse(user);
 
   generateToken(res, user._id);
 
@@ -222,7 +256,7 @@ const authUserBadge = asyncHandler(async (req, res) => {
     role: user.role,
     photo: user.photo || null,
     photoUpdatedAt: user.photoUpdatedAt || null,
-    permissions: permissions || null,
+    permissions,
   });
 });
 
@@ -250,15 +284,14 @@ const getUserProfile = asyncHandler(async (req, res) => {
   // jamais). `codeBarre` manquait à la réponse : la carte « Mon badge » du
   // profil ne s'affichait jamais (corrigé au passage, 16/11/2026).
   const user = await User.findById(req.user._id).select("+pinBadge");
-  const permissions = await Permission.findOne({ user: req.user._id }).populate(
-    "entreprises",
-    "nomDossierDBF trigramme nomComplet",
-  );
 
   if (!user) {
     res.status(404);
     throw new Error("Utilisateur non trouvé");
   }
+
+  // Même matérialisation que /login : l'app recharge le profil au démarrage.
+  const permissions = await permissionsPourReponse(user);
 
   res.json({
     _id: user._id,
