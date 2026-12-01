@@ -1121,8 +1121,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // « D » ici = article compté dans PLUSIEURS zones : le doublon à vérifier
     // n'est pas la ligne répétée (le collecteur cumule) mais le rayon en double.
     cible.doublon = info.zones.size > 1;
-    // Correction non purgée sur au moins une ligne : l'article est AFFICHÉ
-    // quoi qu'il arrive (il échappe au seuil et au filtre d'anomalie).
+    // Correction non purgée sur au moins une ligne : l'article reste AFFICHÉ
+    // même sous le seuil — SAUF quand un filtre d'écarts (positifs/négatifs)
+    // est actif, qui s'applique strictement (voir plus bas, 01/12/2026).
     if (info.corrige) {
       cible.corrige = true;
       cible.corrigeParNom = info.corrigeParNom || "";
@@ -1145,7 +1146,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // écart repasse sous le seuil — c'est tout l'intérêt de la correction : on
     // doit voir que l'écart a été traité, pas le voir disparaître (demande
     // client 17/11/2026). Le bouton « Purger les corrections » lève ce forçage.
-    if (Math.abs(diffval) <= seuil && !row.corrige) continue;
+    // ⚠️ SAUF quand un filtre d'écarts est actif (demande client 01/12/2026) :
+    // « Positifs avec seuil 10 000 » doit sortir UNIQUEMENT les positifs
+    // au-dessus du seuil — les corrigées sous le seuil, à zéro ou du mauvais
+    // signe sortaient quand même et noyaient la feuille.
+    if (Math.abs(diffval) <= seuil && !(row.corrige && !anomalie)) continue;
     const flags = [];
     if (row.doublon) flags.push("D");
     if (row.qte > row.stock) flags.push("XX");
@@ -1153,18 +1158,18 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     rows.push({ ...row, diff, diffval, att: flags.join(" ") });
   }
 
-  // Filtre d'anomalie (voir plus haut) — sur les lignes DÉJÀ calculées : le
-  // seuil et le périmètre s'appliquent d'abord, comme sans filtre. Les lignes
-  // CORRIGÉES passent tous les filtres (même règle que le seuil).
+  // Filtre d'écarts (voir plus haut) — sur les lignes DÉJÀ calculées : le
+  // seuil et le périmètre s'appliquent d'abord. STRICT depuis le 01/12/2026 :
+  // les lignes corrigées ne passent plus au travers — un filtre « Positifs »
+  // ne sort QUE des diff > 0, corrigées ou non.
   let rowsFiltres = rows;
-  if (anomalie === "manquant")
-    rowsFiltres = rows.filter((r) => r.corrige || r.diff < 0);
+  if (anomalie === "manquant") rowsFiltres = rows.filter((r) => r.diff < 0);
   else if (anomalie === "excedent")
-    rowsFiltres = rows.filter((r) => r.corrige || r.diff > 0);
+    rowsFiltres = rows.filter((r) => r.diff > 0);
   else if (anomalie === "multizone")
-    rowsFiltres = rows.filter((r) => r.corrige || r.doublon);
+    rowsFiltres = rows.filter((r) => r.doublon);
   else if (anomalie === "inconnu")
-    rowsFiltres = rows.filter((r) => r.corrige || r.nonTrouve);
+    rowsFiltres = rows.filter((r) => r.nonTrouve);
 
   // Sous-lignes « gisement » du DOCUMENT (PDF/Excel) : où l'article a été bipé
   // et pour combien — toujours, même un seul gisement (le contrôleur part de
