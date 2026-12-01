@@ -216,6 +216,18 @@
   color: var(--text-muted);
 }
 
+/* Marque de réédition (ajout de bipage, mise à 0, suppression) — le même
+   texte rouge que le sous-titre du PDF. Ces fiches ne s'impriment plus
+   automatiquement : la marque doit sauter aux yeux dans la liste. */
+.zone-reedition {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #ff6b6b;
+}
+
 .no-data {
   text-align: center;
   color: var(--text-muted);
@@ -534,6 +546,14 @@
   border-color: #4da6ff;
   color: var(--admin-text);
   font-weight: 600;
+}
+
+/* Chip « Ajouts / rééditions » : rouge comme la marque RÉÉDITION des fiches —
+   c'est la liste des fiches non imprimées automatiquement. */
+.fiches-chip.reedition.on {
+  background: rgba(255, 107, 107, 0.14);
+  border-color: #ff6b6b;
+  color: var(--admin-text);
 }
 
 .fiches-compteur {

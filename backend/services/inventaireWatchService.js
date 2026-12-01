@@ -461,7 +461,14 @@ const traiterFichier = async (
   const archived = false;
   const finalPath = workPath;
 
-  if (config.autoprint) {
+  // SEULE LA PREMIÈRE ÉDITION SORT AUTOMATIQUEMENT sur l'imprimante (demande
+  // client du 02/12/2026) : une fiche déjà éditée qui est retraitée — ajout de
+  // bipage, mise à 0 / suppression au Suivi bipage (recomposerZoneCollecteur
+  // réécrit le .dat), fichier reposé à la main — n'est PLUS réimprimée
+  // d'office. Elle repasse « À imprimer » sur l'écran Fiches de contrôle
+  // (aperçu / téléchargement, bouton « Imprimer au magasin » → reprintRequested
+  // → traiterReimpressions), où TOUTES les fiches d'ajout restent visibles.
+  if (config.autoprint && !dejaEditee) {
     try {
       await imprimerPdf(workPath);
       printed = true;
@@ -500,6 +507,9 @@ const traiterFichier = async (
         printed,
         printedAt: printed ? new Date() : null,
         printError,
+        // Réédition non imprimée d'office : l'écran Fiches de contrôle doit
+        // la distinguer d'une fiche « en attente » de traitement.
+        impressionAutoSautee: Boolean(dejaEditee && !printed),
         archived,
         stats,
       },
@@ -583,7 +593,9 @@ const traiterFichier = async (
       config.autoprint
         ? printed
           ? " · imprimée"
-          : ` · NON imprimée (${printError})`
+          : dejaEditee
+            ? " · réédition non imprimée (à imprimer depuis l'écran Fiches de contrôle)"
+            : ` · NON imprimée (${printError})`
         : ""
     }`,
   };

@@ -2362,15 +2362,17 @@ const deleteCollecte = asyncHandler(async (req, res) => {
 // sont régénérées depuis le CUMUL des collectes déposées de la zone (dépôt →
 // .dat → watcher). Toute action « par bipage » (suppression, mise à 0) passe
 // donc par une RECOMPOSITION de la zone : réécrire le .dat avec le cumul
-// restant (l'agent d'impression le retraitera et réimprimera la fiche) ET
-// régénérer immédiatement les LigneBipage en base — le Détail des bipages et
-// la feuille d'écarts n'attendent pas le passage de l'agent.
+// restant (l'agent d'impression le retraitera et régénérera la fiche — SANS
+// l'imprimer, demande client du 02/12/2026 : elle repasse « À imprimer » sur
+// l'écran Fiches de contrôle) ET régénérer immédiatement les LigneBipage en
+// base — le Détail des bipages et la feuille d'écarts n'attendent pas le
+// passage de l'agent.
 
 /**
  * Recompose une zone après qu'une collecte a été annulée ou (dé)mise à 0 :
  *  - cumul restant NON VIDE → réécrit le .dat (même nom que le dépôt),
- *    régénère les LigneBipage (même construction que le watcher) et marque la
- *    fiche à réimprimer ;
+ *    régénère les LigneBipage (même construction que le watcher) et repasse la
+ *    fiche « À imprimer » (sans impression automatique) ;
  *  - cumul VIDE (plus aucune collecte, ou que des annulées) → supprime les
  *    LigneBipage et la fiche du collecteur, efface les fichiers .dat/PDF et
  *    remet la phase bipage de la zone à zéro.
@@ -2415,7 +2417,8 @@ const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType)
   if (cumul.lignes.length) {
     const contenu = genererContenuFichier(cumul.lignes);
     // a) .dat réécrit comme un dépôt (nom de dépôt à la racine) : le watcher le
-    //    retraite (mtime changé), range, régénère la fiche PDF et réimprime.
+    //    retraite (mtime changé), range et régénère la fiche PDF — sans
+    //    l'imprimer (réédition, cf. watcher).
     if (base) {
       try {
         if (!fs.existsSync(base)) fs.mkdirSync(base, { recursive: true });
@@ -2491,8 +2494,11 @@ const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType)
         })),
       );
     }
-    // c) Fiche : stats recalées, papier marqué à réimprimer (l'agent local
-    //    régénère le PDF et l'imprime — le retraitement du .dat fera pareil).
+    // c) Fiche : stats recalées, et la fiche REPASSE « À imprimer » sur
+    //    l'écran Fiches de contrôle — SANS réimpression automatique (demande
+    //    client du 02/12/2026 : mise à 0 / suppression ne déclenchent plus
+    //    l'imprimante ; le retraitement du .dat régénère le PDF sans
+    //    l'imprimer, cf. watcher, et l'utilisateur imprime à la demande).
     await FicheControle.updateMany(
       { session: session._id, datFileName: rxLogical },
       {
@@ -2500,8 +2506,8 @@ const recomposerZoneCollecteur = async (entreprise, session, zoneCode, zoneType)
           stats: stats || {},
           bipePar: (cumul.agents || []).join(" / "),
           printed: false,
-          reprintRequested: true,
-          reprintRequestedAt: new Date(),
+          printedAt: null,
+          impressionAutoSautee: true,
         },
       },
     );
@@ -2616,7 +2622,7 @@ const supprimerBipageCollecte = asyncHandler(async (req, res) => {
       ? `Bipage en cours supprimé — la zone ${collecte.zoneCode} est libérée.`
       : recomposition.zoneVidee
         ? `Bipage supprimé — la zone ${collecte.zoneCode} n'a plus de comptage collecteur (fiche retirée, bipage à refaire).`
-        : `Bipage${collecte.estComplement ? " d'ajout" : ""} supprimé — la zone ${collecte.zoneCode} a été recomposée (${recomposition.lignes} ligne${recomposition.lignes > 1 ? "s" : ""}, fiche à réimprimer).`,
+        : `Bipage${collecte.estComplement ? " d'ajout" : ""} supprimé — la zone ${collecte.zoneCode} a été recomposée (${recomposition.lignes} ligne${recomposition.lignes > 1 ? "s" : ""}, fiche régénérée — imprimable depuis l'écran Fiches de contrôle).`,
     zoneCode: collecte.zoneCode,
     zoneType: collecte.zoneType,
     ...recomposition,
@@ -2671,7 +2677,7 @@ const setMiseAZeroCollecte = asyncHandler(async (req, res) => {
   emitInventaireMaj(entreprise._id, "depot");
   res.json({
     message: actif
-      ? `Bipage mis à 0 — ses lignes restent visibles sur la zone ${collecte.zoneCode} avec une quantité nulle (fiche à réimprimer).`
+      ? `Bipage mis à 0 — ses lignes restent visibles sur la zone ${collecte.zoneCode} avec une quantité nulle (fiche régénérée — imprimable depuis l'écran Fiches de contrôle).`
       : `Mise à 0 annulée — les quantités d'origine du bipage sont rétablies sur la zone ${collecte.zoneCode}.`,
     zoneCode: collecte.zoneCode,
     zoneType: collecte.zoneType,

@@ -12,12 +12,14 @@ import {
   HiPlay,
   HiStop,
   HiSearch,
+  HiPrinter,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
 import {
   useGetFichesQuery,
   useScanFichesMutation,
   useDeleteFicheMutation,
+  useReprintFicheMutation,
   useMarquerImprimeesMutation,
   useGetWatchStatusQuery,
   useStartWatchMutation,
@@ -51,6 +53,11 @@ const FILTRES_ORIGINE = [
   { cle: "imports", label: "Imports (proforma / Excel)" },
 ];
 
+// Fiche RÉÉDITÉE : marque « RÉÉDITION (n) - AJOUT » (ajout de bipage) OU
+// impression auto sautée (mise à 0 / suppression sans complément — pas de
+// marque dans le titre, mais pas d'impression automatique non plus).
+const estReedition = (f) => !!(f?.reedition || f?.impressionAutoSautee);
+
 const AdminFichesControleScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
@@ -77,6 +84,24 @@ const AdminFichesControleScreen = () => {
 
   const [scanFiches, { isLoading: scanning }] = useScanFichesMutation();
   const [deleteFiche] = useDeleteFicheMutation();
+  // Impression AU MAGASIN à la demande : pose `reprintRequested`, exécuté par
+  // l'agent local (poste imprimante) à son prochain passage. C'est la voie
+  // d'impression des rééditions, qui ne sortent plus automatiquement.
+  const [reprintFiche] = useReprintFicheMutation();
+  const [enImpression, setEnImpression] = useState("");
+
+  const handleReprint = async (f) => {
+    setEnImpression(f._id);
+    try {
+      await reprintFiche({ entrepriseId: selectedEntreprise, id: f._id }).unwrap();
+    } catch (e) {
+      setPdfErreur(
+        e?.data?.message || "Impossible d'envoyer la demande d'impression.",
+      );
+    } finally {
+      setEnImpression("");
+    }
+  };
 
   const { data: watchStatus } = useGetWatchStatusQuery(undefined, {
     pollingInterval: 15000,
@@ -103,6 +128,10 @@ const AdminFichesControleScreen = () => {
   // client du 30/10/2026. Filtrage local : la liste est déjà en mémoire.
   const [recherche, setRecherche] = useState("");
   const [filtreOrigine, setFiltreOrigine] = useState("");
+  // Ne montrer que les fiches RÉÉDITÉES (ajout de bipage, mise à 0,
+  // suppression) — elles ne sortent plus automatiquement sur l'imprimante
+  // (demande client du 02/12/2026) : c'est ICI qu'on les retrouve toutes.
+  const [filtreReedition, setFiltreReedition] = useState(false);
   // Onglets « À imprimer » / « Imprimées » : les fiches cochées puis marquées
   // imprimées quittent la liste de travail sans disparaître (réimpression
   // toujours possible depuis l'onglet Imprimées).
@@ -116,10 +145,18 @@ const AdminFichesControleScreen = () => {
     return n;
   }, [fiches]);
 
+  const nbReeditions = useMemo(
+    () => fiches.filter(estReedition).length,
+    [fiches],
+  );
+
   const fichesVisibles = useMemo(() => {
     let liste = fiches;
     if (filtreOrigine) {
       liste = liste.filter((f) => origineFiche(f) === filtreOrigine);
+    }
+    if (filtreReedition) {
+      liste = liste.filter(estReedition);
     }
     const mots = recherche.toLowerCase().split(/\s+/).filter(Boolean);
     if (mots.length) {
@@ -131,7 +168,7 @@ const AdminFichesControleScreen = () => {
       });
     }
     return liste;
-  }, [fiches, filtreOrigine, recherche]);
+  }, [fiches, filtreOrigine, filtreReedition, recherche]);
 
   const aImprimer = useMemo(
     () => fichesVisibles.filter((f) => !f.printed),
@@ -368,6 +405,17 @@ const AdminFichesControleScreen = () => {
                   {fo.cle ? nbParOrigine[fo.cle] : fiches.length})
                 </button>
               ))}
+              {/* Filtre INDÉPENDANT de l'origine : les fiches rééditées
+                  (ajout de bipage, mise à 0, suppression) ne s'impriment plus
+                  automatiquement — ce chip les isole pour les traiter. */}
+              <button
+                type="button"
+                className={`fiches-chip reedition ${filtreReedition ? "on" : ""}`}
+                onClick={() => setFiltreReedition((v) => !v)}
+                title="Fiches rééditées après un ajout de bipage, une mise à 0 ou une suppression — non imprimées automatiquement : aperçu, téléchargement ou impression magasin depuis cette liste"
+              >
+                Ajouts / rééditions ({nbReeditions})
+              </button>
             </div>
             <span className="fiches-compteur">
               {fichesOnglet.length} fiche{fichesOnglet.length > 1 ? "s" : ""}{" "}
@@ -459,6 +507,16 @@ const AdminFichesControleScreen = () => {
                         {f.zoneLibelle && (
                           <span className="zone-lib">{f.zoneLibelle}</span>
                         )}
+                        {/* Marque de réédition figée sur la fiche (watcher) :
+                            le même texte rouge que le sous-titre du PDF. */}
+                        {f.reedition && (
+                          <span
+                            className="zone-reedition"
+                            title="Cette fiche remplace une fiche déjà éditée (ajout de bipage, mise à 0 ou suppression). Elle n'est pas imprimée automatiquement : aperçu / téléchargement ici, ou impression magasin (🖨)."
+                          >
+                            {f.reedition}
+                          </span>
+                        )}
                         {/* Fiche issue d'une proforma : client et observation
                             du document ERP, résolus par le serveur. */}
                         {f.proforma && (
@@ -540,6 +598,13 @@ const AdminFichesControleScreen = () => {
                           >
                             <HiClock /> Envoi imprimante…
                           </span>
+                        ) : estReedition(f) ? (
+                          <span
+                            className="print-wait"
+                            title="Les rééditions (ajout de bipage, mise à 0, suppression) ne sont plus imprimées automatiquement : téléchargez le PDF ou demandez l'impression magasin (🖨)."
+                          >
+                            <HiClock /> Non imprimée (réédition)
+                          </span>
                         ) : (
                           <span className="print-wait">
                             <HiClock /> En attente
@@ -562,6 +627,20 @@ const AdminFichesControleScreen = () => {
                             title="Télécharger le PDF (à imprimer depuis le poste)"
                           >
                             <HiDownload />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            onClick={() => handleReprint(f)}
+                            disabled={
+                              enImpression === f._id || f.reprintRequested
+                            }
+                            title={
+                              f.reprintRequested
+                                ? "Impression déjà demandée : l'agent local va la sortir"
+                                : "Imprimer sur l'imprimante du magasin (exécuté par l'agent d'impression local)"
+                            }
+                          >
+                            <HiPrinter />
                           </button>
                           <button
                             className="btn-icon danger"

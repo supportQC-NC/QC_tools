@@ -68,6 +68,15 @@ const ficheControleSchema = new mongoose.Schema(
     printError: { type: String, default: "" },
     archived: { type: Boolean, default: false },
 
+    // L'impression AUTOMATIQUE a été volontairement SAUTÉE (demande client du
+    // 02/12/2026) : seule la PREMIÈRE édition sort d'office sur l'imprimante —
+    // une fiche déjà éditée qui est retraitée (ajout de bipage, mise à 0 ou
+    // suppression au Suivi bipage, .dat reposé) repasse simplement
+    // « À imprimer » sur l'écran Fiches de contrôle. Distinct de `reedition`
+    // (qui ne marque QUE les ajouts, décision du 27/11/2026) : une mise à 0
+    // sans complément dans le cumul saute l'impression sans porter la marque.
+    impressionAutoSautee: { type: Boolean, default: false },
+
     // Réimpression demandée depuis l'app web. Le VPS (Linux) ne peut pas
     // imprimer : il POSE ce drapeau ; c'est le watcher/agent local (là où sont
     // l'imprimante + le Rcommun) qui l'exécute puis le remet à false.
