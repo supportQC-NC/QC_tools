@@ -2,14 +2,12 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
   HiTemplate,
-  HiUpload,
   HiSearch,
   HiRefresh,
   HiTrash,
   HiX,
   HiCheckCircle,
   HiExclamationCircle,
-  HiDocumentText,
   HiBookOpen,
   HiQrcode,
   HiDownload,
@@ -18,7 +16,6 @@ import {
 } from "react-icons/hi";
 import {
   useGetZonesQuery,
-  useImportZonesMutation,
   useGenererZonesDepuisDictionnaireMutation,
   useGetZonesDictionnaireQuery,
   useGetZonesEmplacementsQuery,
@@ -49,9 +46,8 @@ const resumeEmplacements = (parEmplacement) => {
 
 const AdminZonesScreen = () => {
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
-  const [file, setFile] = useState(null);
   const [search, setSearch] = useState("");
-  const [confirm, setConfirm] = useState(null); // "import" | "generateDico" | "deleteAll" | null
+  const [confirm, setConfirm] = useState(null); // "generateDico" | "deleteAll" | null
   const [importResult, setImportResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   // Retour des saisies unitaires : dit notamment si la fiche a rejoint (ou
@@ -98,7 +94,9 @@ const AdminZonesScreen = () => {
     { skip: !selectedEntreprise },
   );
 
-  const [importZones, { isLoading: importing }] = useImportZonesMutation();
+  // ⚠️ Import CSV retiré de l'interface (01/12/2026) : les fiches ne se créent
+  // que depuis le dictionnaire des rayons ou à la main. La mutation
+  // `useImportZonesMutation` et la route serveur existent toujours.
   const [genererDepuisDico, { isLoading: generatingDico }] =
     useGenererZonesDepuisDictionnaireMutation();
   const [deleteAllZones, { isLoading: deleting }] = useDeleteAllZonesMutation();
@@ -182,43 +180,16 @@ const AdminZonesScreen = () => {
     });
   };
 
-  // Réinitialise l'état de la carte d'import quand la société globale change.
+  // Réinitialise l'état de la carte de génération quand la société change.
   useEffect(() => {
     setImportResult(null);
     setErrorMsg("");
     setInfoMsg("");
     setSearch("");
-    setFile(null);
     setSelection(new Set());
     setFormZone(null);
     setZoneASupprimer(null);
-    const input = document.getElementById("zone-file-input");
-    if (input) input.value = "";
   }, [selectedEntreprise]);
-
-  const handleFileChange = (e) => {
-    const f = e.target.files?.[0] || null;
-    setFile(f);
-    setImportResult(null);
-    setErrorMsg("");
-  };
-
-  const handleConfirmImport = async () => {
-    setConfirm(null);
-    setErrorMsg("");
-    try {
-      const res = await importZones({
-        entrepriseId: selectedEntreprise,
-        fichier: file,
-      }).unwrap();
-      setImportResult(res);
-      setFile(null);
-      const input = document.getElementById("zone-file-input");
-      if (input) input.value = "";
-    } catch (err) {
-      setErrorMsg(err?.data?.message || "Erreur lors de l'import");
-    }
-  };
 
   const handleConfirmGenerateDico = async () => {
     setConfirm(null);
@@ -342,8 +313,6 @@ const AdminZonesScreen = () => {
     }
   };
 
-  const canImport = !!selectedEntreprise && !!file && !importing;
-
   return (
     <div className="admin-zones">
       {/* En-tête */}
@@ -366,120 +335,27 @@ const AdminZonesScreen = () => {
       {!selectedEntreprise ? (
         <div className="admin-zones-placeholder">
           <HiTemplate />
-          <p>Sélectionnez une entreprise pour importer ou consulter ses zones.</p>
+          <p>Sélectionnez une entreprise pour générer ou consulter ses zones.</p>
         </div>
       ) : (
         <>
-          {/* Carte d'import */}
-          <div className="import-card">
-            <div className="import-card-head">
-              <h2>
-                <HiUpload /> Importer un fichier CSV
-              </h2>
-              <span className="import-target">
-                {entrepriseObj?.trigramme} — {entrepriseObj?.nomComplet}
-              </span>
-            </div>
-
-            <p className="import-warning">
-              <HiExclamationCircle />
-              L'import <strong>remplace la totalité</strong> des zones existantes
-              de cette entreprise. Colonnes attendues :{" "}
-              <code>
-                code; libelle; type; metre_lineaire; ean_principal;
-                ean_papillonnage; ean_bipage; ean_controle
-              </code>{" "}
-              (séparateur <code>;</code>).
-            </p>
-
-            <div className="import-row">
-              <label className="file-label" htmlFor="zone-file-input">
-                <HiDocumentText />
-                <span>{file ? file.name : "Choisir un fichier .csv"}</span>
-                <input
-                  id="zone-file-input"
-                  type="file"
-                  accept=".csv,text/csv,text/plain"
-                  onChange={handleFileChange}
-                  hidden
-                />
-              </label>
-
-              <button
-                className="btn-primary"
-                disabled={!canImport}
-                onClick={() => setConfirm("import")}
-              >
-                <HiUpload /> {importing ? "Import en cours…" : "Importer"}
-              </button>
-
-              <button
-                className="btn-danger"
-                disabled={deleting || zones.length === 0}
-                onClick={() => setConfirm("deleteAll")}
-                title="Supprimer toutes les zones de cette entreprise"
-              >
-                <HiTrash /> Tout supprimer
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="import-feedback error">
-                <HiExclamationCircle /> {errorMsg}
-              </div>
-            )}
-
-            {infoMsg && (
-              <div className="import-feedback info">
-                <HiCheckCircle /> {infoMsg}
-              </div>
-            )}
-
-            {importResult && (
-              <div className="import-feedback success">
-                <HiCheckCircle />
-                <div>
-                  <strong>Import terminé.</strong>{" "}
-                  {importResult.resume?.importees} zone(s) importée(s)
-                  {importResult.resume?.doublonsFusionnes > 0 &&
-                    `, ${importResult.resume.doublonsFusionnes} doublon(s) fusionné(s)`}
-                  {importResult.resume?.lignesIgnorees > 0 &&
-                    `, ${importResult.resume.lignesIgnorees} ligne(s) ignorée(s)`}
-                  {importResult.resume?.sousZonesIgnorees > 0 &&
-                    `, ${importResult.resume.sousZonesIgnorees} sous-zone(s) écartée(s)`}
-                  {importResult.resume?.manuellesConservees > 0 &&
-                    `, ${importResult.resume.manuellesConservees} fiche(s) manuelle(s) conservée(s)`}
-                  {importResult.resume?.ecartesParManuel > 0 &&
-                    `, ${importResult.resume.ecartesParManuel} écartée(s) car une fiche manuelle porte déjà ce code`}
-                  .{" "}
-                  {importResult._queryTime && (
-                    <span className="import-time">
-                      ({importResult._queryTime})
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Carte : source dictionnaire + fiches PDF */}
+          {/* Carte : source dictionnaire + fiches PDF.
+              ⚠️ L'import CSV a été RETIRÉ de l'interface (demande client du
+              01/12/2026) : les fiches ne se créent que depuis le dictionnaire
+              des rayons ou à la main. La route d'import existe toujours côté
+              serveur, seul l'écran ne la propose plus. Le détail de ce que
+              fait la génération (remplace dictionnaire/CSV, conserve les
+              fiches manuelles, EAN générés) est rappelé dans la modale de
+              confirmation — plus de bandeau d'avertissement permanent. */}
           <div className="import-card">
             <div className="import-card-head">
               <h2>
                 <HiBookOpen /> Générer depuis le dictionnaire des rayons
               </h2>
+              <span className="import-target">
+                {entrepriseObj?.trigramme} — {entrepriseObj?.nomComplet}
+              </span>
             </div>
-
-            <p className="import-warning">
-              <HiExclamationCircle />
-              Alternative au CSV : crée une fiche par <strong>rayon</strong> du{" "}
-              <strong>dictionnaire de cette société</strong> —{" "}
-              <strong>jamais les sous-zones</strong> (« CODE_A », « CODE_B »…) — et{" "}
-              <strong>remplace les fiches issues du dictionnaire ou du CSV</strong>.
-              Les fiches <strong>ajoutées à la main sont conservées</strong>. Les 3
-              EAN (papillonnage / bipage / contrôle) sont <strong>générés</strong> ;
-              le code principal est un <strong>QR code</strong>.
-            </p>
 
             {/* État du dictionnaire au trigramme de la société */}
             {fetchingDico ? (
@@ -544,7 +420,54 @@ const AdminZonesScreen = () => {
               <span className="import-target">
                 <HiQrcode /> QR principal + EAN-13 papillonnage/bipage/contrôle
               </span>
+
+              <button
+                className="btn-danger"
+                disabled={deleting || zones.length === 0}
+                onClick={() => setConfirm("deleteAll")}
+                title="Supprimer toutes les zones de cette entreprise"
+              >
+                <HiTrash /> Tout supprimer
+              </button>
             </div>
+
+            {errorMsg && (
+              <div className="import-feedback error">
+                <HiExclamationCircle /> {errorMsg}
+              </div>
+            )}
+
+            {infoMsg && (
+              <div className="import-feedback info">
+                <HiCheckCircle /> {infoMsg}
+              </div>
+            )}
+
+            {importResult && (
+              <div className="import-feedback success">
+                <HiCheckCircle />
+                <div>
+                  <strong>Génération terminée.</strong>{" "}
+                  {importResult.resume?.importees} fiche(s) créée(s)
+                  {importResult.resume?.doublonsFusionnes > 0 &&
+                    `, ${importResult.resume.doublonsFusionnes} doublon(s) fusionné(s)`}
+                  {importResult.resume?.lignesIgnorees > 0 &&
+                    `, ${importResult.resume.lignesIgnorees} ligne(s) ignorée(s)`}
+                  {importResult.resume?.sousZonesIgnorees > 0 &&
+                    `, ${importResult.resume.sousZonesIgnorees} sous-zone(s) écartée(s)`}
+                  {importResult.resume?.manuellesConservees > 0 &&
+                    `, ${importResult.resume.manuellesConservees} fiche(s) manuelle(s) conservée(s)`}
+                  {importResult.resume?.ecartesParManuel > 0 &&
+                    `, ${importResult.resume.ecartesParManuel} écartée(s) car une fiche manuelle porte déjà ce code`}
+                  .{" "}
+                  {importResult._queryTime && (
+                    <span className="import-time">
+                      ({importResult._queryTime})
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stats + recherche */}
@@ -661,7 +584,7 @@ const AdminZonesScreen = () => {
                         {fetchingZones
                           ? "Chargement…"
                           : zones.length === 0
-                            ? "Aucune zone. Importez un CSV ou générez depuis le dictionnaire des rayons."
+                            ? "Aucune zone. Générez-les depuis le dictionnaire des rayons, ou ajoutez une fiche à la main."
                             : "Aucune zone ne correspond à la recherche."}
                       </td>
                     </tr>
@@ -916,11 +839,7 @@ const AdminZonesScreen = () => {
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>
-                {confirm === "import" ? (
-                  <>
-                    <HiUpload /> Confirmer l'import
-                  </>
-                ) : confirm === "generateDico" ? (
+                {confirm === "generateDico" ? (
                   <>
                     <HiBookOpen /> Générer depuis le dictionnaire
                   </>
@@ -938,15 +857,7 @@ const AdminZonesScreen = () => {
               </button>
             </div>
             <div className="modal-content">
-              {confirm === "import" ? (
-                <p>
-                  L'import va <strong>supprimer les fiches issues du
-                  dictionnaire et du CSV</strong> de{" "}
-                  <strong>{entrepriseObj?.trigramme}</strong> puis insérer celles
-                  du fichier <strong>{file?.name}</strong>. Les fiches{" "}
-                  <strong>ajoutées à la main sont conservées</strong>. Continuer ?
-                </p>
-              ) : confirm === "generateDico" ? (
+              {confirm === "generateDico" ? (
                 <p>
                   La génération va{" "}
                   <strong>
@@ -971,19 +882,13 @@ const AdminZonesScreen = () => {
               <button
                 className={confirm === "deleteAll" ? "btn-danger" : "btn-primary"}
                 onClick={
-                  confirm === "import"
-                    ? handleConfirmImport
-                    : confirm === "generateDico"
-                      ? handleConfirmGenerateDico
-                      : handleConfirmDeleteAll
+                  confirm === "generateDico"
+                    ? handleConfirmGenerateDico
+                    : handleConfirmDeleteAll
                 }
-                disabled={importing || deleting || generatingDico}
+                disabled={deleting || generatingDico}
               >
-                {confirm === "import"
-                  ? "Importer"
-                  : confirm === "generateDico"
-                    ? "Générer"
-                    : "Supprimer"}
+                {confirm === "generateDico" ? "Générer" : "Supprimer"}
               </button>
               <button className="btn-secondary" onClick={() => setConfirm(null)}>
                 Annuler
