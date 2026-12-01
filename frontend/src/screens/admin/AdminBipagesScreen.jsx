@@ -21,6 +21,7 @@ import {
   HiPlusCircle,
   HiPlus,
   HiX,
+  HiArrowUp,
 } from "react-icons/hi";
 import {
   useGetBipagesQuery,
@@ -360,6 +361,32 @@ const AdminBipagesScreen = () => {
   const [ajoutQte, setAjoutQte] = useState("");
   const [ajoutObs, setAjoutObs] = useState("");
   const [ajoutErreur, setAjoutErreur] = useState("");
+
+  // Bouton « revenir en haut » : l'écran est long (feuille d'écarts + tableau
+  // + intégration) et c'est le CONTENEUR DU LAYOUT (.main-content, overflow-y)
+  // qui défile — pas la fenêtre. On accroche donc l'écoute sur cet ancêtre,
+  // retrouvé depuis la racine de l'écran.
+  const racineRef = useRef(null);
+  const scrollerRef = useRef(null);
+  const [montrerRetourHaut, setMontrerRetourHaut] = useState(false);
+  useEffect(() => {
+    const scroller = racineRef.current?.closest(".main-content");
+    if (!scroller) return undefined;
+    scrollerRef.current = scroller;
+    const surScroll = () => setMontrerRetourHaut(scroller.scrollTop > 400);
+    surScroll();
+    scroller.addEventListener("scroll", surScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", surScroll);
+  }, []);
+  const remonterEnHaut = () => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    // Défilement instantané si l'utilisateur a demandé moins d'animations.
+    const reduit = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    )?.matches;
+    scroller.scrollTo({ top: 0, behavior: reduit ? "auto" : "smooth" });
+  };
 
   const dirty = useRef(new Set());
   // Lignes dont le NART vient d'être modifié : leur désignation et leur
@@ -939,7 +966,7 @@ const AdminBipagesScreen = () => {
   };
 
   return (
-    <div className="admin-bipages">
+    <div className="admin-bipages" ref={racineRef}>
       <div className="admin-bipages-header">
         <h1>
           <HiClipboardList /> Détail des bipages
@@ -1033,17 +1060,21 @@ const AdminBipagesScreen = () => {
               </select>
             </label>
 
+            {/* Sens de l'écart (libellés explicités le 01/12/2026 — les
+                valeurs ne bougent pas, c'est le contrat avec le serveur) :
+                positifs = excédents, négatifs = manquants. S'applique à
+                l'écran (mode « Calcul des écarts ») ET au PDF/Excel. */}
             <label>
-              Anomalie
+              Écarts
               <select
                 className="filter-select"
                 value={anomalie}
                 onChange={(e) => setAnomalie(e.target.value)}
-                title="Ne garder qu'un type d'anomalie — à l'écran comme sur le document imprimé (sous-totaux recalculés sur la sélection)"
+                title="Ne garder que les écarts positifs (excédents), négatifs (manquants) ou un type d'anomalie — à l'écran comme sur le document imprimé (sous-totaux recalculés sur la sélection)"
               >
-                <option value="">Toutes</option>
-                <option value="manquant">Manquants (diff &lt; 0)</option>
-                <option value="excedent">Excédents (diff &gt; 0)</option>
+                <option value="">Tous (positifs et négatifs)</option>
+                <option value="excedent">Positifs — excédents (diff &gt; 0)</option>
+                <option value="manquant">Négatifs — manquants (diff &lt; 0)</option>
                 <option value="multizone">Multi-zones (D)</option>
                 <option value="inconnu">Articles inconnus</option>
               </select>
@@ -1834,6 +1865,20 @@ const AdminBipagesScreen = () => {
         </>
       )}
 
+      {/* Retour en haut de page : n'apparaît qu'après un vrai défilement
+          (400 px) du conteneur du layout. Fixe en bas à droite, au-dessus du
+          contenu mais sous les modales (leur z-index est à 1000). */}
+      <button
+        type="button"
+        className={`bip-retour-haut${montrerRetourHaut ? " visible" : ""}`}
+        onClick={remonterEnHaut}
+        title="Revenir en haut de page"
+        aria-label="Revenir en haut de page"
+        aria-hidden={!montrerRetourHaut}
+        tabIndex={montrerRetourHaut ? 0 : -1}
+      >
+        <HiArrowUp />
+      </button>
     </div>
   );
 };

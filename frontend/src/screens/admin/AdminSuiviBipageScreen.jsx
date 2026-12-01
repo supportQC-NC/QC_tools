@@ -21,6 +21,7 @@ import {
   HiArrowRight,
   HiCheckCircle,
   HiPencilAlt,
+  HiArrowUp,
 } from "react-icons/hi";
 import * as XLSX from "xlsx";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
@@ -79,6 +80,30 @@ const AdminSuiviBipageScreen = () => {
   // Brouillons d'observation en cours de saisie (id -> texte).
   const [brouillons, setBrouillons] = useState({});
   const dirty = useRef(new Set());
+
+  // Bouton « revenir en haut » : même mécanique que le Détail des bipages —
+  // c'est le CONTENEUR DU LAYOUT (.main-content, overflow-y) qui défile, pas
+  // la fenêtre, on écoute donc cet ancêtre.
+  const racineRef = useRef(null);
+  const scrollerRef = useRef(null);
+  const [montrerRetourHaut, setMontrerRetourHaut] = useState(false);
+  useEffect(() => {
+    const scroller = racineRef.current?.closest(".main-content");
+    if (!scroller) return undefined;
+    scrollerRef.current = scroller;
+    const surScroll = () => setMontrerRetourHaut(scroller.scrollTop > 400);
+    surScroll();
+    scroller.addEventListener("scroll", surScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", surScroll);
+  }, []);
+  const remonterEnHaut = () => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const reduit = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    )?.matches;
+    scroller.scrollTo({ top: 0, behavior: reduit ? "auto" : "smooth" });
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 300);
@@ -181,7 +206,7 @@ const AdminSuiviBipageScreen = () => {
   };
 
   return (
-    <div className="suivi-bipage">
+    <div className="suivi-bipage" ref={racineRef}>
       <div className="suivi-bipage-header">
         <h1>
           <HiClock /> Suivi bipage inventaire
@@ -429,6 +454,21 @@ const AdminSuiviBipageScreen = () => {
           </p>
         </>
       )}
+
+      {/* Retour en haut de page : n'apparaît qu'après un vrai défilement
+          (400 px) du conteneur du layout. Même pastille que le Détail des
+          bipages. */}
+      <button
+        type="button"
+        className={`suivi-retour-haut${montrerRetourHaut ? " visible" : ""}`}
+        onClick={remonterEnHaut}
+        title="Revenir en haut de page"
+        aria-label="Revenir en haut de page"
+        aria-hidden={!montrerRetourHaut}
+        tabIndex={montrerRetourHaut ? 0 : -1}
+      >
+        <HiArrowUp />
+      </button>
     </div>
   );
 };

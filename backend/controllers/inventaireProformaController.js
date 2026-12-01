@@ -566,7 +566,7 @@ const genererFicheControle = asyncHandler(async (req, res) => {
  *          (qté cumulée) + tous les articles stock>0 non bipés, regroupés par
  *          famille (2 1ers car. NART) ou par fournisseur (article.FOURN), avec
  *          diff de stock et diff en valeur. Exclut |diff valeur| <= seuil (XPF).
- * @route   GET /api/inventaire-proforma/:nomDossierDBF/tiers/:tiers/inventaire-doc?groupBy=&seuil=&dateDebut=
+ * @route   GET /api/inventaire-proforma/:nomDossierDBF/tiers/:tiers/inventaire-doc?groupBy=&seuil=&dateDebut=&sens=
  * @access  Private/Admin
  */
 const genererInventaireDoc = asyncHandler(async (req, res) => {
@@ -586,6 +586,13 @@ const genererInventaireDoc = asyncHandler(async (req, res) => {
   const groupBy =
     req.query.groupBy === "fournisseur" ? "fournisseur" : "famille";
   const seuil = Math.max(0, toNum(req.query.seuil));
+  // Sens de l'écart (01/12/2026) : ne garder que les écarts POSITIFS
+  // (excédents, diff > 0) ou NÉGATIFS (manquants, diff < 0) — le même filtre
+  // que la feuille d'écarts du Détail des bipages (anomalie excedent/manquant).
+  // Valeur inconnue ou absente = pas de filtre.
+  const sens = ["positif", "negatif"].includes(req.query.sens)
+    ? req.query.sens
+    : "";
 
   const pcache = await proformaCacheService.getProformas(entreprise);
   const matchTiers = makeTiersMatcher(tiers);
@@ -704,11 +711,14 @@ const genererInventaireDoc = asyncHandler(async (req, res) => {
   }
 
   // 4) Diff + flags ATT (D, XX uniquement) + filtre seuil (valeur absolue)
+  //    + filtre de SENS (positifs / négatifs seulement)
   const rows = [];
   for (const row of universe.values()) {
     const diff = row.qte - row.stock;
     const diffval = Math.round(diff * row.prev);
     if (Math.abs(diffval) <= seuil) continue;
+    if (sens === "positif" && !(diff > 0)) continue;
+    if (sens === "negatif" && !(diff < 0)) continue;
     const flags = [];
     if (row.doublon) flags.push("D"); // NART ≥ 2 fois dans une même proforma
     if (row.qte > row.stock) flags.push("XX"); // quantité excédentaire
@@ -717,7 +727,11 @@ const genererInventaireDoc = asyncHandler(async (req, res) => {
 
   if (rows.length === 0) {
     res.status(404);
-    throw new Error("Aucun article au-dessus du seuil de valeur indiqué.");
+    throw new Error(
+      sens
+        ? "Aucun article ne correspond à ce sens d'écart (avec ce seuil)."
+        : "Aucun article au-dessus du seuil de valeur indiqué.",
+    );
   }
 
   // Résolution du nom fournisseur (fourniss.dbf, lié par FOURN), mise en cache.
@@ -744,9 +758,17 @@ const genererInventaireDoc = asyncHandler(async (req, res) => {
   const { groupes, grandTotal, groupLabel } = grouperEcarts(rows, groupBy);
 
   // 6) Sortie : PDF (défaut) ou Excel
+  // Le filtre de sens est rappelé dans le TITRE du document : un PDF filtré
+  // qui ne le dit pas passerait pour un inventaire incomplet.
   const titre = `Inventaire proforma — Tiers ${tiers} — par ${
     groupBy === "fournisseur" ? "fournisseur" : "famille"
-  }${seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""}`;
+  }${seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""}${
+    sens === "positif"
+      ? " — écarts positifs (excédents) seulement"
+      : sens === "negatif"
+        ? " — écarts négatifs (manquants) seulement"
+        : ""
+  }`;
 
   if (req.query.format === "xlsx") {
     const wb = await construireClasseurEcarts({

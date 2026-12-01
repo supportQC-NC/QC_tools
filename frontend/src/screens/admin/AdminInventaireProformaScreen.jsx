@@ -30,6 +30,9 @@ const AdminInventaireProformaScreen = () => {
   const [ficheLoading, setFicheLoading] = useState(""); // NUMFACT en génération
   const [groupBy, setGroupBy] = useState("famille"); // famille | fournisseur
   const [seuil, setSeuil] = useState(""); // seuil écart valeur (XPF)
+  // Sens de l'écart du document : "" (tous) | positif (excédents) | negatif
+  // (manquants) — appliqué côté serveur au PDF comme à l'Excel (01/12/2026).
+  const [sens, setSens] = useState("");
   const [docLoading, setDocLoading] = useState(false);
   const [gisementLoading, setGisementLoading] = useState(false); // export gisement (xlsx)
   const [excluded, setExcluded] = useState(() => new Set()); // NUMFACT décochés
@@ -281,6 +284,7 @@ const AdminInventaireProformaScreen = () => {
       params.set("groupBy", groupBy);
       params.set("format", format);
       if (seuil) params.set("seuil", seuil);
+      if (sens) params.set("sens", sens);
       if (dateDebut) params.set("dateDebut", dateDebut);
       // N'envoyer la liste que si certaines proformas sont décochées
       if (selected.length < groupes.length)
@@ -429,6 +433,18 @@ const AdminInventaireProformaScreen = () => {
                 onChange={(e) => setSeuil(e.target.value)}
                 placeholder="0"
               />
+            </label>
+            <label>
+              Écarts
+              <select
+                value={sens}
+                onChange={(e) => setSens(e.target.value)}
+                title="Ne garder que les écarts positifs (excédents) ou négatifs (manquants) sur le document PDF/Excel — le filtre est rappelé dans son titre"
+              >
+                <option value="">Tous</option>
+                <option value="positif">Positifs (excédents)</option>
+                <option value="negatif">Négatifs (manquants)</option>
+              </select>
             </label>
             <span className="docbar-total">
               Total écarts :{" "}

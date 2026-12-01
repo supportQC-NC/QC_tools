@@ -438,3 +438,54 @@
   border: 1px solid var(--border);
   text-transform: uppercase;
 }
+
+/* ── Retour en haut de page ──────────────────────────────────────────────────
+   Pastille fixe en bas à droite, visible seulement après un vrai défilement
+   du conteneur du layout (.main-content) — même pastille que le Détail des
+   bipages. Masqué = inerte (pointer-events) et hors parcours clavier
+   (tabIndex -1 côté JSX). */
+.suivi-retour-haut {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-tertiary);
+  color: #a78bfa;
+  font-size: 19px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.suivi-retour-haut.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.suivi-retour-haut:hover {
+  border-color: #8b5cf6;
+  color: #fff;
+  background: #8b5cf6;
+}
+
+.suivi-retour-haut:focus-visible {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suivi-retour-haut {
+    transition: none;
+  }
+}
