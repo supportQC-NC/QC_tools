@@ -275,6 +275,13 @@
   background: rgba(74, 222, 128, 0.1);
 }
 
+/* Lignes AJOUTÉES (bipage d'ajout) : bleu — provenance, pas anomalie. */
+.badge-aj {
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.4);
+  background: rgba(59, 130, 246, 0.1);
+}
+
 /* Statut impression */
 .print-ok,
 .print-err,
@@ -302,6 +309,27 @@
 .row-actions {
   display: flex;
   gap: 6px;
+}
+
+/* Boutons « AJOUTS SEULS » (aperçu / impression des seules lignes ajoutées) :
+   même bouton d'icône, avec un petit tag « AJ » bleu — la couleur du repère
+   AJ du Détail des bipages. */
+.btn-icon.btn-aj {
+  position: relative;
+}
+
+.btn-icon.btn-aj .aj-tag {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 6px;
+  background: #3b82f6;
+  color: #fff;
+  pointer-events: none;
 }
 
 @media (max-width: 720px) {

@@ -351,6 +351,7 @@ export const construireLignes = async (entreprise, lignesDat) => {
   let attention = 0;
   let excedent = 0;
   let nonTrouves = 0;
+  let ajouts = 0;
 
   const rows = entries.map((e, i) => {
     const flags = [];
@@ -390,6 +391,7 @@ export const construireLignes = async (entreprise, lignesDat) => {
     // conservé parce que FicheControle.stats et les écrans le lisent déjà.
     if (flags.includes("A")) attention += 1;
     if (e.nonTrouve) nonTrouves += 1;
+    if (e.estAjout) ajouts += 1;
 
     return {
       n: i + 1,
@@ -425,6 +427,9 @@ export const construireLignes = async (entreprise, lignesDat) => {
       attention,
       excedent,
       nonTrouves,
+      // Lignes issues d'un bipage d'AJOUT : l'écran Fiches de contrôle s'en
+      // sert pour proposer l'aperçu / l'impression « ajouts seuls ».
+      ajouts,
     },
   };
 };
@@ -1052,11 +1057,17 @@ const retrouverLignesDat = async (fiche, entreprise = null) => {
  * L'appelant doit supprimer le fichier quand `temporaire` est vrai.
  * @returns {Promise<{chemin: string, temporaire: boolean, origine: string}>}
  */
-export const assurerPdfFiche = async (fiche, entreprise, surchargeEntete = null) => {
+export const assurerPdfFiche = async (
+  fiche,
+  entreprise,
+  surchargeEntete = null,
+  { seulementAjouts = false } = {},
+) => {
   // ⚠️ Avec une surcharge d'en-tête (fiches d'IMPORT : observation/client de
   // la proforma), on régénère TOUJOURS — le PDF du disque, s'il existait,
-  // porterait l'ancien en-tête.
-  if (!surchargeEntete) {
+  // porterait l'ancien en-tête. Même chose en « ajouts seuls » (demande
+  // client du 02/12/2026) : le PDF du disque est la fiche COMPLÈTE.
+  if (!surchargeEntete && !seulementAjouts) {
     const existant = resoudreCheminPdf(fiche, entreprise);
     if (existant) return { chemin: existant, temporaire: false, origine: "disque" };
   }
@@ -1067,7 +1078,15 @@ export const assurerPdfFiche = async (fiche, entreprise, surchargeEntete = null)
   );
   if (!lignes.length) return { chemin: "", temporaire: false, origine: "" };
 
-  const { rows } = await construireLignes(entreprise, lignes);
+  let { rows } = await construireLignes(entreprise, lignes);
+  // AJOUTS SEULS : ne garder que les lignes des bipages d'AJOUT — APRÈS
+  // construireLignes, pour que chaque ligne garde son N° de la fiche complète
+  // (le même que LigneBipage.ordre et que le repère « ligne 12/125 » des
+  // écarts) et que les flags X/D restent jugés sur le fichier entier.
+  if (seulementAjouts) {
+    rows = rows.filter((r) => r.estAjout);
+    if (!rows.length) return { chemin: "", temporaire: false, origine: "" };
+  }
   const outPath = path.join(
     os.tmpdir(),
     `fiche_${fiche._id}_${Date.now()}_${Math.random().toString(36).slice(2)}.pdf`,
@@ -1085,8 +1104,14 @@ export const assurerPdfFiche = async (fiche, entreprise, surchargeEntete = null)
         surchargeEntete?.bipePar ??
         (String(fiche.bipePar || "").trim() || (agents || []).join(" / ")),
       // Marque de réédition figée sur la fiche (watcher) : la régénération à
-      // la volée doit ressortir le même titre que le papier imprimé.
-      reedition: surchargeEntete?.reedition ?? (fiche.reedition || ""),
+      // la volée doit ressortir le même titre que le papier imprimé. En
+      // « ajouts seuls », le sous-titre rouge l'annonce — ce document ne
+      // remplace pas la fiche complète, il n'en porte que les lignes ajoutées.
+      reedition: seulementAjouts
+        ? [surchargeEntete?.reedition ?? (fiche.reedition || ""), "AJOUTS SEULS"]
+            .filter(Boolean)
+            .join(" — ")
+        : (surchargeEntete?.reedition ?? (fiche.reedition || "")),
     },
     rows,
     outPath,

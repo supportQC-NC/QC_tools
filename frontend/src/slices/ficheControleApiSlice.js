@@ -6,8 +6,19 @@ const BASE = "/api/fiches-controle";
 // Aperçu (inline) ou téléchargement (attachment) du PDF d'une fiche.
 // Le backend regénère le PDF si le fichier n'est plus sur le partage :
 // ces deux URL répondent donc même sans agent d'impression.
-export const getFichePdfUrl = (entrepriseId, id, { download = false } = {}) =>
-  `${BASE}/${entrepriseId}/${id}/pdf${download ? "?download=1" : ""}`;
+// `ajouts: true` → PDF partiel ne portant QUE les lignes des bipages d'AJOUT
+// (N° d'origine conservés), toujours régénéré.
+export const getFichePdfUrl = (
+  entrepriseId,
+  id,
+  { download = false, ajouts = false } = {},
+) => {
+  const params = new URLSearchParams();
+  if (download) params.set("download", "1");
+  if (ajouts) params.set("ajouts", "1");
+  const qs = params.toString();
+  return `${BASE}/${entrepriseId}/${id}/pdf${qs ? `?${qs}` : ""}`;
+};
 
 /**
  * Télécharge le PDF sur le poste (cookie JWT → credentials "include") et
@@ -15,10 +26,18 @@ export const getFichePdfUrl = (entrepriseId, id, { download = false } = {}) =>
  * un simple lien : on peut ainsi remonter une vraie erreur au lieu d'ouvrir un
  * onglet blanc.
  */
-export const telechargerFichePdf = async (entrepriseId, id, nomFichier) => {
-  const res = await fetch(getFichePdfUrl(entrepriseId, id, { download: true }), {
-    credentials: "include",
-  });
+export const telechargerFichePdf = async (
+  entrepriseId,
+  id,
+  nomFichier,
+  { ajouts = false } = {},
+) => {
+  const res = await fetch(
+    getFichePdfUrl(entrepriseId, id, { download: true, ajouts }),
+    {
+      credentials: "include",
+    },
+  );
   if (!res.ok) {
     let msg = `Téléchargement impossible (${res.status})`;
     try {
@@ -57,9 +76,11 @@ export const ficheControleApiSlice = apiSlice.injectEndpoints({
     }),
 
     reprintFiche: builder.mutation({
-      query: ({ entrepriseId, id }) => ({
+      // `ajouts: true` → n'imprimer au magasin QUE les lignes AJOUTÉES.
+      query: ({ entrepriseId, id, ajouts = false }) => ({
         url: `${BASE}/${entrepriseId}/${id}/reprint`,
         method: "POST",
+        body: { ajouts },
       }),
       invalidatesTags: ["FicheControle"],
     }),

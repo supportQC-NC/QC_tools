@@ -82,6 +82,10 @@ const ficheControleSchema = new mongoose.Schema(
     // l'imprimante + le Rcommun) qui l'exécute puis le remet à false.
     reprintRequested: { type: Boolean, default: false },
     reprintRequestedAt: { type: Date, default: null },
+    // Variante « AJOUTS SEULS » de la demande ci-dessus (demande client du
+    // 02/12/2026) : l'agent imprime un PDF régénéré ne portant QUE les lignes
+    // des bipages d'ajout (N° d'origine conservés), pas la fiche complète.
+    reprintAjoutsSeuls: { type: Boolean, default: false },
 
     // Statistiques
     stats: {
@@ -90,6 +94,9 @@ const ficheControleSchema = new mongoose.Schema(
       attention: { type: Number, default: 0 },
       excedent: { type: Number, default: 0 },
       nonTrouves: { type: Number, default: 0 },
+      // Lignes issues d'un bipage d'AJOUT (zone complétée) : pilote les
+      // boutons « ajouts seuls » de l'écran Fiches de contrôle.
+      ajouts: { type: Number, default: 0 },
     },
   },
   { timestamps: true },

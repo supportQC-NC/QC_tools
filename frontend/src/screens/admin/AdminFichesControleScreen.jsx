@@ -90,10 +90,16 @@ const AdminFichesControleScreen = () => {
   const [reprintFiche] = useReprintFicheMutation();
   const [enImpression, setEnImpression] = useState("");
 
-  const handleReprint = async (f) => {
+  // `ajouts: true` → n'imprimer que les lignes AJOUTÉES de la fiche
+  // (demande client du 02/12/2026) — PDF partiel régénéré par l'agent.
+  const handleReprint = async (f, ajouts = false) => {
     setEnImpression(f._id);
     try {
-      await reprintFiche({ entrepriseId: selectedEntreprise, id: f._id }).unwrap();
+      await reprintFiche({
+        entrepriseId: selectedEntreprise,
+        id: f._id,
+        ajouts,
+      }).unwrap();
     } catch (e) {
       setPdfErreur(
         e?.data?.message || "Impossible d'envoyer la demande d'impression.",
@@ -253,9 +259,13 @@ const AdminFichesControleScreen = () => {
     }
   };
 
-  const openPdf = (id) => {
+  const openPdf = (id, ajouts = false) => {
     setPdfErreur("");
-    window.open(getFichePdfUrl(selectedEntreprise, id), "_blank", "noopener");
+    window.open(
+      getFichePdfUrl(selectedEntreprise, id, { ajouts }),
+      "_blank",
+      "noopener",
+    );
   };
 
   return (
@@ -575,6 +585,16 @@ const AdminFichesControleScreen = () => {
                               XX {f.stats.excedent}
                             </span>
                           )}
+                          {/* AJ = lignes issues d'un bipage d'AJOUT : une
+                              provenance, pas une anomalie — n'empêche pas OK. */}
+                          {f.stats?.ajouts > 0 && (
+                            <span
+                              className="badge badge-aj"
+                              title="Lignes issues d'un bipage d'AJOUT (zone complétée après un premier dépôt)"
+                            >
+                              AJ {f.stats.ajouts}
+                            </span>
+                          )}
                           {!f.stats?.doublons &&
                             !f.stats?.attention &&
                             !f.stats?.excedent && (
@@ -642,6 +662,36 @@ const AdminFichesControleScreen = () => {
                           >
                             <HiPrinter />
                           </button>
+                          {/* AJOUTS SEULS : uniquement quand la fiche porte
+                              des lignes de bipage d'ajout — PDF partiel,
+                              N° de ligne d'origine conservés. */}
+                          {(f.stats?.ajouts || 0) > 0 && (
+                            <>
+                              <button
+                                className="btn-icon btn-aj"
+                                onClick={() => openPdf(f._id, true)}
+                                title={`Aperçu des lignes AJOUTÉES seulement (${f.stats.ajouts} ligne${f.stats.ajouts > 1 ? "s" : ""})`}
+                              >
+                                <HiEye />
+                                <span className="aj-tag">AJ</span>
+                              </button>
+                              <button
+                                className="btn-icon btn-aj"
+                                onClick={() => handleReprint(f, true)}
+                                disabled={
+                                  enImpression === f._id || f.reprintRequested
+                                }
+                                title={
+                                  f.reprintRequested
+                                    ? "Impression déjà demandée : l'agent local va la sortir"
+                                    : `Imprimer au magasin les lignes AJOUTÉES seulement (${f.stats.ajouts} ligne${f.stats.ajouts > 1 ? "s" : ""})`
+                                }
+                              >
+                                <HiPrinter />
+                                <span className="aj-tag">AJ</span>
+                              </button>
+                            </>
+                          )}
                           <button
                             className="btn-icon danger"
                             onClick={() => handleDelete(f._id)}

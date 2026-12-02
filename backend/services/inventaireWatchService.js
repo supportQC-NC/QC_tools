@@ -625,7 +625,11 @@ const traiterReimpressions = async (report) => {
       entreprises.set(cle, await Entreprise.findById(fiche.entreprise));
     }
     const entreprise = entreprises.get(cle);
-    let pdfPath = resoudreCheminPdf(fiche, entreprise);
+    // AJOUTS SEULS (demande client du 02/12/2026) : le PDF du partage est la
+    // fiche COMPLÈTE — on régénère toujours un PDF partiel (lignes des
+    // bipages d'ajout, N° d'origine conservés).
+    const ajoutsSeuls = !!fiche.reprintAjoutsSeuls;
+    let pdfPath = ajoutsSeuls ? "" : resoudreCheminPdf(fiche, entreprise);
     let temporaire = false;
 
     // Fiche d'IMPORT (proforma / Excel) : aucun fichier n'existe sur le
@@ -633,7 +637,7 @@ const traiterReimpressions = async (report) => {
     // fiche s'imprime, comme un .DAT (demande client du 30/10/2026). Le PDF
     // est régénéré depuis les LigneBipage (même chemin que l'aperçu web).
     // Couvre aussi la réimpression d'une fiche .DAT dont les fichiers ont
-    // disparu du partage.
+    // disparu du partage, et la variante « ajouts seuls ».
     if (!pdfPath) {
       if (entreprise) {
         try {
@@ -644,9 +648,23 @@ const traiterReimpressions = async (report) => {
             () => null,
           );
           // eslint-disable-next-line no-await-in-loop
-          const regen = await assurerPdfFiche(fiche, entreprise, surcharge);
+          const regen = await assurerPdfFiche(fiche, entreprise, surcharge, {
+            seulementAjouts: ajoutsSeuls,
+          });
           pdfPath = regen.chemin;
           temporaire = regen.temporaire;
+          if (ajoutsSeuls && !pdfPath) {
+            // Aucune ligne d'ajout : retenter en boucle ne donnerait jamais
+            // rien — on lève la demande avec un message explicite.
+            rr.message = "Aucune ligne d'ajout à imprimer sur cette fiche";
+            fiche.reprintRequested = false;
+            fiche.reprintRequestedAt = null;
+            fiche.reprintAjoutsSeuls = false;
+            // eslint-disable-next-line no-await-in-loop
+            await fiche.save();
+            report.reimpressions.push(rr);
+            continue;
+          }
         } catch (err) {
           rr.message = `Régénération échouée : ${err.message}`;
         }
@@ -664,13 +682,14 @@ const traiterReimpressions = async (report) => {
       await imprimerPdf(pdfPath);
       fiche.reprintRequested = false;
       fiche.reprintRequestedAt = null;
+      fiche.reprintAjoutsSeuls = false;
       fiche.printed = true;
       fiche.printedAt = new Date();
       fiche.printError = "";
       // eslint-disable-next-line no-await-in-loop
       await fiche.save();
       rr.ok = true;
-      rr.message = "imprimée";
+      rr.message = ajoutsSeuls ? "ajouts seuls imprimés" : "imprimée";
     } catch (err) {
       fiche.printError = `Réimpression échouée : ${err.message}`;
       // eslint-disable-next-line no-await-in-loop

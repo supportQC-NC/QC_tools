@@ -200,14 +200,25 @@ const reimprimer = asyncHandler(async (req, res) => {
     throw new Error("Fiche non trouvée");
   }
 
+  // `ajouts: true` : n'imprimer QUE les lignes des bipages d'AJOUT (demande
+  // client du 02/12/2026) — l'agent régénère un PDF partiel, N° d'origine
+  // conservés, au lieu de ressortir la fiche complète.
+  const ajoutsSeuls = req.body?.ajouts === true;
+  if (ajoutsSeuls && !((fiche.stats?.ajouts || 0) > 0)) {
+    res.status(400);
+    throw new Error("Cette fiche ne porte aucune ligne d'ajout.");
+  }
+
   fiche.reprintRequested = true;
   fiche.reprintRequestedAt = new Date();
+  fiche.reprintAjoutsSeuls = ajoutsSeuls;
   fiche.printError = "";
   await fiche.save();
 
   res.json({
-    message:
-      "Réimpression envoyée : la fiche va sortir sur l'imprimante du magasin.",
+    message: ajoutsSeuls
+      ? "Impression envoyée : les lignes AJOUTÉES vont sortir sur l'imprimante du magasin."
+      : "Réimpression envoyée : la fiche va sortir sur l'imprimante du magasin.",
     fiche,
   });
 });
@@ -240,21 +251,30 @@ const telechargerPdf = asyncHandler(async (req, res) => {
   // stocké.
   const surcharge = await enteteFicheImport(entreprise, fiche).catch(() => null);
 
-  const { chemin, temporaire } = await assurerPdfFiche(fiche, entreprise, surcharge);
+  // `?ajouts=1` : PDF partiel ne portant QUE les lignes des bipages d'AJOUT
+  // (toujours régénéré — le PDF du partage est la fiche complète).
+  const ajoutsSeuls = req.query.ajouts === "1";
+  const { chemin, temporaire } = await assurerPdfFiche(
+    fiche,
+    entreprise,
+    surcharge,
+    { seulementAjouts: ajoutsSeuls },
+  );
   if (!chemin) {
     res.status(404);
     throw new Error(
-      "PDF indisponible : ni le fichier sur le partage, ni les lignes bipées ne sont accessibles pour cette fiche.",
+      ajoutsSeuls
+        ? "Aucune ligne d'ajout sur cette fiche (ou lignes bipées inaccessibles)."
+        : "PDF indisponible : ni le fichier sur le partage, ni les lignes bipées ne sont accessibles pour cette fiche.",
     );
   }
 
   // Nom de fichier lisible côté poste : "fiche_<zone>_<emplacement>.pdf".
   const base =
     [fiche.zoneCode, fiche.zoneType].filter(Boolean).join("_") || "fiche";
-  const nomFichier = (fiche.pdfFileName || `fiche ${base}.pdf`).replace(
-    /[\\/:*?"<>|]/g,
-    "_",
-  );
+  const nomFichier = `${ajoutsSeuls ? "ajouts_" : ""}${(
+    fiche.pdfFileName || `fiche ${base}.pdf`
+  ).replace(/[\\/:*?"<>|]/g, "_")}`;
   const disposition = req.query.download ? "attachment" : "inline";
 
   res.setHeader("Content-Type", "application/pdf");
@@ -334,6 +354,7 @@ const marquerImprimees = asyncHandler(async (req, res) => {
         printError: "",
         reprintRequested: false,
         reprintRequestedAt: null,
+        reprintAjoutsSeuls: false,
       }
     : { printed: false, printedAt: null };
 
