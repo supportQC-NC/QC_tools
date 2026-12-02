@@ -367,3 +367,47 @@
   font-size: 11px;
   font-weight: 600;
 }
+
+/* ── Fiabilité : erreurs de comptage (lignes corrigées au contrôle) ─────── */
+.agents-inv-kpis .kpi-erreur .kpi-val {
+  color: #f87171;
+}
+
+.agents-inv-table .badge-erreur {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+.agents-inv-table .badge-erreur i {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 10px;
+  color: rgba(248, 113, 113, 0.8);
+}
+
+.agents-inv-table .badge-fiable {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.08);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+}
+
+.agents-inv-table .detail-bloc h3.titre-erreurs {
+  color: #f87171;
+}
+
+.agents-inv-table .nart-corrige {
+  color: #f59e0b;
+  font-size: 11px;
+}

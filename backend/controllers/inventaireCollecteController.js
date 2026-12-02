@@ -2939,6 +2939,10 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
         tempsBrutMs: 0,
         phases: { papillonnage: 0, bipage: 0, controle: 0 },
         totalPhases: 0,
+        // Fiabilité : lignes bipées par l'agent puis CORRIGÉES après coup
+        // (Détail des bipages / feuille d'écarts) = erreurs de comptage.
+        nbErreurs: 0,
+        erreurs: [],
         premiereActiviteAt: null,
         derniereActiviteAt: null,
         // Deux détails distincts, jamais mélangés : le collecteur mesure un
@@ -3030,12 +3034,99 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     }
   }
 
+  // ── Fiabilité : les ERREURS DE COMPTAGE relevées après coup ──────────────
+  // Une ligne de bipage CORRIGÉE depuis le web (Détail des bipages ou feuille
+  // d'écarts — drapeau `modifie`) signifie que l'agent n'avait pas bipé la
+  // bonne quantité (ou pas le bon article) : elle compte comme UNE erreur de
+  // l'agent qui a bipé la ligne. Seules les lignes TERRAIN (`source: "dat"`)
+  // sont considérées — une ligne importée (proforma/Excel) ou ajoutée à la
+  // main depuis le web n'a jamais été bipée par un collecteur.
+  // L'attribution se fait par le NOM porté par la ligne (`agentNom`, posé par
+  // le watcher depuis la collecte — même format « prénom nom » que
+  // nomUtilisateur) : le .dat ne porte aucun identifiant. Une ligne sans nom
+  // (antérieure au champ, ou fichier posé à la main sur le partage) part dans
+  // `erreursNonAttribuees` plutôt que d'être passée sous silence.
+  const normaliserNom = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const sessionIdsRetenus = sessionsRetenues.map((s) => s._id);
+  const lignesCorrigees = sessionIdsRetenus.length
+    ? await LigneBipage.find({
+        entreprise: entreprise._id,
+        session: { $in: sessionIdsRetenus },
+        source: "dat",
+        modifie: true,
+      })
+        .select(
+          "session agentNom zoneCode zoneType nart designation qteScan qteScanOrigine nartOrigine modifieAt modifieParNom",
+        )
+        .lean()
+    : [];
+  const parNom = new Map();
+  for (const a of parAgent.values()) {
+    const n = normaliserNom(a.nom);
+    if (n && !parNom.has(n)) parNom.set(n, a);
+  }
+  let erreursNonAttribuees = 0;
+  const nomsSessions = new Map(
+    sessions.map((s) => [String(s._id), s.nom || ""]),
+  );
+  for (const l of lignesCorrigees) {
+    // Une vieille ligne fusionnée peut porter plusieurs noms (« A / B ») :
+    // l'erreur est alors créditée à chacun des agents retrouvés.
+    const cibles = String(l.agentNom || "")
+      .split(" / ")
+      .map(normaliserNom)
+      .filter(Boolean)
+      .map((n) => parNom.get(n))
+      .filter(Boolean);
+    if (!cibles.length) {
+      erreursNonAttribuees += 1;
+      continue;
+    }
+    for (const a of cibles) {
+      a.nbErreurs += 1;
+      a.erreurs.push({
+        zoneCode: l.zoneCode,
+        zoneType: l.zoneType || "",
+        nart: l.nart || "",
+        designation: l.designation || "",
+        // Ce que l'agent avait compté → ce que le contrôle a établi.
+        qteOrigine: l.qteScanOrigine,
+        qteCorrigee: l.qteScan,
+        nartOrigine: l.nartOrigine || "",
+        corrigePar: l.modifieParNom || "",
+        at: l.modifieAt || null,
+        sessionNom: nomsSessions.get(String(l.session)) || "",
+      });
+    }
+  }
+
   const agents = [...parAgent.values()]
     .map((a) => ({
       ...a,
       // Le classement met en tête celui qui a le plus produit, coupons compris.
       score: a.nbZones + a.totalPhases,
       moyenneParZoneMs: a.nbZones ? Math.round(a.tempsActifMs / a.nbZones) : 0,
+      // Rapidité : articles bipés par minute de temps EFFECTIF (pauses
+      // exclues). `null` tant qu'aucun temps n'est mesuré — l'écran affiche
+      // alors « — » plutôt qu'un 0 trompeur.
+      articlesParMinute:
+        a.tempsActifMs > 0
+          ? Math.round((a.totalArticles / (a.tempsActifMs / 60000)) * 10) / 10
+          : null,
+      // Fiabilité : part des lignes bipées qui ont dû être corrigées (en %).
+      tauxErreur:
+        a.totalArticles > 0
+          ? Math.round((a.nbErreurs / a.totalArticles) * 1000) / 10
+          : null,
+      erreurs: a.erreurs.sort(
+        (x, y) => new Date(y.at || 0) - new Date(x.at || 0),
+      ),
       zones: a.zones.sort((x, y) => new Date(y.at) - new Date(x.at)),
       zonesPhases: a.zonesPhases.sort(
         (x, y) => new Date(y.at || 0) - new Date(x.at || 0),
@@ -3061,6 +3152,9 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
       totalArticles: agents.reduce((t, a) => t + a.totalArticles, 0),
       totalQuantite: agents.reduce((t, a) => t + a.totalQuantite, 0),
       tempsActifMs: agents.reduce((t, a) => t + a.tempsActifMs, 0),
+      // Erreurs de comptage (lignes bipées puis corrigées), attribuées ou non.
+      nbErreurs: agents.reduce((t, a) => t + a.nbErreurs, 0),
+      erreursNonAttribuees,
     },
     agents,
   });

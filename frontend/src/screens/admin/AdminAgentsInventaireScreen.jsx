@@ -61,6 +61,25 @@ const fmtDateHeure = (v) =>
       })
     : "—";
 
+// Cadence de bipage : articles par minute de temps EFFECTIF. `null` tant
+// qu'aucun temps n'est mesuré — afficher « — » plutôt qu'un 0 trompeur.
+const fmtCadence = (v) =>
+  v == null
+    ? "—"
+    : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+
+// Quantités à 3 décimales (articles au mètre), zéros de fin supprimés.
+const fmtQte = (v) =>
+  v == null
+    ? "—"
+    : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 3 });
+
+// Cadence d'UNE zone, calculée depuis ses propres champs.
+const cadenceZone = (z) =>
+  z.tempsActifMs > 0
+    ? Math.round((z.totalArticles / (z.tempsActifMs / 60000)) * 10) / 10
+    : null;
+
 const AdminAgentsInventaireScreen = () => {
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
 
@@ -106,6 +125,9 @@ const AdminAgentsInventaireScreen = () => {
       "Temps effectif (s)": Math.round((a.tempsActifMs || 0) / 1000),
       "Temps brut": fmtDuree(a.tempsBrutMs),
       "Moyenne / zone": fmtDuree(a.moyenneParZoneMs),
+      "Articles / min": a.articlesParMinute ?? "",
+      "Erreurs (lignes corrigées)": a.nbErreurs,
+      "Taux d'erreur (%)": a.tauxErreur ?? "",
       "Première activité": fmtDateHeure(a.premiereActiviteAt),
       "Dernière activité": fmtDateHeure(a.derniereActiviteAt),
     }));
@@ -121,6 +143,7 @@ const AdminAgentsInventaireScreen = () => {
         État: z.status === "exporte" ? "Terminé" : "En cours",
         Articles: z.totalArticles,
         "Temps effectif": fmtDuree(z.tempsActifMs),
+        "Articles / min": cadenceZone(z) ?? "",
         Quand: fmtDateHeure(z.at),
       })),
     );
@@ -149,6 +172,31 @@ const AdminAgentsInventaireScreen = () => {
         wb,
         XLSX.utils.json_to_sheet(coupons),
         "Coupons par agent",
+      );
+    }
+    // Quatrième feuille : les erreurs de comptage — chaque ligne bipée puis
+    // corrigée au contrôle, avec ce que l'agent avait compté.
+    const erreurs = agents.flatMap((a) =>
+      (a.erreurs || []).map((e) => ({
+        Agent: a.nom,
+        Zone: e.zoneCode,
+        Emplacement: e.zoneType || "",
+        NART: e.nart,
+        Désignation: e.designation || "",
+        "Qté bipée": e.qteOrigine ?? "",
+        "Qté corrigée": e.qteCorrigee ?? "",
+        "NART d'origine":
+          e.nartOrigine && e.nartOrigine !== e.nart ? e.nartOrigine : "",
+        "Corrigée par": e.corrigePar || "",
+        Quand: fmtDateHeure(e.at),
+        Inventaire: e.sessionNom || "",
+      })),
+    );
+    if (erreurs.length) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(erreurs),
+        "Erreurs par agent",
       );
     }
     const stamp = new Date().toISOString().slice(0, 10);
@@ -252,6 +300,22 @@ const AdminAgentsInventaireScreen = () => {
                 <span className="kpi-val">{fmtDuree(totaux.tempsActifMs)}</span>
                 <span className="kpi-lbl">temps effectif cumulé</span>
               </div>
+              <div
+                className={`kpi ${totaux.nbErreurs ? "kpi-erreur" : ""}`}
+                title={
+                  totaux.erreursNonAttribuees
+                    ? `${totaux.erreursNonAttribuees} correction(s) sur des lignes sans agent identifié (non comptées ici)`
+                    : "Lignes bipées puis corrigées au contrôle"
+                }
+              >
+                <span className="kpi-val">{totaux.nbErreurs ?? 0}</span>
+                <span className="kpi-lbl">
+                  erreurs relevées
+                  {totaux.erreursNonAttribuees
+                    ? ` (+${totaux.erreursNonAttribuees} sans agent)`
+                    : ""}
+                </span>
+              </div>
             </div>
           )}
 
@@ -282,13 +346,25 @@ const AdminAgentsInventaireScreen = () => {
                     Temps brut
                   </th>
                   <th className="num">Moy. / zone</th>
+                  <th
+                    className="num"
+                    title="Rapidité : articles bipés par minute de temps effectif"
+                  >
+                    Art./min
+                  </th>
+                  <th
+                    className="num"
+                    title="Fiabilité : lignes bipées puis corrigées au contrôle (l'agent n'avait pas compté la bonne quantité)"
+                  >
+                    Erreurs
+                  </th>
                   <th>Activité</th>
                 </tr>
               </thead>
               <tbody>
                 {agents.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="vide">
+                    <td colSpan={11} className="vide">
                       Personne n'a encore travaillé sur cet inventaire. Les agents
                       apparaissent dès qu'une zone est ouverte sur le collecteur
                       ou qu'un coupon est scanné à leur nom.
@@ -299,7 +375,9 @@ const AdminAgentsInventaireScreen = () => {
                     const cle = String(a.user || a.nom);
                     const ouvert = !!ouverts[cle];
                     const depliable = !!(
-                      a.zones?.length || a.zonesPhases?.length
+                      a.zones?.length ||
+                      a.zonesPhases?.length ||
+                      a.erreurs?.length
                     );
                     return (
                       <React.Fragment key={cle}>
@@ -355,6 +433,39 @@ const AdminAgentsInventaireScreen = () => {
                           <td className="num dim">
                             {fmtDuree(a.moyenneParZoneMs)}
                           </td>
+                          <td className="num strong">
+                            {fmtCadence(a.articlesParMinute)}
+                          </td>
+                          <td className="num">
+                            {a.nbErreurs > 0 ? (
+                              <span
+                                className="badge-erreur"
+                                title={`${a.nbErreurs} ligne${
+                                  a.nbErreurs > 1 ? "s" : ""
+                                } corrigée${
+                                  a.nbErreurs > 1 ? "s" : ""
+                                } au contrôle${
+                                  a.tauxErreur != null
+                                    ? ` · ${fmtCadence(a.tauxErreur)} % des lignes bipées`
+                                    : ""
+                                }`}
+                              >
+                                {a.nbErreurs}
+                                {a.tauxErreur != null && (
+                                  <i>{fmtCadence(a.tauxErreur)} %</i>
+                                )}
+                              </span>
+                            ) : a.totalArticles > 0 ? (
+                              <span
+                                className="badge-fiable"
+                                title="Aucune ligne corrigée sur ses bipages"
+                              >
+                                0
+                              </span>
+                            ) : (
+                              <span className="dim">—</span>
+                            )}
+                          </td>
                           <td className="col-activite">
                             <div>{fmtDateHeure(a.premiereActiviteAt)}</div>
                             <div className="dim">
@@ -364,7 +475,7 @@ const AdminAgentsInventaireScreen = () => {
                         </tr>
                         {ouvert && (
                           <tr className="agent-detail">
-                            <td colSpan={9}>
+                            <td colSpan={11}>
                               {/* Deux détails séparés, jamais fusionnés : le
                                   collecteur mesure un temps de travail, le
                                   coupon n'atteste que d'un passage. */}
@@ -382,6 +493,12 @@ const AdminAgentsInventaireScreen = () => {
                                         <th>État</th>
                                         <th className="num">Articles</th>
                                         <th className="num">Temps effectif</th>
+                                        <th
+                                          className="num"
+                                          title="Articles bipés par minute de temps effectif"
+                                        >
+                                          Art./min
+                                        </th>
                                         <th>Quand</th>
                                       </tr>
                                     </thead>
@@ -408,7 +525,74 @@ const AdminAgentsInventaireScreen = () => {
                                           <td className="num">
                                             {fmtDuree(z.tempsActifMs)}
                                           </td>
+                                          <td className="num">
+                                            {fmtCadence(cadenceZone(z))}
+                                          </td>
                                           <td>{fmtDateHeure(z.at)}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+
+                              {/* Les erreurs de comptage : chaque ligne bipée
+                                  par l'agent puis CORRIGÉE au contrôle, avec
+                                  ce qu'il avait compté et ce que le contrôle
+                                  a établi. */}
+                              {a.erreurs?.length > 0 && (
+                                <div className="detail-bloc">
+                                  <h3 className="titre-erreurs">
+                                    Erreurs relevées au contrôle (
+                                    {a.erreurs.length})
+                                  </h3>
+                                  <table className="detail-table">
+                                    <thead>
+                                      <tr>
+                                        <th>Zone</th>
+                                        <th>Emplacement</th>
+                                        <th>Article</th>
+                                        <th className="num">Qté bipée</th>
+                                        <th className="num">Qté corrigée</th>
+                                        <th>Corrigée par</th>
+                                        <th>Quand</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {a.erreurs.map((e, i) => (
+                                        <tr key={`${e.zoneCode}-${e.nart}-${i}`}>
+                                          <td>
+                                            <b>{e.zoneCode || "—"}</b>
+                                            {session === "toutes" &&
+                                            e.sessionNom
+                                              ? ` · ${e.sessionNom}`
+                                              : ""}
+                                          </td>
+                                          <td>{e.zoneType || "—"}</td>
+                                          <td>
+                                            <b>{e.nart || "?"}</b>
+                                            {e.designation
+                                              ? ` · ${e.designation}`
+                                              : ""}
+                                            {e.nartOrigine &&
+                                              e.nartOrigine !== e.nart && (
+                                                <span
+                                                  className="nart-corrige"
+                                                  title="L'article lui-même a été corrigé"
+                                                >
+                                                  {" "}
+                                                  (bipé : {e.nartOrigine})
+                                                </span>
+                                              )}
+                                          </td>
+                                          <td className="num">
+                                            {fmtQte(e.qteOrigine)}
+                                          </td>
+                                          <td className="num strong">
+                                            {fmtQte(e.qteCorrigee)}
+                                          </td>
+                                          <td>{e.corrigePar || "—"}</td>
+                                          <td>{fmtDateHeure(e.at)}</td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -476,9 +660,13 @@ const AdminAgentsInventaireScreen = () => {
             d'inventaire », où l'agent est désigné au moment du scan. Le{" "}
             <b>temps effectif</b> ignore les silences de plus de{" "}
             {Math.round((data?.seuilPauseMs || 0) / 60000)} minutes, considérés
-            comme des pauses. Cliquez sur une ligne pour voir, agent par agent,
-            les zones qu'il a bipées et les zones qu'il a papillonnées,
-            comptées ou contrôlées.
+            comme des pauses. <b>Art./min</b> mesure la rapidité : articles
+            bipés par minute de temps effectif. <b>Erreurs</b> mesure la
+            fiabilité : les lignes bipées par l'agent puis <b>corrigées</b>{" "}
+            depuis le web (Détail des bipages ou feuille d'écarts) — une ligne
+            corrigée au contrôle signifie que la quantité bipée n'était pas la
+            bonne. Cliquez sur une ligne pour voir, agent par agent, les zones
+            qu'il a bipées, ses erreurs relevées et ses coupons.
           </p>
         </>
       )}
