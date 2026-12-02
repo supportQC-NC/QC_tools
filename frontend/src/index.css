@@ -461,3 +461,40 @@ optgroup {
   color: var(--text-secondary, #a0a0b8);
   font-size: 0.95rem;
 }
+
+/* ============================================================================
+   FILET DE SÉCURITÉ MODALES (02/12/2026)
+   ============================================================================
+   Depuis le passage de TOUS les écrans en React.lazy (chantier perf du
+   27/11/2026), le CSS d'un écran n'est chargé qu'avec son chunk. Or beaucoup
+   de modales comptaient sur les classes génériques (.modal-overlay, .modal,
+   .modal-content) définies « quelque part ailleurs » (UserModal.css,
+   UserInventaire.css…) — sur un écran dont le chunk ne les définit pas, la
+   modale sortait SANS AUCUN style, à plat en bas du <body> (portail), pendant
+   que le verrou de scroll figeait la page (constaté sur /admin/collecteurs).
+
+   Ces règles sont un REPLI : une seule classe de spécificité (0,1,0), donc
+   toute définition d'écran — chargée APRÈS le CSS principal — les écrase.
+   Ne jamais y mettre de sélecteur descendant (spécificité supérieure). */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.modal,
+.modal-content {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
