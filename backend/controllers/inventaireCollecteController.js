@@ -2943,6 +2943,22 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
         // (Détail des bipages / feuille d'écarts) = erreurs de comptage.
         nbErreurs: 0,
         erreurs: [],
+        // Gravité des erreurs : somme des |qté corrigée − qté bipée| (et le
+        // nombre de corrections où la quantité d'origine est connue, pour la
+        // moyenne) — distingue l'agent qui se trompe de 1 de celui de 20.
+        graviteTotale: 0,
+        nbErreursQte: 0,
+        // Lignes bipées dont le code n'a résolu AUCUN article du catalogue
+        // (found: false) : codes mal douchés ou saisis de travers.
+        nbInconnus: 0,
+        // Zones bipées par l'agent puis COMPLÉTÉES par quelqu'un d'autre
+        // (collecte estComplement d'un autre utilisateur) : des références
+        // oubliées à son passage.
+        zonesReprises: 0,
+        // Vérification point rouge : deltas relevés sur des zones qu'il a
+        // bipées (le scotch a contredit le comptage).
+        nbDeltasVerif: 0,
+        zonesAvecDelta: 0,
         premiereActiviteAt: null,
         derniereActiviteAt: null,
         // Deux détails distincts, jamais mélangés : le collecteur mesure un
@@ -2963,6 +2979,50 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     if (!a.premiereActiviteAt || d < a.premiereActiviteAt) a.premiereActiviteAt = d;
     if (!a.derniereActiviteAt || d > a.derniereActiviteAt) a.derniereActiviteAt = d;
   };
+
+  // ── Analyse PAR ZONE (les rayons ne font pas la même taille) ─────────────
+  // Une entrée par (session, zone, emplacement) : nombre de références bipées,
+  // temps passé, cadence, agents — puis, plus bas, les erreurs corrigées, les
+  // codes inconnus et les deltas de la vérification point rouge. C'est elle
+  // qui répond à « quelles zones sont les plus longues / les plus
+  // problématiques ».
+  const nomsSessions = new Map(
+    sessions.map((s) => [String(s._id), s.nom || ""]),
+  );
+  const parZone = new Map();
+  const cleDeZone = (sessionId, code, type) =>
+    `${sessionId || ""}||${code || ""}||${type || ""}`;
+  const zoneEntry = (sessionId, code, type, libelle = "") => {
+    const k = cleDeZone(sessionId, code, type);
+    if (!parZone.has(k)) {
+      parZone.set(k, {
+        sessionId: String(sessionId || ""),
+        sessionNom: nomsSessions.get(String(sessionId)) || "",
+        code: code || "",
+        type: type || "",
+        libelle: libelle || "",
+        nbRefs: 0,
+        unites: 0,
+        tempsActifMs: 0,
+        tempsBrutMs: 0,
+        nbCollectes: 0,
+        nbComplements: 0,
+        agents: [],
+        agentUserIds: new Set(),
+        nbErreurs: 0,
+        graviteTotale: 0,
+        nbInconnus: 0,
+        nbDeltasVerif: 0,
+        qteDeltasVerif: 0,
+        dernierDepotAt: null,
+      });
+    }
+    const z = parZone.get(k);
+    if (libelle && !z.libelle) z.libelle = libelle;
+    return z;
+  };
+  // Pour « zones reprises » : qui a ouvert la zone, qui l'a complétée.
+  const reprisesParZone = new Map(); // clé zone -> {origine:Set, complement:Set}
 
   for (const c of collectes) {
     const a = agent(c.user?._id, nomUtilisateur(c.user), c.user?.email);
@@ -2985,6 +3045,50 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     });
     marquerActivite(a, c.createdAt);
     marquerActivite(a, c.exportedAt);
+
+    // Zone : les collectes ANNULÉES (« Recommencer la zone ») sont exclues —
+    // leur comptage a été jeté, elles ne décrivent plus la zone. Les stats
+    // AGENT ci-dessus les gardent : le travail a bien été fait.
+    if (!c.annulee) {
+      const z = zoneEntry(c.session, c.zoneCode, c.zoneType, c.zoneLibelle);
+      z.nbRefs += c.totalArticles || 0;
+      z.unites += c.totalQuantite || 0;
+      z.tempsActifMs += temps.tempsActifMs;
+      z.tempsBrutMs += temps.tempsBrutMs;
+      z.nbCollectes += 1;
+      if (c.estComplement) z.nbComplements += 1;
+      const nomA = nomUtilisateur(c.user);
+      if (nomA && !z.agents.includes(nomA)) z.agents.push(nomA);
+      if (c.user?._id) z.agentUserIds.add(String(c.user._id));
+      const depotAt = c.exportedAt || c.createdAt;
+      if (depotAt && (!z.dernierDepotAt || depotAt > z.dernierDepotAt)) {
+        z.dernierDepotAt = depotAt;
+      }
+
+      const kz = cleDeZone(c.session, c.zoneCode, c.zoneType);
+      if (!reprisesParZone.has(kz)) {
+        reprisesParZone.set(kz, {
+          origine: new Set(),
+          complement: new Set(),
+        });
+      }
+      const r = reprisesParZone.get(kz);
+      if (c.user?._id) {
+        (c.estComplement ? r.complement : r.origine).add(String(c.user._id));
+      }
+    }
+  }
+
+  // Zones reprises : la zone a été complétée par QUELQU'UN D'AUTRE que ses
+  // agents d'origine (un agent qui complète sa propre zone n'est pas compté —
+  // il a corrigé son oubli lui-même).
+  for (const r of reprisesParZone.values()) {
+    const autres = [...r.complement].filter((u) => !r.origine.has(u));
+    if (!autres.length) continue;
+    for (const u of r.origine) {
+      const a = parAgent.get(u);
+      if (a) a.zonesReprises += 1;
+    }
   }
 
   // Coupons détachables : les agents crédités sont `zone[phase].agents`
@@ -3072,10 +3176,17 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     if (n && !parNom.has(n)) parNom.set(n, a);
   }
   let erreursNonAttribuees = 0;
-  const nomsSessions = new Map(
-    sessions.map((s) => [String(s._id), s.nom || ""]),
-  );
   for (const l of lignesCorrigees) {
+    // Gravité : de combien le comptage était faux. Inconnue quand la ligne
+    // antérieure aux champs d'origine ne porte pas la quantité bipée.
+    const gravite =
+      l.qteScanOrigine != null
+        ? Math.abs((Number(l.qteScan) || 0) - (Number(l.qteScanOrigine) || 0))
+        : null;
+    // La zone de la ligne encaisse l'erreur, agent retrouvé ou non.
+    const z = zoneEntry(l.session, l.zoneCode, l.zoneType);
+    z.nbErreurs += 1;
+    if (gravite != null) z.graviteTotale += gravite;
     // Une vieille ligne fusionnée peut porter plusieurs noms (« A / B ») :
     // l'erreur est alors créditée à chacun des agents retrouvés.
     const cibles = String(l.agentNom || "")
@@ -3090,6 +3201,10 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     }
     for (const a of cibles) {
       a.nbErreurs += 1;
+      if (gravite != null) {
+        a.graviteTotale += gravite;
+        a.nbErreursQte += 1;
+      }
       a.erreurs.push({
         zoneCode: l.zoneCode,
         zoneType: l.zoneType || "",
@@ -3103,6 +3218,79 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
         at: l.modifieAt || null,
         sessionNom: nomsSessions.get(String(l.session)) || "",
       });
+    }
+  }
+
+  // ── Codes INCONNUS (found: false) : par agent et par zone ────────────────
+  // Agrégé côté Mongo (une session peut porter des dizaines de milliers de
+  // lignes) ; l'attribution à l'agent passe par le même nom normalisé que les
+  // erreurs.
+  if (sessionIdsRetenus.length) {
+    const inconnus = await LigneBipage.aggregate([
+      {
+        $match: {
+          entreprise: entreprise._id,
+          session: { $in: sessionIdsRetenus },
+          source: "dat",
+          found: false,
+        },
+      },
+      {
+        $group: {
+          _id: {
+            session: "$session",
+            zoneCode: "$zoneCode",
+            zoneType: "$zoneType",
+            agentNom: "$agentNom",
+          },
+          n: { $sum: 1 },
+        },
+      },
+    ]);
+    for (const g of inconnus) {
+      const z = zoneEntry(g._id.session, g._id.zoneCode, g._id.zoneType);
+      z.nbInconnus += g.n;
+      for (const n of String(g._id.agentNom || "").split(" / ")) {
+        const a = parNom.get(normaliserNom(n));
+        if (a) a.nbInconnus += g.n;
+      }
+    }
+
+    // ── Deltas de la VÉRIFICATION POINT ROUGE, par zone ────────────────────
+    // Un delta = le scotch a contredit le comptage de la zone. La ligne porte
+    // le vérificateur, pas le bipeur : l'erreur est créditée aux agents qui
+    // ont bipé la zone (tous, quand ils sont plusieurs).
+    const deltas = await LigneBipage.aggregate([
+      {
+        $match: {
+          entreprise: entreprise._id,
+          session: { $in: sessionIdsRetenus },
+          source: "verification",
+        },
+      },
+      {
+        $group: {
+          _id: {
+            session: "$session",
+            zoneCode: "$zoneCode",
+            zoneType: "$zoneType",
+          },
+          n: { $sum: 1 },
+          qte: { $sum: { $abs: { $ifNull: ["$qteScan", 0] } } },
+        },
+      },
+    ]);
+    for (const g of deltas) {
+      const z = zoneEntry(g._id.session, g._id.zoneCode, g._id.zoneType);
+      z.nbDeltasVerif += g.n;
+      z.qteDeltasVerif += g.qte;
+      for (const uid of z.agentUserIds) {
+        const a = parAgent.get(uid);
+        if (a) {
+          a.nbDeltasVerif += g.n;
+          a.zonesAvecDelta += 1;
+        }
+      }
     }
   }
 
@@ -3124,6 +3312,39 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
         a.totalArticles > 0
           ? Math.round((a.nbErreurs / a.totalArticles) * 1000) / 10
           : null,
+      // Unités par minute : complète articles/min pour les agents qui bipent
+      // des grosses quantités par ligne.
+      unitesParMinute:
+        a.tempsActifMs > 0
+          ? Math.round((a.totalQuantite / (a.tempsActifMs / 60000)) * 10) / 10
+          : null,
+      // Secondes par ligne : la même rapidité, lisible directement.
+      secondesParLigne:
+        a.totalArticles > 0 && a.tempsActifMs > 0
+          ? Math.round(a.tempsActifMs / 1000 / a.totalArticles)
+          : null,
+      // Taux d'occupation : temps effectif / temps brut (pauses visibles).
+      tauxOccupation:
+        a.tempsBrutMs > 0
+          ? Math.round((a.tempsActifMs / a.tempsBrutMs) * 100)
+          : null,
+      // Gravité moyenne d'une erreur : |qté corrigée − qté bipée| moyen.
+      graviteMoyenne:
+        a.nbErreursQte > 0
+          ? Math.round((a.graviteTotale / a.nbErreursQte) * 10) / 10
+          : null,
+      tauxInconnus:
+        a.totalArticles > 0
+          ? Math.round((a.nbInconnus / a.totalArticles) * 1000) / 10
+          : null,
+      // Taux d'erreur COMBINÉ (corrections + codes inconnus) : l'axe
+      // « fiabilité » du graphique et du score.
+      tauxErreurCombine:
+        a.totalArticles > 0
+          ? Math.round(
+              ((a.nbErreurs + a.nbInconnus) / a.totalArticles) * 1000,
+            ) / 10
+          : null,
       erreurs: a.erreurs.sort(
         (x, y) => new Date(y.at || 0) - new Date(x.at || 0),
       ),
@@ -3133,6 +3354,54 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
       ),
     }))
     .sort((x, y) => y.score - x.score || x.nom.localeCompare(y.nom));
+
+  // ── SCORE D'EFFICACITÉ (0-100) : rapidité × fiabilité ────────────────────
+  // Percentile de cadence (articles/min) et percentile INVERSE du taux
+  // d'erreur combiné (corrections + inconnus), à parts égales. Classés
+  // uniquement les agents au-dessus d'un volume minimum : 10 articles sans
+  // erreur ne font pas un champion. ⚠️ `score` (nbZones + coupons) reste le
+  // tri historique de la liste — le score d'efficacité est un champ À PART.
+  const MIN_LIGNES_SCORE = 50;
+  const classables = agents.filter(
+    (a) => a.totalArticles >= MIN_LIGNES_SCORE && a.articlesParMinute != null,
+  );
+  const percentile = (valeurs, v) => {
+    if (valeurs.length <= 1) return 1;
+    let dessous = 0;
+    let egaux = 0;
+    for (const x of valeurs) {
+      if (x < v) dessous += 1;
+      else if (x === v) egaux += 1;
+    }
+    return (dessous + Math.max(0, egaux - 1) / 2) / (valeurs.length - 1);
+  };
+  const vitesses = classables.map((a) => a.articlesParMinute);
+  const tauxCombines = classables.map((a) => a.tauxErreurCombine ?? 0);
+  for (const a of agents) {
+    if (!classables.includes(a)) {
+      a.scoreEfficacite = null;
+      continue;
+    }
+    const pVitesse = percentile(vitesses, a.articlesParMinute);
+    const pFiab = 1 - percentile(tauxCombines, a.tauxErreurCombine ?? 0);
+    a.scoreEfficacite = Math.round(100 * (0.5 * pVitesse + 0.5 * pFiab));
+  }
+
+  // ── Les zones, prêtes à trier côté écran ─────────────────────────────────
+  const zonesAnalyse = [...parZone.values()]
+    .map((z) => ({
+      ...z,
+      agentUserIds: undefined,
+      nbAgents: z.agentUserIds.size || z.agents.length,
+      cadence:
+        z.tempsActifMs > 0
+          ? Math.round((z.nbRefs / (z.tempsActifMs / 60000)) * 10) / 10
+          : null,
+      graviteTotale: Math.round(z.graviteTotale * 1000) / 1000,
+      qteDeltasVerif: Math.round(z.qteDeltasVerif * 1000) / 1000,
+    }))
+    // Les plus longues d'abord : la question première de l'écran.
+    .sort((x, y) => y.tempsActifMs - x.tempsActifMs);
 
   res.json({
     session: sessionActive
@@ -3155,8 +3424,13 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
       // Erreurs de comptage (lignes bipées puis corrigées), attribuées ou non.
       nbErreurs: agents.reduce((t, a) => t + a.nbErreurs, 0),
       erreursNonAttribuees,
+      nbInconnus: agents.reduce((t, a) => t + a.nbInconnus, 0),
+      nbDeltasVerif: zonesAnalyse.reduce((t, z) => t + z.nbDeltasVerif, 0),
     },
+    // Volume minimum pour entrer au classement (score d'efficacité).
+    minLignesScore: MIN_LIGNES_SCORE,
     agents,
+    zones: zonesAnalyse,
   });
 });
 

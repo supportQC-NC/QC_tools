@@ -80,12 +80,124 @@ const cadenceZone = (z) =>
     ? Math.round((z.totalArticles / (z.tempsActifMs / 60000)) * 10) / 10
     : null;
 
+const fmtPct = (v) => (v == null ? "—" : `${fmtCadence(v)} %`);
+
+// Initiales d'un agent pour les points du graphique (« Jean Dupont » → JD).
+const initiales = (nom) =>
+  String(nom || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((m) => m[0].toUpperCase())
+    .join("");
+
+// ── Graphique rapidité × fiabilité ─────────────────────────────────────────
+// Un point par agent : X = articles/min (plus à droite = plus rapide),
+// Y = taux d'erreur combiné en % (plus BAS sur l'écran = plus d'erreurs —
+// le haut du graphique est donc le bon côté). Les lignes pointillées sont
+// les médianes : le quadrant haut-droit = rapides ET fiables.
+const ScatterAgents = ({ agents }) => {
+  const pts = agents.filter(
+    (a) => a.articlesParMinute != null && a.totalArticles > 0,
+  );
+  if (pts.length < 2) return null;
+  const W = 640;
+  const H = 300;
+  const P = { l: 52, r: 18, t: 18, b: 40 };
+  const xs = pts.map((p) => p.articlesParMinute);
+  const ys = pts.map((p) => p.tauxErreurCombine ?? 0);
+  const xMax = Math.max(...xs) * 1.15 || 1;
+  const yMax = Math.max(2, Math.max(...ys) * 1.3);
+  const X = (v) => P.l + (v / xMax) * (W - P.l - P.r);
+  const Y = (v) => P.t + (v / yMax) * (H - P.t - P.b);
+  const mediane = (arr) => {
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const mx = mediane(xs);
+  const my = mediane(ys);
+  return (
+    <div className="agents-scatter">
+      <div className="agents-scatter-titre">
+        Rapidité × fiabilité — le haut-droit est le bon coin
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Rapidité × fiabilité">
+        <rect
+          x={P.l}
+          y={P.t}
+          width={W - P.l - P.r}
+          height={H - P.t - P.b}
+          className="sc-cadre"
+        />
+        {/* Médianes : les 4 quadrants. */}
+        <line x1={X(mx)} y1={P.t} x2={X(mx)} y2={H - P.b} className="sc-med" />
+        <line x1={P.l} y1={Y(my)} x2={W - P.r} y2={Y(my)} className="sc-med" />
+        <text x={W - P.r - 4} y={P.t + 12} textAnchor="end" className="sc-quadrant">
+          rapides &amp; fiables
+        </text>
+        {/* Axes. */}
+        <text x={(P.l + W - P.r) / 2} y={H - 8} textAnchor="middle" className="sc-axe">
+          Articles / min →
+        </text>
+        <text
+          x={14}
+          y={(P.t + H - P.b) / 2}
+          textAnchor="middle"
+          className="sc-axe"
+          transform={`rotate(-90 14 ${(P.t + H - P.b) / 2})`}
+        >
+          ← Taux d'erreur (%)
+        </text>
+        <text x={P.l - 6} y={P.t + 10} textAnchor="end" className="sc-grad">
+          0
+        </text>
+        <text x={P.l - 6} y={H - P.b} textAnchor="end" className="sc-grad">
+          {fmtCadence(Math.round(yMax * 10) / 10)}
+        </text>
+        <text x={P.l} y={H - P.b + 14} className="sc-grad">
+          0
+        </text>
+        <text x={W - P.r} y={H - P.b + 14} textAnchor="end" className="sc-grad">
+          {fmtCadence(Math.round(xMax * 10) / 10)}
+        </text>
+        {pts.map((a) => (
+          <g
+            key={String(a.user || a.nom)}
+            className={`sc-pt ${a.scoreEfficacite == null ? "sc-pt-horsclassement" : ""}`}
+          >
+            <title>
+              {`${a.nom} · ${fmtCadence(a.articlesParMinute)} art/min · ${fmtCadence(
+                a.tauxErreurCombine ?? 0,
+              )} % d'erreurs (${a.totalArticles} lignes)${
+                a.scoreEfficacite == null ? " · volume insuffisant pour le classement" : ""
+              }`}
+            </title>
+            <circle
+              cx={X(a.articlesParMinute)}
+              cy={Y(a.tauxErreurCombine ?? 0)}
+              r={7}
+            />
+            <text x={X(a.articlesParMinute)} y={Y(a.tauxErreurCombine ?? 0) - 11} textAnchor="middle">
+              {initiales(a.nom)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+};
+
 const AdminAgentsInventaireScreen = () => {
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
 
   const [session, setSession] = useState("active");
   const [search, setSearch] = useState("");
   const [ouverts, setOuverts] = useState({});
+  // Deux vues : l'analyse PAR AGENT (podium, graphique, tableau) et
+  // l'analyse PAR ZONE (les rayons les plus longs / les plus problématiques).
+  const [vue, setVue] = useState("agents");
+  const [triZone, setTriZone] = useState({ champ: "tempsActifMs", sens: -1 });
 
   const { data, isLoading, isFetching, refetch } = useGetAgentsInventaireQuery(
     { entrepriseId: selectedEntreprise, session },
@@ -104,6 +216,47 @@ const AdminAgentsInventaireScreen = () => {
   }, [data, search]);
 
   const totaux = data?.totaux;
+
+  // Zones de l'analyse : filtrées par la même recherche (code, libellé ou
+  // agent), triées par la colonne cliquée — « les plus longues » par défaut.
+  const zones = useMemo(() => {
+    const liste = data?.zones || [];
+    const q = search.trim().toLowerCase();
+    const filtrees = q
+      ? liste.filter(
+          (z) =>
+            (z.code || "").toLowerCase().includes(q) ||
+            (z.libelle || "").toLowerCase().includes(q) ||
+            (z.agents || []).some((n) => n.toLowerCase().includes(q)),
+        )
+      : liste;
+    const { champ, sens } = triZone;
+    return [...filtrees].sort((a, b) => {
+      const va = a[champ] ?? -Infinity;
+      const vb = b[champ] ?? -Infinity;
+      if (va === vb) return (a.code || "").localeCompare(b.code || "");
+      return va < vb ? sens : -sens;
+    });
+  }, [data, search, triZone]);
+
+  const trierZones = (champ) =>
+    setTriZone((t) =>
+      t.champ === champ ? { champ, sens: -t.sens } : { champ, sens: -1 },
+    );
+
+  // Problèmes d'une zone : corrections + codes inconnus + deltas point rouge.
+  const problemesZone = (z) =>
+    (z.nbErreurs || 0) + (z.nbInconnus || 0) + (z.nbDeltasVerif || 0);
+
+  // Podium : les 3 meilleurs scores d'efficacité (volume minimum atteint).
+  const podium = useMemo(
+    () =>
+      (data?.agents || [])
+        .filter((a) => a.scoreEfficacite != null)
+        .sort((a, b) => b.scoreEfficacite - a.scoreEfficacite)
+        .slice(0, 3),
+    [data],
+  );
 
   const basculer = (cle) => setOuverts((p) => ({ ...p, [cle]: !p[cle] }));
 
@@ -126,8 +279,16 @@ const AdminAgentsInventaireScreen = () => {
       "Temps brut": fmtDuree(a.tempsBrutMs),
       "Moyenne / zone": fmtDuree(a.moyenneParZoneMs),
       "Articles / min": a.articlesParMinute ?? "",
+      "Unités / min": a.unitesParMinute ?? "",
+      "Secondes / ligne": a.secondesParLigne ?? "",
+      "Occupation (%)": a.tauxOccupation ?? "",
       "Erreurs (lignes corrigées)": a.nbErreurs,
       "Taux d'erreur (%)": a.tauxErreur ?? "",
+      "Gravité moyenne": a.graviteMoyenne ?? "",
+      "Codes inconnus": a.nbInconnus ?? 0,
+      "Zones reprises par un autre": a.zonesReprises ?? 0,
+      "Deltas point rouge": a.nbDeltasVerif ?? 0,
+      "Score efficacité": a.scoreEfficacite ?? "",
       "Première activité": fmtDateHeure(a.premiereActiviteAt),
       "Dernière activité": fmtDateHeure(a.derniereActiviteAt),
     }));
@@ -199,6 +360,33 @@ const AdminAgentsInventaireScreen = () => {
         "Erreurs par agent",
       );
     }
+    // Cinquième feuille : l'analyse PAR ZONE (taille, temps, problèmes).
+    const zonesXls = (data?.zones || []).map((z) => ({
+      Zone: z.code,
+      Libellé: z.libelle || "",
+      Emplacement: z.type || "",
+      Inventaire: z.sessionNom || "",
+      "Réfs bipées": z.nbRefs,
+      Unités: z.unites,
+      "Temps effectif": fmtDuree(z.tempsActifMs),
+      "Temps effectif (s)": Math.round((z.tempsActifMs || 0) / 1000),
+      "Articles / min": z.cadence ?? "",
+      Agents: (z.agents || []).join(", "),
+      Compléments: z.nbComplements,
+      "Lignes corrigées": z.nbErreurs,
+      "Gravité cumulée": z.graviteTotale,
+      "Codes inconnus": z.nbInconnus,
+      "Deltas point rouge": z.nbDeltasVerif,
+      "Qté des deltas": z.qteDeltasVerif,
+      "Dernier dépôt": fmtDateHeure(z.dernierDepotAt),
+    }));
+    if (zonesXls.length) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(zonesXls),
+        "Zones",
+      );
+    }
     const stamp = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, `agents_inventaire_${stamp}.xlsx`);
   };
@@ -231,6 +419,21 @@ const AdminAgentsInventaireScreen = () => {
       ) : (
         <>
           <div className="agents-inv-toolbar">
+            <div className="agents-inv-vues">
+              <button
+                className={`vue-chip ${vue === "agents" ? "actif" : ""}`}
+                onClick={() => setVue("agents")}
+              >
+                Agents
+              </button>
+              <button
+                className={`vue-chip ${vue === "zones" ? "actif" : ""}`}
+                onClick={() => setVue("zones")}
+                title="Les zones les plus longues à biper et les plus problématiques"
+              >
+                Zones
+              </button>
+            </div>
             <select
               className="filter-select"
               value={session}
@@ -319,6 +522,42 @@ const AdminAgentsInventaireScreen = () => {
             </div>
           )}
 
+          {vue === "agents" && (
+            <>
+              {/* ── Podium : les 3 meilleurs scores d'efficacité ── */}
+              {podium.length > 0 && (
+                <div className="agents-podium">
+                  {podium.map((a, i) => (
+                    <div
+                      className={`podium-carte rang-${i + 1}`}
+                      key={String(a.user || a.nom)}
+                      title={`${fmtCadence(a.articlesParMinute)} art/min · ${fmtCadence(
+                        a.tauxErreurCombine ?? 0,
+                      )} % d'erreurs`}
+                    >
+                      <span className="podium-rang">
+                        {["🥇", "🥈", "🥉"][i]}
+                      </span>
+                      <span className="podium-nom">{a.nom}</span>
+                      <span className="podium-score">
+                        {a.scoreEfficacite}
+                        <i>/100</i>
+                      </span>
+                      <span className="podium-detail">
+                        {fmtCadence(a.articlesParMinute)} art/min ·{" "}
+                        {a.nbErreurs} erreur{a.nbErreurs > 1 ? "s" : ""}
+                      </span>
+                    </div>
+                  ))}
+                  <span className="podium-note">
+                    Score = rapidité × fiabilité (50/50), agents d'au moins{" "}
+                    {data?.minLignesScore ?? 50} lignes bipées.
+                  </span>
+                </div>
+              )}
+
+              <ScatterAgents agents={agents} />
+
           <div className="agents-inv-tablewrap">
             <table className="admin-table agents-inv-table">
               <thead>
@@ -358,13 +597,21 @@ const AdminAgentsInventaireScreen = () => {
                   >
                     Erreurs
                   </th>
+                  <th
+                    className="num"
+                    title={`Score d'efficacité 0-100 : rapidité × fiabilité à parts égales, agents d'au moins ${
+                      data?.minLignesScore ?? 50
+                    } lignes bipées`}
+                  >
+                    Score
+                  </th>
                   <th>Activité</th>
                 </tr>
               </thead>
               <tbody>
                 {agents.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="vide">
+                    <td colSpan={12} className="vide">
                       Personne n'a encore travaillé sur cet inventaire. Les agents
                       apparaissent dès qu'une zone est ouverte sur le collecteur
                       ou qu'un coupon est scanné à leur nom.
@@ -466,6 +713,22 @@ const AdminAgentsInventaireScreen = () => {
                               <span className="dim">—</span>
                             )}
                           </td>
+                          <td className="num">
+                            {a.scoreEfficacite != null ? (
+                              <span className="badge-score">
+                                {a.scoreEfficacite}
+                              </span>
+                            ) : (
+                              <span
+                                className="dim"
+                                title={`Moins de ${
+                                  data?.minLignesScore ?? 50
+                                } lignes bipées : hors classement`}
+                              >
+                                —
+                              </span>
+                            )}
+                          </td>
                           <td className="col-activite">
                             <div>{fmtDateHeure(a.premiereActiviteAt)}</div>
                             <div className="dim">
@@ -475,7 +738,95 @@ const AdminAgentsInventaireScreen = () => {
                         </tr>
                         {ouvert && (
                           <tr className="agent-detail">
-                            <td colSpan={11}>
+                            <td colSpan={12}>
+                              {/* L'analyse complète de l'agent : les
+                                  indicateurs secondaires qui n'ont pas leur
+                                  colonne dans le tableau. */}
+                              {a.totalArticles > 0 && (
+                                <div className="detail-bloc">
+                                  <h3>Indicateurs détaillés</h3>
+                                  <div className="indicateurs-grid">
+                                    <div className="ind">
+                                      <span className="ind-val">
+                                        {a.secondesParLigne != null
+                                          ? `${a.secondesParLigne} s`
+                                          : "—"}
+                                      </span>
+                                      <span className="ind-lbl">par ligne bipée</span>
+                                    </div>
+                                    <div className="ind">
+                                      <span className="ind-val">
+                                        {fmtCadence(a.unitesParMinute)}
+                                      </span>
+                                      <span className="ind-lbl">unités / min</span>
+                                    </div>
+                                    <div
+                                      className="ind"
+                                      title="Temps effectif ÷ temps brut : la part du temps en zone réellement passée à biper"
+                                    >
+                                      <span className="ind-val">
+                                        {fmtPct(a.tauxOccupation)}
+                                      </span>
+                                      <span className="ind-lbl">occupation</span>
+                                    </div>
+                                    <div
+                                      className="ind"
+                                      title="De combien le comptage était faux, en moyenne, sur les lignes corrigées"
+                                    >
+                                      <span className="ind-val">
+                                        {a.graviteMoyenne != null
+                                          ? `±${fmtCadence(a.graviteMoyenne)}`
+                                          : "—"}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        gravité moyenne d'une erreur
+                                      </span>
+                                    </div>
+                                    <div
+                                      className={`ind ${a.nbInconnus ? "ind-alerte" : ""}`}
+                                      title="Lignes bipées dont le code n'a trouvé aucun article du catalogue"
+                                    >
+                                      <span className="ind-val">
+                                        {a.nbInconnus || 0}
+                                        {a.tauxInconnus != null && a.nbInconnus > 0 && (
+                                          <i> ({fmtCadence(a.tauxInconnus)} %)</i>
+                                        )}
+                                      </span>
+                                      <span className="ind-lbl">codes inconnus</span>
+                                    </div>
+                                    <div
+                                      className={`ind ${a.zonesReprises ? "ind-alerte" : ""}`}
+                                      title="Zones qu'il a bipées puis qu'un AUTRE agent a dû compléter (références oubliées)"
+                                    >
+                                      <span className="ind-val">
+                                        {a.zonesReprises || 0}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        zones reprises par un autre
+                                      </span>
+                                    </div>
+                                    <div
+                                      className={`ind ${a.nbDeltasVerif ? "ind-alerte" : ""}`}
+                                      title="Écarts relevés à la vérification point rouge sur des zones qu'il a bipées"
+                                    >
+                                      <span className="ind-val">
+                                        {a.nbDeltasVerif || 0}
+                                        {a.zonesAvecDelta > 0 && (
+                                          <i>
+                                            {" "}
+                                            (sur {a.zonesAvecDelta} zone
+                                            {a.zonesAvecDelta > 1 ? "s" : ""})
+                                          </i>
+                                        )}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        deltas point rouge
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
                               {/* Deux détails séparés, jamais fusionnés : le
                                   collecteur mesure un temps de travail, le
                                   coupon n'atteste que d'un passage. */}
@@ -668,6 +1019,247 @@ const AdminAgentsInventaireScreen = () => {
             bonne. Cliquez sur une ligne pour voir, agent par agent, les zones
             qu'il a bipées, ses erreurs relevées et ses coupons.
           </p>
+            </>
+          )}
+
+          {vue === "zones" && (
+            <>
+              {/* ── Les zones qui méritent l'attention ── */}
+              {zones.length > 0 && (
+                <div className="zones-cartes">
+                  {(() => {
+                    const plusLongue = [...zones].sort(
+                      (a, b) => b.tempsActifMs - a.tempsActifMs,
+                    )[0];
+                    const plusGrosse = [...zones].sort(
+                      (a, b) => b.nbRefs - a.nbRefs,
+                    )[0];
+                    const plusProblematique = [...zones].sort(
+                      (a, b) => problemesZone(b) - problemesZone(a),
+                    )[0];
+                    return (
+                      <>
+                        <div className="zone-carte">
+                          <span className="zc-titre">La plus longue à biper</span>
+                          <span className="zc-zone">
+                            {plusLongue.code}
+                            {plusLongue.type ? ` · ${plusLongue.type}` : ""}
+                          </span>
+                          <span className="zc-detail">
+                            {fmtDuree(plusLongue.tempsActifMs)} ·{" "}
+                            {plusLongue.nbRefs} réfs
+                          </span>
+                        </div>
+                        <div className="zone-carte">
+                          <span className="zc-titre">La plus grosse (réfs)</span>
+                          <span className="zc-zone">
+                            {plusGrosse.code}
+                            {plusGrosse.type ? ` · ${plusGrosse.type}` : ""}
+                          </span>
+                          <span className="zc-detail">
+                            {plusGrosse.nbRefs} réfs ·{" "}
+                            {fmtDuree(plusGrosse.tempsActifMs)}
+                          </span>
+                        </div>
+                        {problemesZone(plusProblematique) > 0 && (
+                          <div className="zone-carte zc-rouge">
+                            <span className="zc-titre">
+                              La plus problématique
+                            </span>
+                            <span className="zc-zone">
+                              {plusProblematique.code}
+                              {plusProblematique.type
+                                ? ` · ${plusProblematique.type}`
+                                : ""}
+                            </span>
+                            <span className="zc-detail">
+                              {plusProblematique.nbErreurs} corrigée
+                              {plusProblematique.nbErreurs > 1 ? "s" : ""} ·{" "}
+                              {plusProblematique.nbInconnus} inconnu
+                              {plusProblematique.nbInconnus > 1 ? "s" : ""} ·{" "}
+                              {plusProblematique.nbDeltasVerif} delta
+                              {plusProblematique.nbDeltasVerif > 1 ? "s" : ""}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              <div className="agents-inv-tablewrap">
+                <table className="admin-table agents-inv-table zones-table">
+                  <thead>
+                    <tr>
+                      <th onClick={() => trierZones("code")} className="triable">
+                        Zone
+                      </th>
+                      <th>Emplacement</th>
+                      {session === "toutes" && <th>Inventaire</th>}
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("nbRefs")}
+                        title="Nombre de références (lignes) bipées — la taille du rayon"
+                      >
+                        Réfs{" "}
+                        {triZone.champ === "nbRefs" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("unites")}
+                      >
+                        Unités{" "}
+                        {triZone.champ === "unites" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("tempsActifMs")}
+                        title="Temps de bipage effectif cumulé (toutes collectes de la zone)"
+                      >
+                        Temps{" "}
+                        {triZone.champ === "tempsActifMs" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("cadence")}
+                        title="Articles par minute sur cette zone"
+                      >
+                        Art./min{" "}
+                        {triZone.champ === "cadence" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th title="Les agents qui ont bipé la zone">Agents</th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("nbErreurs")}
+                        title="Lignes corrigées après coup sur cette zone"
+                      >
+                        Corrigées{" "}
+                        {triZone.champ === "nbErreurs" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("nbInconnus")}
+                        title="Codes bipés sans article au catalogue"
+                      >
+                        Inconnus{" "}
+                        {triZone.champ === "nbInconnus" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th
+                        className="num triable"
+                        onClick={() => trierZones("nbDeltasVerif")}
+                        title="Écarts relevés à la vérification point rouge"
+                      >
+                        Deltas{" "}
+                        {triZone.champ === "nbDeltasVerif" &&
+                          (triZone.sens === -1 ? "▼" : "▲")}
+                      </th>
+                      <th>Dernier dépôt</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {zones.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={session === "toutes" ? 12 : 11}
+                          className="vide"
+                        >
+                          Aucune zone bipée sur cet inventaire.
+                        </td>
+                      </tr>
+                    ) : (
+                      zones.map((z) => (
+                        <tr
+                          key={`${z.sessionId}-${z.code}-${z.type}`}
+                          className={problemesZone(z) > 0 ? "zone-pb" : ""}
+                        >
+                          <td>
+                            <b>{z.code}</b>
+                            {z.libelle ? ` · ${z.libelle}` : ""}
+                            {z.nbComplements > 0 && (
+                              <span
+                                className="badge-encours"
+                                title="La zone a été complétée après un premier dépôt"
+                              >
+                                +{z.nbComplements} ajout
+                                {z.nbComplements > 1 ? "s" : ""}
+                              </span>
+                            )}
+                          </td>
+                          <td>{z.type || "—"}</td>
+                          {session === "toutes" && (
+                            <td className="dim">{z.sessionNom || "—"}</td>
+                          )}
+                          <td className="num strong">{z.nbRefs}</td>
+                          <td className="num">{fmtCadence(z.unites)}</td>
+                          <td className="num strong">
+                            {fmtDuree(z.tempsActifMs)}
+                          </td>
+                          <td className="num">{fmtCadence(z.cadence)}</td>
+                          <td className="zone-agents">
+                            {(z.agents || []).join(", ") || "—"}
+                          </td>
+                          <td className="num">
+                            {z.nbErreurs > 0 ? (
+                              <span
+                                className="badge-erreur"
+                                title={
+                                  z.graviteTotale
+                                    ? `Gravité cumulée : ±${fmtCadence(z.graviteTotale)}`
+                                    : undefined
+                                }
+                              >
+                                {z.nbErreurs}
+                              </span>
+                            ) : (
+                              <span className="dim">0</span>
+                            )}
+                          </td>
+                          <td className="num">
+                            {z.nbInconnus > 0 ? (
+                              <span className="badge-erreur">{z.nbInconnus}</span>
+                            ) : (
+                              <span className="dim">0</span>
+                            )}
+                          </td>
+                          <td className="num">
+                            {z.nbDeltasVerif > 0 ? (
+                              <span
+                                className="badge-erreur"
+                                title={`Quantité des deltas : ${fmtCadence(z.qteDeltasVerif)}`}
+                              >
+                                {z.nbDeltasVerif}
+                              </span>
+                            ) : (
+                              <span className="dim">0</span>
+                            )}
+                          </td>
+                          <td>{fmtDateHeure(z.dernierDepotAt)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="agents-inv-legende">
+                Une ligne par zone bipée (les collectes annulées par
+                « Recommencer la zone » sont exclues). <b>Réfs</b> = le nombre
+                de références bipées — c'est la taille réelle du rayon, à
+                mettre en face du <b>temps</b> : triez l'une ou l'autre colonne
+                pour voir les zones les plus longues. <b>Corrigées</b>,{" "}
+                <b>Inconnus</b> et <b>Deltas</b> (vérification point rouge)
+                désignent les zones les plus problématiques — lignes
+                surlignées.
+              </p>
+            </>
+          )}
         </>
       )}
     </div>

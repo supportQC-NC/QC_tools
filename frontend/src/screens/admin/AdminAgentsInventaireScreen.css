@@ -411,3 +411,250 @@
   color: #f59e0b;
   font-size: 11px;
 }
+
+/* ── Vues Agents / Zones ────────────────────────────────────────────────── */
+.agents-inv-vues {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.agents-inv-vues .vue-chip {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.agents-inv-vues .vue-chip.actif {
+  background: var(--admin-accent, #4da6ff);
+  color: #0b1220;
+}
+
+/* ── Podium (top 3 scores d'efficacité) ─────────────────────────────────── */
+.agents-podium {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 14px;
+}
+.agents-podium .podium-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.agents-podium .rang-1 {
+  border-color: rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25) inset;
+}
+.agents-podium .rang-2 {
+  border-color: rgba(148, 163, 184, 0.55);
+}
+.agents-podium .rang-3 {
+  border-color: rgba(217, 119, 6, 0.5);
+}
+.agents-podium .podium-rang {
+  font-size: 18px;
+}
+.agents-podium .podium-nom {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.agents-podium .podium-score {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--admin-accent, #4da6ff);
+}
+.agents-podium .podium-score i {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.agents-podium .podium-detail {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.agents-podium .podium-note {
+  align-self: flex-end;
+  max-width: 260px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ── Graphique rapidité × fiabilité ─────────────────────────────────────── */
+.agents-scatter {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.agents-scatter-titre {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.agents-scatter svg {
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  display: block;
+}
+.agents-scatter .sc-cadre {
+  fill: transparent;
+  stroke: var(--border);
+}
+.agents-scatter .sc-med {
+  stroke: var(--text-muted);
+  stroke-dasharray: 4 4;
+  opacity: 0.5;
+}
+.agents-scatter .sc-quadrant {
+  fill: #4ade80;
+  font-size: 11px;
+  font-weight: 600;
+}
+.agents-scatter .sc-axe {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+.agents-scatter .sc-grad {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+.agents-scatter .sc-pt circle {
+  fill: var(--admin-accent, #4da6ff);
+  opacity: 0.85;
+}
+.agents-scatter .sc-pt text {
+  fill: var(--text-primary);
+  font-size: 10px;
+  font-weight: 700;
+}
+.agents-scatter .sc-pt-horsclassement circle {
+  opacity: 0.3;
+}
+.agents-scatter .sc-pt-horsclassement text {
+  opacity: 0.5;
+}
+
+/* ── Score d'efficacité ─────────────────────────────────────────────────── */
+.agents-inv-table .badge-score {
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--admin-accent, #4da6ff);
+  background: rgba(77, 166, 255, 0.1);
+  border: 1px solid rgba(77, 166, 255, 0.35);
+}
+
+/* ── Indicateurs détaillés (dépliant agent) ─────────────────────────────── */
+.indicateurs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.indicateurs-grid .ind {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.indicateurs-grid .ind-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.indicateurs-grid .ind-val i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.indicateurs-grid .ind-lbl {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.indicateurs-grid .ind-alerte .ind-val {
+  color: #f87171;
+}
+
+/* ── Vue Zones ──────────────────────────────────────────────────────────── */
+.zones-cartes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.zones-cartes .zone-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.zones-cartes .zc-titre {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+.zones-cartes .zc-zone {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.zones-cartes .zc-detail {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.zones-cartes .zc-rouge {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+.zones-cartes .zc-rouge .zc-zone {
+  color: #f87171;
+}
+
+.zones-table th.triable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.zones-table th.triable:hover {
+  color: var(--text-primary);
+}
+.zones-table .zone-agents {
+  max-width: 220px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.zones-table tr.zone-pb td {
+  background: rgba(248, 113, 113, 0.05);
+}
