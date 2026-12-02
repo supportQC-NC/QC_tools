@@ -1379,3 +1379,184 @@
     flex-wrap: wrap;
   }
 }
+
+/* ══ PLAN DE SALLE SVG (02/12/2026) ════════════════════════════════════════
+   Le plan papier redessiné : murs, décors, un rayon = un rect coloré aux
+   couleurs de zones du plan. États identiques aux chips (trouvé / vide /
+   neutralisé / estompé) + rayons « fantômes » (du plan mais sans données). */
+.li-svg-salles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px;
+}
+
+.li-svg-salle {
+  flex: 1 1 60%;
+  min-width: 300px;
+}
+
+.li-svg-titre {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.li-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: color-mix(in srgb, var(--bg-tertiary) 40%, transparent);
+  border-radius: 12px;
+}
+
+.li-svg-murs {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  stroke-width: 2.5;
+}
+
+.li-svg-decor rect {
+  fill: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  stroke: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  stroke-width: 1;
+}
+
+.li-svg-decor text,
+.li-svg-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.li-svg-porte line {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+}
+
+.li-svg-porte text {
+  fill: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.li-svg-porte path {
+  fill: var(--accent);
+}
+
+/* ── Rayons ── */
+.li-svgz rect {
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 0.8;
+  transition: opacity 0.15s ease;
+}
+
+.li-svgz text {
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+}
+
+.li-svgz .txt-clair {
+  fill: #fff;
+}
+
+.li-svgz .txt-sombre {
+  fill: #1c1c2e;
+}
+
+/* Rayon du plan SANS zone dans l'inventaire : fantôme — la structure du
+   magasin reste lisible, et on voit ce qui n'a pas été couvert. */
+.li-svgz.ghost rect {
+  fill-opacity: 0.14;
+  stroke: color-mix(in srgb, var(--text-muted) 35%, transparent);
+}
+
+.li-svgz.ghost text {
+  fill: var(--text-muted);
+  opacity: 0.55;
+}
+
+/* Zone comptée sans la moindre ligne : pointillés ambrés (même code visuel
+   que les chips). */
+.li-svgz.vide rect {
+  fill-opacity: 0.25;
+  stroke: var(--warning);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+
+.li-svgz.neutre {
+  opacity: 0.6;
+}
+
+.li-svgz.neutre text {
+  text-decoration: line-through;
+}
+
+/* Article trouvé ici : halo accent + épingle + quantité. */
+.li-svgz.trouve {
+  cursor: pointer;
+}
+
+.li-svgz.trouve > rect:first-of-type {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 70%, transparent));
+}
+
+.li-svgz-pin path,
+.li-svgz-pin circle {
+  fill: var(--accent);
+}
+
+.li-svgz-pin circle {
+  fill: #0f0f1a;
+}
+
+.li-svgz-pin .li-svgz-qte {
+  fill: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Recherche aboutie : tout ce qui n'est pas la cible s'efface sans
+   disparaître. */
+.li-svgz.estompe {
+  opacity: 0.22;
+}
+
+.li-svgz.estompe:hover {
+  opacity: 0.7;
+}
+
+/* Légende des couleurs d'allées (celle du plan papier). */
+.li-svg-legende {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.li-svg-lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.li-svg-lg i {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}

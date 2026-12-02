@@ -52,6 +52,7 @@ import {
 } from "../../slices/localisationInventaireApiSlice";
 import { useDeleteZoneSessionMutation } from "../../slices/inventaireZoneApiSlice";
 import { getPlanEmplacement } from "../../config/planMagasin";
+import PlanMagasinSvg from "../../components/Admin/PlanMagasinSvg";
 import { fmtNombreLarge } from "../../utils/format";
 import "./AdminLocalisationInventaireScreen.css";
 
@@ -888,9 +889,35 @@ const AdminLocalisationInventaireScreen = () => {
                       entrepriseObj?.trigramme,
                       empl.emplacement,
                     );
-                    const airesConnues = layout?.aires
-                      ? new Set(layout.aires.join(" ").split(/\s+/))
+                    // Plan SVG « vraie salle » : prioritaire sur la grille.
+                    const svgCfg = layout?.svg;
+                    const codesSvg = svgCfg
+                      ? new Set(
+                          svgCfg.salles.flatMap((s) => Object.keys(s.zones)),
+                        )
                       : null;
+                    const zonesData = new Map();
+                    if (svgCfg) {
+                      empl.allees.forEach((a) =>
+                        a.zones.forEach((z) => zonesData.set(z.zoneCode, z)),
+                      );
+                    }
+                    // Zones des DONNÉES absentes du plan SVG : rangées par
+                    // allée sous le plan (jamais rien de caché).
+                    const horsSvg = svgCfg
+                      ? empl.allees
+                          .map((a) => ({
+                            ...a,
+                            zones: a.zones.filter(
+                              (z) => !codesSvg.has(z.zoneCode),
+                            ),
+                          }))
+                          .filter((a) => a.zones.length)
+                      : [];
+                    const airesConnues =
+                      !svgCfg && layout?.aires
+                        ? new Set(layout.aires.join(" ").split(/\s+/))
+                        : null;
                     const dansPlan = airesConnues
                       ? empl.allees.filter((a) =>
                           airesConnues.has(`a${a.allee}`),
@@ -915,7 +942,38 @@ const AdminLocalisationInventaireScreen = () => {
                           </span>
                         </header>
 
-                        {airesConnues ? (
+                        {svgCfg ? (
+                          <>
+                            {/* ── PLAN DE SALLE SVG : chaque rayon du plan
+                                papier à sa position, couleurs de zones du
+                                plan ; les rayons sans données sortent en
+                                fantôme. ── */}
+                            <PlanMagasinSvg
+                              salles={svgCfg.salles}
+                              couleurs={svgCfg.couleurs}
+                              textesSombres={svgCfg.textesSombres}
+                              zonesData={zonesData}
+                              hitDe={(z) =>
+                                zonesTrouvees.get(
+                                  cleZone(z.zoneCode, z.zoneType),
+                                )
+                              }
+                              estomperNonTrouves={aCherche && !!articleTrouve}
+                              onZoneClick={(z) =>
+                                allerAuxSequences(z.zoneCode, z.zoneType)
+                              }
+                              fmtQte={fmtQte}
+                            />
+                            {horsSvg.length > 0 && (
+                              <div className="li-allees li-hors-plan">
+                                <div className="li-hors-plan-titre">
+                                  Hors plan — zones absentes du plan papier
+                                </div>
+                                {horsSvg.map(renderAlleeRangee)}
+                              </div>
+                            )}
+                          </>
+                        ) : airesConnues ? (
                           <>
                             {/* ── GRILLE « PLAN RÉEL » : chaque allée à sa
                                 place physique (positions relatives du plan
