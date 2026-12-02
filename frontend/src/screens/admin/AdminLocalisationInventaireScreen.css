@@ -1169,3 +1169,213 @@
     text-align: right;
   }
 }
+
+/* ══ PLAN « RÉEL » (02/12/2026) ════════════════════════════════════════════
+   Disposition approchée du plan papier du magasin (config/planMagasin.js) :
+   une grille CSS dont les aires sont fournies par la config (une par allée),
+   chaque bloc orientant ses zones — sens-v = allée verticale (zones
+   empilées), sens-h = bandeau (zones en ligne). Les chips de zone sont les
+   mêmes que partout (li-zone), en plus compact. */
+.li-plan-grille {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  align-items: stretch;
+}
+
+/* Cellule décor : l'entrée du magasin, repère de lecture du plan. */
+.li-plan-entree {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 54px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 12px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  text-align: center;
+  padding: 8px;
+}
+
+.li-bloc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.li-bloc-titre {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 11px;
+  background: color-mix(in srgb, var(--bg-tertiary) 90%, transparent);
+  border-bottom: 1px solid var(--border);
+}
+
+.li-bloc-titre b {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.li-bloc-titre span {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.li-bloc-zones {
+  display: flex;
+  gap: 6px;
+  padding: 9px;
+  min-height: 0;
+}
+
+/* Allée VERTICALE : les zones s'empilent — on descend l'allée. */
+.li-bloc.sens-v .li-bloc-zones {
+  flex-direction: column;
+}
+
+/* Bandeau HORIZONTAL : gondoles en ligne, repli autorisé. */
+.li-bloc.sens-h .li-bloc-zones {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+/* Chips plus compacts dans la grille : il y a ~9 allées sur un écran. */
+.li-bloc .li-zone {
+  min-width: 0;
+  max-width: none;
+  padding: 6px 9px;
+}
+
+.li-bloc.sens-h .li-zone {
+  min-width: 96px;
+  flex: 0 1 auto;
+}
+
+.li-bloc.porte-article {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.li-bloc.porte-article .li-bloc-titre b {
+  color: var(--accent);
+}
+
+/* « Hors plan » : les allées des données absentes du plan papier — le plan
+   ne cache jamais rien. */
+.li-hors-plan {
+  border-top: 1px dashed var(--border);
+}
+
+.li-hors-plan-titre {
+  padding: 8px 16px 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+/* ── DOCK : chaîne de mezzanines (MEZZ A ➜ B ➜ C …), comme les pages du
+   plan papier — une pièce par allée, reliées dans l'ordre du parcours. ── */
+.li-mezzanines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  padding: 16px;
+}
+
+.li-mezz {
+  flex: 1 1 320px;
+  min-width: 260px;
+  background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.li-mezz-titre {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  background: color-mix(in srgb, var(--bg-tertiary) 90%, transparent);
+  border-bottom: 1px solid var(--border);
+}
+
+.li-mezz-titre b {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.li-mezz-titre span {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.li-mezz-zones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px;
+}
+
+.li-mezz .li-zone {
+  min-width: 96px;
+  max-width: 170px;
+  padding: 6px 9px;
+}
+
+.li-mezz.porte-article {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.li-mezz-fleche {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 1.05rem;
+}
+
+/* Petits écrans : la grille « plan réel » redevient une colonne — la
+   position relative n'a plus de sens sous ~900 px, la lisibilité prime. */
+@media (max-width: 900px) {
+  .li-plan-grille {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .li-plan-entree {
+    min-height: 40px;
+  }
+
+  .li-bloc.sens-v .li-bloc-zones {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

@@ -51,6 +51,7 @@ import {
   useRenommerInventaireLocalisationMutation,
 } from "../../slices/localisationInventaireApiSlice";
 import { useDeleteZoneSessionMutation } from "../../slices/inventaireZoneApiSlice";
+import { getPlanEmplacement } from "../../config/planMagasin";
 import { fmtNombreLarge } from "../../utils/format";
 import "./AdminLocalisationInventaireScreen.css";
 
@@ -392,6 +393,79 @@ const AdminLocalisationInventaireScreen = () => {
         (e) => emplFiltre === "tous" || e.emplacement === emplFiltre,
       ),
     [plan, emplFiltre],
+  );
+
+  // ── Rendu PARTAGÉ du plan ──
+  // Le même chip de zone sert aux trois dispositions (grille « plan réel »,
+  // chaîne de mezzanines du dock, rangées génériques) : états et clic
+  // identiques partout, seule la mise en page change.
+  const alleePorteArticle = (a) =>
+    a.zones.some((z) => zonesTrouvees.has(cleZone(z.zoneCode, z.zoneType)));
+
+  const renderZone = (z) => {
+    const hit = zonesTrouvees.get(cleZone(z.zoneCode, z.zoneType));
+    const classes = [
+      "li-zone",
+      hit ? "trouve" : "",
+      z.neutralisee ? "neutre" : "",
+      !z.neutralisee && !z.nbLignes ? "vide" : "",
+      // On n'estompe QUE s'il y a une cible à faire ressortir : une recherche
+      // sans résultat grisait tout le plan, alors que c'est justement là
+      // qu'il faut pouvoir lire les zones non comptées.
+      aCherche && articleTrouve && !hit ? "estompe" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <button
+        type="button"
+        className={classes}
+        key={cleZone(z.zoneCode, z.zoneType)}
+        onClick={() => allerAuxSequences(z.zoneCode, z.zoneType)}
+        title={[
+          z.zoneCode,
+          z.zoneLibelle,
+          z.neutralisee
+            ? "zone neutralisée"
+            : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
+                z.nbLignes > 1 ? "s" : ""
+              }`,
+          hit ? `Article compté ici : ${fmtQte(hit.totalQte)}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        {hit && (
+          <span className="li-zone-pin">
+            <HiLocationMarker />
+          </span>
+        )}
+        <span className="li-zone-code">{z.zoneCode}</span>
+        <span className="li-zone-lib">{z.zoneLibelle || "—"}</span>
+        {hit ? (
+          <span className="li-zone-qte">{fmtQte(hit.totalQte)}</span>
+        ) : (
+          !aCherche && <span className="li-zone-n">{z.nbLignes || 0}</span>
+        )}
+      </button>
+    );
+  };
+
+  // Rangée générique « étiquette d'allée + zones » (disposition historique,
+  // et bloc « hors plan » sous la grille réelle).
+  const renderAlleeRangee = (a) => (
+    <div
+      className={`li-allee ${alleePorteArticle(a) ? "porte-article" : ""}`}
+      key={a.allee}
+    >
+      <div className="li-allee-lbl">
+        <b>{a.allee}</b>
+        <span>
+          {a.nbZones} zone{a.nbZones > 1 ? "s" : ""}
+        </span>
+      </div>
+      <div className="li-allee-zones">{a.zones.map(renderZone)}</div>
+    </div>
   );
 
   return (
@@ -778,9 +852,11 @@ const AdminLocalisationInventaireScreen = () => {
                   <div className="li-plan-note">
                     <HiLightBulb />
                     <span>
-                      Plan <b>schématique</b> : les allées et leur ordre sont
-                      déduits des codes de rayon (allée + repère), pas de la
-                      géométrie réelle du magasin. L'ordre de chaque allée est
+                      Plan <b>schématique</b> : quand la société a un plan
+                      magasin connu (QC), les allées sont posées à leur
+                      position réelle approchée (plan papier, pas à
+                      l'échelle) ; sinon elles sont déduites des codes de
+                      rayon (allée + repère). L'ordre de chaque allée reste
                       celui du parcours de préparation.
                     </span>
                   </div>
@@ -804,128 +880,140 @@ const AdminLocalisationInventaireScreen = () => {
                     </span>
                   </div>
 
-                  {emplacementsPlan.map((empl) => (
-                    <section className="li-plan-empl" key={empl.emplacement}>
-                      <header className="li-plan-empl-head">
-                        <h2>
-                          <HiCube /> {empl.emplacement}
-                        </h2>
-                        <span>
-                          {empl.nbZones} zone{empl.nbZones > 1 ? "s" : ""} ·{" "}
-                          {empl.allees.length} allée
-                          {empl.allees.length > 1 ? "s" : ""}
-                        </span>
-                      </header>
+                  {emplacementsPlan.map((empl) => {
+                    // Disposition RÉELLE approchée quand elle est connue pour
+                    // cette société + cet emplacement (plans papier du
+                    // magasin, config/planMagasin.js) ; sinon rendu générique.
+                    const layout = getPlanEmplacement(
+                      entrepriseObj?.trigramme,
+                      empl.emplacement,
+                    );
+                    const airesConnues = layout?.aires
+                      ? new Set(layout.aires.join(" ").split(/\s+/))
+                      : null;
+                    const dansPlan = airesConnues
+                      ? empl.allees.filter((a) =>
+                          airesConnues.has(`a${a.allee}`),
+                        )
+                      : [];
+                    const horsPlan = airesConnues
+                      ? empl.allees.filter(
+                          (a) => !airesConnues.has(`a${a.allee}`),
+                        )
+                      : [];
+                    return (
+                      <section className="li-plan-empl" key={empl.emplacement}>
+                        <header className="li-plan-empl-head">
+                          <h2>
+                            <HiCube /> {empl.emplacement}
+                          </h2>
+                          <span>
+                            {empl.nbZones} zone{empl.nbZones > 1 ? "s" : ""} ·{" "}
+                            {empl.allees.length} allée
+                            {empl.allees.length > 1 ? "s" : ""}
+                            {layout ? " · disposition du plan magasin" : ""}
+                          </span>
+                        </header>
 
-                      <div className="li-allees">
-                        {empl.allees.map((a) => {
-                          // Une allée qui porte l'article est mise en avant :
-                          // sur 50 allées, c'est ce qui saute aux yeux.
-                          const porteArticle = a.zones.some((z) =>
-                            zonesTrouvees.has(
-                              cleZone(z.zoneCode, z.zoneType),
-                            ),
-                          );
-                          return (
+                        {airesConnues ? (
+                          <>
+                            {/* ── GRILLE « PLAN RÉEL » : chaque allée à sa
+                                place physique (positions relatives du plan
+                                papier, pas à l'échelle). ── */}
                             <div
-                              className={`li-allee ${
-                                porteArticle ? "porte-article" : ""
-                              }`}
-                              key={a.allee}
+                              className="li-plan-grille"
+                              style={{
+                                gridTemplateAreas: layout.aires
+                                  .map((l) => `"${l}"`)
+                                  .join(" "),
+                                gridTemplateColumns: layout.colonnes,
+                              }}
                             >
-                              <div className="li-allee-lbl">
-                                <b>{a.allee}</b>
-                                <span>
-                                  {a.nbZones} zone{a.nbZones > 1 ? "s" : ""}
-                                </span>
-                              </div>
-                              <div className="li-allee-zones">
-                                {a.zones.map((z) => {
-                                  const hit = zonesTrouvees.get(
-                                    cleZone(z.zoneCode, z.zoneType),
-                                  );
-                                  const classes = [
-                                    "li-zone",
-                                    hit ? "trouve" : "",
-                                    z.neutralisee ? "neutre" : "",
-                                    !z.neutralisee && !z.nbLignes
-                                      ? "vide"
-                                      : "",
-                                    // On n'estompe QUE s'il y a une cible à
-                                    // faire ressortir : une recherche sans
-                                    // résultat grisait tout le plan, alors
-                                    // que c'est justement là qu'il faut
-                                    // pouvoir lire les zones non comptées.
-                                    aCherche && articleTrouve && !hit
-                                      ? "estompe"
-                                      : "",
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" ");
-                                  return (
-                                    <button
-                                      type="button"
-                                      className={classes}
-                                      key={cleZone(z.zoneCode, z.zoneType)}
-                                      onClick={() =>
-                                        allerAuxSequences(
-                                          z.zoneCode,
-                                          z.zoneType,
-                                        )
-                                      }
-                                      title={
-                                        [
-                                          z.zoneCode,
-                                          z.zoneLibelle,
-                                          z.neutralisee
-                                            ? "zone neutralisée"
-                                            : `${z.nbLignes} ligne${
-                                                z.nbLignes > 1 ? "s" : ""
-                                              } bipée${
-                                                z.nbLignes > 1 ? "s" : ""
-                                              }`,
-                                          hit
-                                            ? `Article compté ici : ${fmtQte(
-                                                hit.totalQte,
-                                              )}`
-                                            : "",
-                                        ]
-                                          .filter(Boolean)
-                                          .join(" · ")
-                                      }
-                                    >
-                                      {hit && (
-                                        <span className="li-zone-pin">
-                                          <HiLocationMarker />
-                                        </span>
-                                      )}
-                                      <span className="li-zone-code">
-                                        {z.zoneCode}
-                                      </span>
-                                      <span className="li-zone-lib">
-                                        {z.zoneLibelle || "—"}
-                                      </span>
-                                      {hit ? (
-                                        <span className="li-zone-qte">
-                                          {fmtQte(hit.totalQte)}
-                                        </span>
-                                      ) : (
-                                        !aCherche && (
-                                          <span className="li-zone-n">
-                                            {z.nbLignes || 0}
-                                          </span>
-                                        )
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                              {layout.entree && (
+                                <div
+                                  className="li-plan-entree"
+                                  style={{ gridArea: "entree" }}
+                                >
+                                  <HiLocationMarker />
+                                  <span>{layout.entree}</span>
+                                </div>
+                              )}
+                              {dansPlan.map((a) => (
+                                <div
+                                  className={`li-bloc sens-${
+                                    layout.sens?.[a.allee] || "h"
+                                  } ${
+                                    alleePorteArticle(a) ? "porte-article" : ""
+                                  }`}
+                                  style={{ gridArea: `a${a.allee}` }}
+                                  key={a.allee}
+                                >
+                                  <div className="li-bloc-titre">
+                                    <b>{a.allee}</b>
+                                    <span>
+                                      {layout.secteurs?.[a.allee] ||
+                                        `${a.nbZones} zone${
+                                          a.nbZones > 1 ? "s" : ""
+                                        }`}
+                                    </span>
+                                  </div>
+                                  <div className="li-bloc-zones">
+                                    {a.zones.map(renderZone)}
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  ))}
+                            {horsPlan.length > 0 && (
+                              <div className="li-allees li-hors-plan">
+                                <div className="li-hors-plan-titre">
+                                  Hors plan — allées absentes du plan papier
+                                </div>
+                                {horsPlan.map(renderAlleeRangee)}
+                              </div>
+                            )}
+                          </>
+                        ) : layout?.mezzanines ? (
+                          /* ── DOCK : une mezzanine par allée, enchaînées
+                              dans l'ordre du parcours (MEZZ A → B → C …),
+                              comme sur les pages du plan papier. ── */
+                          <div className="li-mezzanines">
+                            {empl.allees.map((a, i) => (
+                              <React.Fragment key={a.allee}>
+                                {i > 0 && (
+                                  <span
+                                    className="li-mezz-fleche"
+                                    aria-hidden="true"
+                                  >
+                                    ➜
+                                  </span>
+                                )}
+                                <div
+                                  className={`li-mezz ${
+                                    alleePorteArticle(a) ? "porte-article" : ""
+                                  }`}
+                                >
+                                  <div className="li-mezz-titre">
+                                    <b>MEZZ {a.allee}</b>
+                                    <span>
+                                      {a.nbZones} zone
+                                      {a.nbZones > 1 ? "s" : ""}
+                                    </span>
+                                  </div>
+                                  <div className="li-mezz-zones">
+                                    {a.zones.map(renderZone)}
+                                  </div>
+                                </div>
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="li-allees">
+                            {empl.allees.map(renderAlleeRangee)}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
                 </div>
               )}
             </>
