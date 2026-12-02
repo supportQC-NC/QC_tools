@@ -23,7 +23,11 @@
 // ce composant ne décide rien, il reçoit tout de l'écran.
 
 import React from "react";
-import { estCodeVitrine, infoVitrine } from "../../config/planMagasin";
+import {
+  codeBaseRayon,
+  estCodeVitrine,
+  infoVitrine,
+} from "../../config/planMagasin";
 
 // Libellé tronqué pour tenir dans le rayon (le titre complet reste en tooltip).
 const tronquer = (s, max) =>
@@ -46,6 +50,25 @@ const PlanMagasinSvg = ({
   const texteSombre = (code, salle) =>
     salle.couleur ? false : textesSombres?.has?.(String(code)[0]);
   const couleurVitrine = couleurs?.V || "#9b59c9";
+
+  // ── Rattachement des zones aux RAYONS du plan : l'inventaire nomme souvent
+  // ses zones PAR FACE d'un même rayon physique (« F_2d » droite, « F_2g »
+  // gauche, « A_2f » face, « I_4b » bout) alors que le plan papier ne dessine
+  // que le rayon. Toutes les faces d'un code de base se retrouvent donc sur le
+  // MÊME rect — sans ça les rayons F/G/H sortaient en fantôme « aucune zone »
+  // alors que leurs faces étaient bien comptées.
+  const zonesParRayon = new Map(); // code de base -> [zones]
+  for (const z of zonesData.values()) {
+    if (estCodeVitrine(z.zoneCode)) continue;
+    const base = codeBaseRayon(z.zoneCode);
+    if (!zonesParRayon.has(base)) zonesParRayon.set(base, []);
+    zonesParRayon.get(base).push(z);
+  }
+  for (const liste of zonesParRayon.values()) {
+    liste.sort((a, b) =>
+      a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }),
+    );
+  }
 
   // ── Répartition des VITRINES : chaque vitrine est rattachée à la PREMIÈRE
   // salle qui porte son rayon parent ; le reste part dans la bande de repli.
@@ -73,18 +96,34 @@ const PlanMagasinSvg = ({
   }
 
   // Rendu d'UN rayon (statique, vitrine ou bande) — mêmes états partout.
-  const renderRayon = ({ code, label, x, y, w, h, couleur, sombre }) => {
-    const z = zonesData.get(code);
-    const hit = z ? hitDe(z) : undefined;
-    const vide = z && !z.neutralisee && !z.nbLignes;
+  // `zs` = les zones de l'inventaire rattachées à ce rect : les FACES du
+  // rayon pour un rect du plan (F_2d + F_2g sur le rect F_2), la zone seule
+  // pour une vitrine. L'état est l'agrégat : trouvé si l'article l'est sur
+  // UNE face, neutralisé si TOUTES le sont, vide si aucune ligne nulle part.
+  const renderRayon = ({ code, label, x, y, w, h, couleur, sombre, zs }) => {
+    const zones = zs || [];
+    const hits = zones
+      .map((z) => ({ z, hit: hitDe(z) }))
+      .filter((e) => e.hit);
+    const totalQte = hits.reduce(
+      (s, e) => s + (Number(e.hit.totalQte) || 0),
+      0,
+    );
+    const nbLignes = zones.reduce((s, z) => s + (Number(z.nbLignes) || 0), 0);
+    const neutralisee =
+      zones.length > 0 && zones.every((z) => z.neutralisee);
+    const trouve = hits.length > 0;
+    const vide = zones.length > 0 && !neutralisee && !trouve && !nbLignes;
+    // Le clic mène à la face où l'article a été trouvé (la 1re sinon).
+    const zClic = hits[0]?.z || zones[0];
     const vertical = h > w * 1.5;
     const classes = [
       "li-svgz",
-      !z ? "ghost" : "",
-      z && hit ? "trouve" : "",
+      !zones.length ? "ghost" : "",
+      trouve ? "trouve" : "",
       vide ? "vide" : "",
-      z?.neutralisee ? "neutre" : "",
-      z && estomperNonTrouves && !hit ? "estompe" : "",
+      neutralisee ? "neutre" : "",
+      zones.length && estomperNonTrouves && !trouve ? "estompe" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -93,40 +132,47 @@ const PlanMagasinSvg = ({
     const place = (vertical ? h : w) / 6.5;
     const texte =
       label ??
-      (z
+      (zones.length
         ? tronquer(
             `${code}${
-              z.zoneLibelle && place > code.length + 4
-                ? ` · ${z.zoneLibelle}`
+              zones[0].zoneLibelle && place > code.length + 4
+                ? ` · ${zones[0].zoneLibelle}`
                 : ""
             }`,
             Math.floor(place),
           )
         : code);
+    const lignesDe = (z) =>
+      z.neutralisee
+        ? "neutralisée"
+        : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
+            z.nbLignes > 1 ? "s" : ""
+          }`;
     return (
       <g
         className={classes}
         key={code}
-        onClick={z ? () => onZoneClick(z) : undefined}
+        onClick={zones.length ? () => onZoneClick(zClic) : undefined}
       >
         <title>
-          {z
+          {zones.length
             ? [
-                z.zoneCode,
-                z.zoneLibelle,
-                z.neutralisee
-                  ? "zone neutralisée"
-                  : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
-                      z.nbLignes > 1 ? "s" : ""
-                    }`,
-                hit ? `Article compté ici : ${fmtQte(hit.totalQte)}` : "",
+                zones.length === 1 ? zones[0].zoneCode : code,
+                zones[0].zoneLibelle,
+                neutralisee && zones.length > 1 ? "zone neutralisée" : "",
+                zones.length === 1
+                  ? lignesDe(zones[0])
+                  : zones
+                      .map((z) => `${z.zoneCode} : ${lignesDe(z)}`)
+                      .join(" · "),
+                trouve ? `Article compté ici : ${fmtQte(totalQte)}` : "",
               ]
                 .filter(Boolean)
                 .join(" · ")
             : `${code} — rayon du plan, aucune zone dans cet inventaire`}
         </title>
         <rect x={x} y={y} width={w} height={h} rx="2.5" fill={couleur} />
-        {z?.neutralisee && (
+        {neutralisee && (
           <rect
             x={x}
             y={y}
@@ -146,14 +192,14 @@ const PlanMagasinSvg = ({
         >
           {texte}
         </text>
-        {hit && (
+        {trouve && (
           <g className="li-svgz-pin">
             <path
               d={`M ${cx} ${y - 4} c -7 -9 -7 -17 0 -17 c 7 0 7 8 0 17 z`}
             />
             <circle cx={cx} cy={y - 14.5} r="2.6" />
             <text x={cx + 10} y={y - 11} className="li-svgz-qte">
-              {fmtQte(hit.totalQte)}
+              {fmtQte(totalQte)}
             </text>
           </g>
         )}
@@ -197,6 +243,7 @@ const PlanMagasinSvg = ({
         h: VIT,
         couleur: couleurVitrine,
         sombre: false,
+        zs: [z],
       });
     });
   };
@@ -321,13 +368,15 @@ const PlanMagasinSvg = ({
                       h: b.h - 8,
                       couleur: couleurVitrine,
                       sombre: false,
+                      zs: [z],
                     }),
                   )}
                 </g>
               );
             })}
 
-            {/* Rayons à position figée. */}
+            {/* Rayons à position figée — chaque rect ramasse TOUTES les
+                faces de son code de base (F_2 ⇐ F_2, F_2d, F_2g…). */}
             {Object.entries(salle.zones).map(([code, [x, y, w, h]]) =>
               renderRayon({
                 code,
@@ -338,6 +387,7 @@ const PlanMagasinSvg = ({
                 couleur:
                   salle.couleur || couleurs[String(code)[0]] || "#8a8aa0",
                 sombre: texteSombre(code, salle),
+                zs: zonesParRayon.get(code) || [],
               }),
             )}
 

@@ -53,6 +53,7 @@ import {
 import { useDeleteZoneSessionMutation } from "../../slices/inventaireZoneApiSlice";
 import {
   getPlanEmplacement,
+  codeBaseRayon,
   estCodeVitrine,
   infoVitrine,
 } from "../../config/planMagasin";
@@ -924,13 +925,19 @@ const AdminLocalisationInventaireScreen = () => {
                         (s) => s.zones[i.parent] || s.zones[i.parentBase],
                       );
                     };
+                    // Une zone est SUR le plan si son code — ou son code de
+                    // base, les faces d'un rayon (F_2d/F_2g → F_2) — y a un
+                    // rect ; sinon elle sort en « Hors plan ».
+                    const surSvg = (code) =>
+                      codesSvg.has(String(code).toUpperCase()) ||
+                      codesSvg.has(codeBaseRayon(code));
                     const horsSvg = svgCfg
                       ? empl.allees
                           .map((a) => ({
                             ...a,
                             zones: a.zones.filter(
                               (z) =>
-                                !codesSvg.has(z.zoneCode) &&
+                                !surSvg(z.zoneCode) &&
                                 !vitrinePosee(z.zoneCode),
                             ),
                           }))

@@ -64,22 +64,37 @@ export const COULEURS_ALLEES_QC = {
 export const TEXTE_SOMBRE_QC = new Set(["D", "H", "I", "J"]);
 
 /**
+ * FACES DE RAYON : l'inventaire nomme souvent ses zones PAR FACE d'un même
+ * rayon physique — « F_2d » (droite), « F_2g » (gauche), « A_2f » (face),
+ * « I_4b » (bout). Le plan papier ne dessine que le RAYON : toutes ses faces
+ * se rattachent au même rect. Ce helper rend le code du rayon de base
+ * (« F_2d » → « F_2 », « H_16 » → « H_16 »).
+ */
+export const codeBaseRayon = (code) => {
+  const s = String(code || "").trim().toUpperCase();
+  const m = /^(.*_\d+)[GDFB]$/.exec(s);
+  return m ? m[1] : s;
+};
+
+/**
  * VITRINES : un code qui CONTIENT un segment V<n> final désigne une vitrine
  * accrochée à un RAYON — ex. « I_1G_V1 » = vitrine 1 du rayon I_1, côté
- * Gauche. La vitrine est posée SUR le plan, collée à son rayon parent.
+ * Gauche. Le numéro est facultatif (« B_1_V » = la vitrine unique du rayon
+ * B_1). La vitrine est posée SUR le plan, collée à son rayon parent.
  */
 export const estCodeVitrine = (code) => {
   const segs = String(code || "").toUpperCase().split("_");
-  return segs.length >= 2 && /^V\d+[A-Z]?$/.test(segs[segs.length - 1]);
+  return segs.length >= 2 && /^V\d*[A-Z]?$/.test(segs[segs.length - 1]);
 };
 
 /**
  * Décompose un code de vitrine :
  *   « I_1G_V1 » → { etiquette: "V1", parent: "I_1G", parentBase: "I_1",
  *                   cote: "G" }
- * `parent` = le code SANS le segment V ; `parentBase` = le même sans le
- * suffixe G/D du repère (c'est lui qu'on retrouve sur le plan) ; `cote` =
- * G (gauche) ou D (droite), "" si non précisé.
+ * `parent` = le code SANS le segment V ; `parentBase` = le même sans la
+ * FACE du repère — G/D mais aussi F/B (c'est lui qu'on retrouve sur le
+ * plan) ; `cote` = G (gauche) ou D (droite), "" si non précisé (une face
+ * F/B est placée comme D).
  */
 export const infoVitrine = (code) => {
   const segs = String(code || "").trim().toUpperCase().split("_");
@@ -87,8 +102,8 @@ export const infoVitrine = (code) => {
   const parentSegs = segs.slice(0, -1);
   const parent = parentSegs.join("_");
   const dernier = parentSegs[parentSegs.length - 1] || "";
-  const m = /^(\d+[A-Z]*?)([GD])$/.exec(dernier);
-  const cote = m ? m[2] : "";
+  const m = /^(\d+[A-Z]*?)([GDFB])$/.exec(dernier);
+  const cote = m && m[2] === "G" ? "G" : m ? "D" : "";
   const parentBase = m
     ? [...parentSegs.slice(0, -1), m[1]].join("_")
     : parent;
@@ -112,9 +127,11 @@ const SALLE_MAGASIN_1 = {
   // disparaître.
   bandes: [{ titre: "VITRINES (rayon non repéré)", x: 62, y: 56, w: 290, h: 38 }],
   zones: {
-    // Zone A — ventilation (bandeaux haut centre)
-    A_1: [492, 66, 140, 14],
-    A_2: [492, 104, 140, 14],
+    // Zone A — ventilation (bandeaux haut centre, empilés A_1 → A_5)
+    A_1: [492, 58, 140, 13],
+    A_2: [492, 76, 140, 13],
+    A_4: [492, 94, 140, 13],
+    A_5: [492, 112, 140, 13],
     // Zone B — EPI / vêtements (haut droit)
     B_1: [650, 58, 170, 14],
     B_2: [838, 58, 52, 14],
@@ -124,6 +141,7 @@ const SALLE_MAGASIN_1 = {
     // Zone C — caisse stock / expo / promo (haut gauche)
     C_6: [80, 100, 78, 58],
     C_5: [92, 166, 34, 13],
+    C_7: [92, 190, 34, 13],
     C_3: [196, 150, 16, 48],
     C_2: [190, 206, 40, 13],
     C_4: [238, 98, 16, 98],
@@ -139,6 +157,7 @@ const SALLE_MAGASIN_1 = {
     D_8: [572, 228, 14, 46],
     D_10: [604, 228, 14, 46],
     D_9: [650, 224, 34, 50],
+    D_11: [700, 228, 14, 46],
     // Zone E — plomberie / élec (rayons horizontaux, droite haut)
     E_1: [715, 252, 235, 13],
     E_2: [726, 276, 212, 13],
@@ -189,6 +208,7 @@ const SALLE_MAGASIN_1 = {
     H_11: [264, 545, 16, 85],
     H_8: [308, 545, 16, 85],
     H_5: [348, 545, 16, 85],
+    H_17: [382, 545, 10, 85],
     // Zone I — machines / aménagement (bord gauche)
     I_15: [52, 295, 16, 55],
     I_14: [52, 360, 16, 40],
@@ -199,6 +219,7 @@ const SALLE_MAGASIN_1 = {
     I_10: [128, 448, 16, 80],
     I_5: [152, 448, 16, 80],
     I_2: [176, 448, 16, 80],
+    I_4: [200, 448, 16, 80],
     I_9: [128, 548, 16, 70],
     I_6: [152, 548, 16, 70],
     I_3: [176, 548, 16, 78],
