@@ -10,14 +10,28 @@
 //     entier, et on voit d'un coup d'œil ce que l'inventaire n'a pas couvert ;
 //   - décors (accueil, caisses, entrée…) : habillage non cliquable.
 //
+// Une salle MONOCHROME (pages du dock) porte `salle.couleur`, qui prime sur la
+// couleur d'allée.
+//
+// VITRINES : une zone au code « …_V<n> » (ex. I_1G_V1 = vitrine 1 du rayon
+// I_1, côté Gauche) est un petit carré violet COLLÉ à son rayon parent sur le
+// plan — côté G/D du rayon, empilées dans l'ordre V1, V2… Une vitrine dont le
+// rayon n'est repéré dans aucune salle tombe dans la BANDE de repli
+// (`salle.bandes`) plutôt que de disparaître.
+//
 // Les ÉTATS et le CLIC sont strictement les mêmes que les chips historiques :
 // ce composant ne décide rien, il reçoit tout de l'écran.
 
 import React from "react";
+import { estCodeVitrine, infoVitrine } from "../../config/planMagasin";
 
 // Libellé tronqué pour tenir dans le rayon (le titre complet reste en tooltip).
 const tronquer = (s, max) =>
   !s ? "" : s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`;
+
+// Côté des vitrines : taille du carré et espacement.
+const VIT = 20;
+const VIT_GAP = 3;
 
 const PlanMagasinSvg = ({
   salles,
@@ -29,8 +43,163 @@ const PlanMagasinSvg = ({
   onZoneClick, // (zone) -> void (garde déjà sur « trouvée »)
   fmtQte,
 }) => {
-  const couleurDe = (code) => couleurs[String(code)[0]] || "#8a8aa0";
-  const texteSombre = (code) => textesSombres?.has?.(String(code)[0]);
+  const texteSombre = (code, salle) =>
+    salle.couleur ? false : textesSombres?.has?.(String(code)[0]);
+  const couleurVitrine = couleurs?.V || "#9b59c9";
+
+  // ── Répartition des VITRINES : chaque vitrine est rattachée à la PREMIÈRE
+  // salle qui porte son rayon parent ; le reste part dans la bande de repli.
+  const vitrines = [...zonesData.values()].filter((z) =>
+    estCodeVitrine(z.zoneCode),
+  );
+  const vitrinesParSalle = new Map(); // titre salle -> [{z, info, cleParent}]
+  const vitrinesRestantes = [];
+  for (const z of vitrines) {
+    const info = infoVitrine(z.zoneCode);
+    const salleHote = salles.find(
+      (s) => s.zones[info.parent] || s.zones[info.parentBase],
+    );
+    if (salleHote) {
+      const cleParent = salleHote.zones[info.parent]
+        ? info.parent
+        : info.parentBase;
+      if (!vitrinesParSalle.has(salleHote.titre)) {
+        vitrinesParSalle.set(salleHote.titre, []);
+      }
+      vitrinesParSalle.get(salleHote.titre).push({ z, info, cleParent });
+    } else {
+      vitrinesRestantes.push({ z, info });
+    }
+  }
+
+  // Rendu d'UN rayon (statique, vitrine ou bande) — mêmes états partout.
+  const renderRayon = ({ code, label, x, y, w, h, couleur, sombre }) => {
+    const z = zonesData.get(code);
+    const hit = z ? hitDe(z) : undefined;
+    const vide = z && !z.neutralisee && !z.nbLignes;
+    const vertical = h > w * 1.5;
+    const classes = [
+      "li-svgz",
+      !z ? "ghost" : "",
+      z && hit ? "trouve" : "",
+      vide ? "vide" : "",
+      z?.neutralisee ? "neutre" : "",
+      z && estomperNonTrouves && !hit ? "estompe" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const place = (vertical ? h : w) / 6.5;
+    const texte =
+      label ??
+      (z
+        ? tronquer(
+            `${code}${
+              z.zoneLibelle && place > code.length + 4
+                ? ` · ${z.zoneLibelle}`
+                : ""
+            }`,
+            Math.floor(place),
+          )
+        : code);
+    return (
+      <g
+        className={classes}
+        key={code}
+        onClick={z ? () => onZoneClick(z) : undefined}
+      >
+        <title>
+          {z
+            ? [
+                z.zoneCode,
+                z.zoneLibelle,
+                z.neutralisee
+                  ? "zone neutralisée"
+                  : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
+                      z.nbLignes > 1 ? "s" : ""
+                    }`,
+                hit ? `Article compté ici : ${fmtQte(hit.totalQte)}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : `${code} — rayon du plan, aucune zone dans cet inventaire`}
+        </title>
+        <rect x={x} y={y} width={w} height={h} rx="2.5" fill={couleur} />
+        {z?.neutralisee && (
+          <rect
+            x={x}
+            y={y}
+            width={w}
+            height={h}
+            rx="2.5"
+            fill="url(#li-hachures)"
+          />
+        )}
+        <text
+          x={cx}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="central"
+          transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}
+          className={sombre ? "txt-sombre" : "txt-clair"}
+        >
+          {texte}
+        </text>
+        {hit && (
+          <g className="li-svgz-pin">
+            <path
+              d={`M ${cx} ${y - 4} c -7 -9 -7 -17 0 -17 c 7 0 7 8 0 17 z`}
+            />
+            <circle cx={cx} cy={y - 14.5} r="2.6" />
+            <text x={cx + 10} y={y - 11} className="li-svgz-qte">
+              {fmtQte(hit.totalQte)}
+            </text>
+          </g>
+        )}
+      </g>
+    );
+  };
+
+  // Vitrines d'une salle : petits carrés collés au rayon parent, côté G
+  // (gauche/haut) ou D (droite/bas), empilés dans l'ordre V1, V2…
+  const renderVitrinesSalle = (salle) => {
+    const liste = (vitrinesParSalle.get(salle.titre) || []).sort((a, b) =>
+      a.z.zoneCode.localeCompare(b.z.zoneCode, "fr", { numeric: true }),
+    );
+    const compteurs = new Map(); // "cleParent|cote" -> rang d'empilement
+    return liste.map(({ z, info, cleParent }) => {
+      const [px, py, pw, ph] = salle.zones[cleParent];
+      const vertical = ph > pw * 1.5;
+      const cote = info.cote || "D";
+      const clePile = `${cleParent}|${cote}`;
+      const rang = compteurs.get(clePile) || 0;
+      compteurs.set(clePile, rang + 1);
+      let x;
+      let y;
+      if (vertical) {
+        // Rayon vertical : G = à gauche du rayon, D = à droite ; les
+        // vitrines s'empilent du haut vers le bas.
+        x = cote === "G" ? px - VIT - VIT_GAP : px + pw + VIT_GAP;
+        y = py + rang * (VIT + VIT_GAP);
+      } else {
+        // Rayon horizontal : G = au-dessus, D = en dessous ; les vitrines
+        // se suivent de gauche à droite.
+        x = px + rang * (VIT + VIT_GAP);
+        y = cote === "G" ? py - VIT - VIT_GAP : py + ph + VIT_GAP;
+      }
+      return renderRayon({
+        code: z.zoneCode,
+        label: info.etiquette,
+        x,
+        y,
+        w: VIT,
+        h: VIT,
+        couleur: couleurVitrine,
+        sombre: false,
+      });
+    });
+  };
 
   return (
     <div className="li-svg-salles">
@@ -114,116 +283,82 @@ const PlanMagasinSvg = ({
               );
             })}
 
-            {/* Rayons. */}
-            {Object.entries(salle.zones).map(([code, [x, y, w, h]]) => {
-              const z = zonesData.get(code);
-              const hit = z ? hitDe(z) : undefined;
-              const vide = z && !z.neutralisee && !z.nbLignes;
-              const vertical = h > w * 1.5;
-              const couleur = couleurDe(code);
-              const classes = [
-                "li-svgz",
-                !z ? "ghost" : "",
-                z && hit ? "trouve" : "",
-                vide ? "vide" : "",
-                z?.neutralisee ? "neutre" : "",
-                z && estomperNonTrouves && !hit ? "estompe" : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
-              const cx = x + w / 2;
-              const cy = y + h / 2;
-              // Place pour le libellé à côté du code quand le rayon est long.
-              const place = (vertical ? h : w) / 6.5;
-              const texte = z
-                ? tronquer(
-                    `${code}${
-                      z.zoneLibelle && place > code.length + 4
-                        ? ` · ${z.zoneLibelle}`
-                        : ""
-                    }`,
-                    Math.floor(place),
-                  )
-                : code;
+            {/* Bande de REPLI : les vitrines dont le rayon parent n'est
+                repéré dans aucune salle. */}
+            {(salle.bandes || []).map((b) => {
+              const zs = vitrinesRestantes.sort((a, c) =>
+                a.z.zoneCode.localeCompare(c.z.zoneCode, "fr", {
+                  numeric: true,
+                }),
+              );
+              const gap = 4;
+              const wZone = zs.length
+                ? Math.min(90, (b.w - 8 - gap * (zs.length - 1)) / zs.length)
+                : 0;
               return (
-                <g
-                  className={classes}
-                  key={code}
-                  onClick={z ? () => onZoneClick(z) : undefined}
-                >
-                  <title>
-                    {z
-                      ? [
-                          z.zoneCode,
-                          z.zoneLibelle,
-                          z.neutralisee
-                            ? "zone neutralisée"
-                            : `${z.nbLignes} ligne${
-                                z.nbLignes > 1 ? "s" : ""
-                              } bipée${z.nbLignes > 1 ? "s" : ""}`,
-                          hit
-                            ? `Article compté ici : ${fmtQte(hit.totalQte)}`
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : `${code} — rayon du plan, aucune zone dans cet inventaire`}
-                  </title>
+                <g key={`bande-${b.titre}`}>
                   <rect
-                    x={x}
-                    y={y}
-                    width={w}
-                    height={h}
-                    rx="2.5"
-                    fill={couleur}
+                    className="li-svg-bande"
+                    x={b.x}
+                    y={b.y}
+                    width={b.w}
+                    height={b.h}
+                    rx="4"
                   />
-                  {z?.neutralisee && (
-                    <rect
-                      x={x}
-                      y={y}
-                      width={w}
-                      height={h}
-                      rx="2.5"
-                      fill="url(#li-hachures)"
-                    />
-                  )}
                   <text
-                    x={cx}
-                    y={cy}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}
-                    className={texteSombre(code) ? "txt-sombre" : "txt-clair"}
+                    className="li-svg-bande-titre"
+                    x={b.x + 2}
+                    y={b.y - 4}
                   >
-                    {texte}
+                    {b.titre}
                   </text>
-                  {hit && (
-                    <g className="li-svgz-pin">
-                      {/* Épingle + quantité au-dessus du rayon. */}
-                      <path
-                        d={`M ${cx} ${y - 4} c -7 -9 -7 -17 0 -17 c 7 0 7 8 0 17 z`}
-                      />
-                      <circle cx={cx} cy={y - 14.5} r="2.6" />
-                      <text x={cx + 10} y={y - 11} className="li-svgz-qte">
-                        {fmtQte(hit.totalQte)}
-                      </text>
-                    </g>
+                  {zs.map(({ z }, i) =>
+                    renderRayon({
+                      code: z.zoneCode,
+                      x: b.x + 4 + i * (wZone + gap),
+                      y: b.y + 4,
+                      w: wZone,
+                      h: b.h - 8,
+                      couleur: couleurVitrine,
+                      sombre: false,
+                    }),
                   )}
                 </g>
               );
             })}
+
+            {/* Rayons à position figée. */}
+            {Object.entries(salle.zones).map(([code, [x, y, w, h]]) =>
+              renderRayon({
+                code,
+                x,
+                y,
+                w,
+                h,
+                couleur:
+                  salle.couleur || couleurs[String(code)[0]] || "#8a8aa0",
+                sombre: texteSombre(code, salle),
+              }),
+            )}
+
+            {/* Vitrines collées à leur rayon parent. */}
+            {renderVitrinesSalle(salle)}
           </svg>
         </div>
       ))}
 
-      {/* Légende des couleurs d'allées — celle du plan papier. */}
-      <div className="li-svg-legende">
-        {Object.entries(couleurs).map(([lettre, c]) => (
-          <span className="li-svg-lg" key={lettre}>
-            <i style={{ background: c }} /> Zone {lettre}
-          </span>
-        ))}
-      </div>
+      {/* Légende des couleurs d'allées (celle du plan papier) — seulement
+          quand l'emplacement en a une (le dock est monochrome par salle). */}
+      {Object.keys(couleurs || {}).length > 0 && (
+        <div className="li-svg-legende">
+          {Object.entries(couleurs).map(([lettre, c]) => (
+            <span className="li-svg-lg" key={lettre}>
+              <i style={{ background: c }} />{" "}
+              {lettre === "V" ? "Vitrines" : `Zone ${lettre}`}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

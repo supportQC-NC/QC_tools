@@ -1560,3 +1560,18 @@
   border-radius: 3px;
   border: 1px solid rgba(0, 0, 0, 0.35);
 }
+
+/* Bandes dynamiques du plan SVG (vitrines…) : cadre pointillé + titre. */
+.li-svg-bande {
+  fill: transparent;
+  stroke: color-mix(in srgb, #9b59c9 65%, var(--border));
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
+}
+
+.li-svg-bande-titre {
+  fill: var(--text-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}

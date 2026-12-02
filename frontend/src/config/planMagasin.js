@@ -57,9 +57,43 @@ export const COULEURS_ALLEES_QC = {
   I: "#e8dca8",
   J: "#e8c3a8",
   L: "#2d6fc9",
+  // Vitrines (codes V…) : violet, absent du plan papier — rayons mobiles.
+  V: "#9b59c9",
 };
 // Allées à fond clair : le texte passe en sombre pour rester lisible.
 export const TEXTE_SOMBRE_QC = new Set(["D", "H", "I", "J"]);
+
+/**
+ * VITRINES : un code qui CONTIENT un segment V<n> final désigne une vitrine
+ * accrochée à un RAYON — ex. « I_1G_V1 » = vitrine 1 du rayon I_1, côté
+ * Gauche. La vitrine est posée SUR le plan, collée à son rayon parent.
+ */
+export const estCodeVitrine = (code) => {
+  const segs = String(code || "").toUpperCase().split("_");
+  return segs.length >= 2 && /^V\d+[A-Z]?$/.test(segs[segs.length - 1]);
+};
+
+/**
+ * Décompose un code de vitrine :
+ *   « I_1G_V1 » → { etiquette: "V1", parent: "I_1G", parentBase: "I_1",
+ *                   cote: "G" }
+ * `parent` = le code SANS le segment V ; `parentBase` = le même sans le
+ * suffixe G/D du repère (c'est lui qu'on retrouve sur le plan) ; `cote` =
+ * G (gauche) ou D (droite), "" si non précisé.
+ */
+export const infoVitrine = (code) => {
+  const segs = String(code || "").trim().toUpperCase().split("_");
+  const etiquette = segs[segs.length - 1];
+  const parentSegs = segs.slice(0, -1);
+  const parent = parentSegs.join("_");
+  const dernier = parentSegs[parentSegs.length - 1] || "";
+  const m = /^(\d+[A-Z]*?)([GD])$/.exec(dernier);
+  const cote = m ? m[2] : "";
+  const parentBase = m
+    ? [...parentSegs.slice(0, -1), m[1]].join("_")
+    : parent;
+  return { etiquette, parent, parentBase, cote };
+};
 
 const SALLE_MAGASIN_1 = {
   titre: "Magasin 1",
@@ -72,6 +106,11 @@ const SALLE_MAGASIN_1 = {
     { type: "box", x: 845, y: 598, w: 125, h: 95, text: "SURSTOCK" },
     { type: "label", x: 330, y: 706, text: "ISSUE SECOURS" },
   ],
+  // REPLI des vitrines : une vitrine (code …_V<n>) est normalement COLLÉE à
+  // son rayon parent sur le plan ; quand le rayon n'est repéré dans aucune
+  // salle, elle atterrit dans cette bande près de l'entrée plutôt que de
+  // disparaître.
+  bandes: [{ titre: "VITRINES (rayon non repéré)", x: 62, y: 56, w: 290, h: 38 }],
   zones: {
     // Zone A — ventilation (bandeaux haut centre)
     A_1: [492, 66, 140, 14],
@@ -218,6 +257,265 @@ const SALLE_MAGASIN_2_MEZZ = {
   },
 };
 
+// ── DOCK : une SALLE (mezzanine / pièce) par allée, d'après les pages du plan
+// papier (DOCK A OUTILLAGE … DOCK K BUREAU). Chaque salle est monochrome sur
+// le papier : `couleur` prime alors sur la couleur d'allée.
+const DOCK_A = {
+  titre: "Dock A — Outillage (mezz)",
+  w: 1000,
+  h: 700,
+  couleur: "#d96a1b",
+  decors: [
+    { type: "box", x: 135, y: 322, w: 60, h: 83, text: "ESCALIER" },
+    { type: "label", x: 940, y: 560, text: "PC" },
+  ],
+  zones: {
+    A_9: [136, 64, 230, 40],
+    A_8: [372, 64, 118, 40],
+    A_10: [136, 105, 33, 168],
+    A_11: [260, 180, 20, 115],
+    A_12: [289, 180, 40, 115],
+    A_13: [339, 180, 40, 115],
+    A_14: [389, 180, 21, 115],
+    A_15: [255, 372, 124, 35],
+    A_16: [336, 407, 43, 255],
+    A_17: [509, 627, 375, 45],
+    A_7: [487, 122, 42, 382],
+    A_6: [586, 64, 30, 456],
+    A_5: [650, 64, 27, 456],
+    A_4: [719, 64, 27, 456],
+    A_3: [787, 64, 27, 456],
+    A_2: [862, 64, 27, 456],
+    A_1: [930, 64, 28, 456],
+  },
+};
+
+const DOCK_B = {
+  titre: "Dock B — Élec (mezz)",
+  w: 1000,
+  h: 650,
+  couleur: "#5aa7e8",
+  decors: [
+    { type: "box", x: 497, y: 75, w: 62, h: 60, text: "SAS" },
+    { type: "box", x: 145, y: 507, w: 102, h: 77, text: "ESCALIER" },
+    { type: "label", x: 620, y: 20, text: "VERS MEZZ A ▲" },
+    { type: "label", x: 500, y: 640, text: "VERS MEZZ C ▼" },
+  ],
+  zones: {
+    B_1: [627, 30, 340, 65],
+    B_2: [627, 140, 340, 62],
+    B_11: [159, 139, 338, 33],
+    B_10: [159, 216, 338, 30],
+    B_9: [174, 289, 341, 63],
+    B_8: [167, 411, 347, 46],
+    B_12: [72, 330, 30, 162],
+    B_7: [247, 525, 267, 30],
+    B_3: [672, 290, 272, 30],
+    B_4: [672, 347, 272, 60],
+    B_5: [672, 436, 272, 61],
+    B_6: [672, 539, 272, 63],
+  },
+};
+
+const DOCK_C = {
+  titre: "Dock C — Blum (mezz)",
+  w: 1000,
+  h: 640,
+  couleur: "#2196d9",
+  decors: [
+    { type: "box", x: 135, y: 295, w: 60, h: 112, text: "ESCALIER" },
+    { type: "label", x: 300, y: 70, text: "VERS MEZZ B ▲" },
+    { type: "label", x: 135, y: 440, text: "PC" },
+  ],
+  zones: {
+    C_12: [135, 114, 120, 25],
+    C_11: [97, 146, 26, 111],
+    C_13: [135, 146, 120, 113],
+    C_10: [202, 295, 26, 112],
+    C_9: [135, 462, 26, 142],
+    C_8: [200, 490, 32, 75],
+    C_1: [432, 164, 295, 25],
+    C_2: [432, 232, 295, 25],
+    C_3: [432, 304, 295, 25],
+    C_4: [432, 377, 295, 25],
+    C_5: [432, 461, 295, 23],
+    C_6: [382, 567, 295, 32],
+    C_7: [697, 552, 52, 52],
+  },
+};
+
+const DOCK_D = {
+  titre: "Dock D (mezz)",
+  w: 1000,
+  h: 620,
+  couleur: "#4e8f8c",
+  decors: [
+    { type: "box", x: 114, y: 216, w: 145, h: 25, text: "COMPTOIR" },
+    { type: "box", x: 311, y: 528, w: 145, h: 39, text: "SAS" },
+    { type: "label", x: 100, y: 355, text: "◀ VERS DOCK B" },
+    { type: "label", x: 620, y: 605, text: "VERS DOCK E ▼" },
+  ],
+  zones: {
+    D_3: [114, 132, 211, 23],
+    D_2: [327, 132, 142, 23],
+    D_1: [470, 132, 357, 23],
+    D_9: [432, 216, 302, 61],
+    D_4: [787, 171, 40, 121],
+    D_5: [787, 295, 40, 120],
+    D_10: [432, 351, 302, 62],
+    D_8: [114, 517, 191, 38],
+    D_7: [464, 517, 147, 41],
+    D_6: [680, 517, 147, 41],
+  },
+};
+
+const DOCK_E = {
+  titre: "Dock E — Fond (mezz)",
+  w: 1000,
+  h: 245,
+  couleur: "#2196d9",
+  decors: [
+    { type: "box", x: 199, y: 10, w: 128, h: 40, text: "ESCALIER" },
+    { type: "box", x: 187, y: 202, w: 96, h: 25, text: "SAS" },
+    { type: "label", x: 60, y: 190, text: "◀ VERS DOCK" },
+  ],
+  zones: {
+    E_7: [114, 40, 25, 122],
+    E_5: [169, 55, 162, 27],
+    E_6: [169, 125, 162, 27],
+    E_1: [411, 12, 528, 22],
+    E_2: [411, 67, 528, 25],
+    E_3: [411, 135, 528, 25],
+    E_4: [549, 195, 390, 26],
+  },
+};
+
+const DOCK_F = {
+  titre: "Dock F — Fond RDC",
+  w: 1000,
+  h: 400,
+  couleur: "#2196d9",
+  decors: [
+    { type: "box", x: 114, y: 132, w: 126, h: 51, text: "ESCALIER" },
+    { type: "box", x: 368, y: 200, w: 467, h: 72, text: "ZONE DE CONTRÔLE" },
+    { type: "box", x: 279, y: 322, w: 503, h: 23, text: "TABLE DE CONTRÔLE" },
+    { type: "label", x: 170, y: 385, text: "PORTE D'ACCÈS — VERS DOCK" },
+    { type: "label", x: 760, y: 385, text: "PORTE D'ACCÈS — VERS COUR" },
+  ],
+  zones: {
+    F_1: [279, 134, 660, 26],
+    F_2: [914, 167, 25, 89],
+    F_3: [114, 224, 48, 105],
+  },
+};
+
+const DOCK_G = {
+  titre: "Dock G — RDC",
+  w: 1000,
+  h: 700,
+  couleur: "#4e8f8c",
+  decors: [
+    { type: "box", x: 735, y: 106, w: 196, h: 296, text: "DÉPÔT SAV" },
+  ],
+  zones: {
+    G_3: [67, 324, 573, 41],
+    G_4: [67, 552, 40, 70],
+    G_1: [347, 579, 347, 41],
+    G_2: [695, 565, 40, 105],
+  },
+};
+
+const DOCK_H = {
+  titre: "Dock H — RDC (visserie)",
+  w: 1000,
+  h: 700,
+  couleur: "#3a76c2",
+  decors: [
+    { type: "box", x: 268, y: 630, w: 137, h: 42, text: "ESCALIER" },
+    { type: "label", x: 200, y: 560, text: "◀ VERS DOCK" },
+    { type: "label", x: 430, y: 665, text: "◀ VERS DOCK B" },
+  ],
+  zones: {
+    H_6: [268, 186, 41, 233],
+    H_5: [347, 186, 41, 233],
+    H_4: [444, 186, 40, 233],
+    H_3: [485, 387, 132, 31],
+    H_2: [624, 387, 31, 82],
+    H_9: [268, 596, 56, 31],
+    H_8: [326, 547, 30, 80],
+    H_7: [356, 547, 33, 80],
+    H_1: [514, 644, 131, 31],
+  },
+};
+
+const DOCK_I = {
+  titre: "Dock I — Comptoir",
+  w: 1000,
+  h: 600,
+  couleur: "#e8a516",
+  decors: [
+    { type: "box", x: 295, y: 480, w: 162, h: 77, text: "SURSTOCK SOUS ESCALIER" },
+    { type: "label", x: 60, y: 545, text: "◀ VERS MAGASIN" },
+  ],
+  zones: {
+    I_11: [19, 192, 60, 227],
+    I_10: [102, 191, 58, 56],
+    I_9: [102, 248, 58, 55],
+    I_8: [102, 305, 58, 116],
+    I_13: [165, 181, 62, 240],
+    I_12: [229, 114, 267, 63],
+    I_1: [497, 114, 72, 292],
+    I_2: [632, 114, 72, 267],
+    I_3: [767, 114, 72, 267],
+    I_4: [898, 114, 71, 407],
+    I_5: [500, 522, 470, 33],
+    I_6: [265, 447, 191, 30],
+    I_7: [149, 507, 90, 61],
+  },
+};
+
+const DOCK_J = {
+  titre: "Dock J — Chambre froide",
+  w: 1000,
+  h: 560,
+  couleur: "#7a9cc9",
+  decors: [{ type: "label", x: 968, y: 460, text: "ENTRÉE ◀", vertical: false }],
+  zones: {
+    J_12: [79, 184, 381, 50],
+    J_6: [489, 184, 128, 50],
+    J_5: [629, 184, 336, 50],
+    J_13: [7, 249, 36, 223],
+    J_11: [100, 304, 286, 45],
+    J_10: [100, 350, 286, 45],
+    J_14: [389, 295, 37, 100],
+    J_8: [452, 304, 17, 211],
+    J_7: [472, 304, 38, 186],
+    J_3: [931, 239, 33, 105],
+    J_4: [647, 355, 30, 86],
+    J_2: [677, 355, 287, 86],
+    J_9: [7, 476, 460, 51],
+    J_1: [482, 476, 476, 51],
+  },
+};
+
+const DOCK_K = {
+  titre: "Dock K — Bureau",
+  w: 1000,
+  h: 600,
+  couleur: "#7a74c9",
+  decors: [
+    { type: "box", x: 192, y: 132, w: 98, h: 40, text: "BAIE BRASSAGE" },
+  ],
+  zones: {
+    K_1: [362, 132, 465, 40],
+    K_2: [218, 212, 609, 80],
+    K_3: [218, 341, 609, 40],
+    K_4: [218, 429, 609, 40],
+    K_5: [218, 519, 609, 40],
+    K_6: [114, 331, 38, 241],
+  },
+};
+
 export const PLANS_MAGASIN = {
   QC: {
     MAGASIN: {
@@ -256,7 +554,29 @@ export const PLANS_MAGASIN = {
       },
       entree: "Entrée magasin · Accueil",
     },
-    DOCK: { mezzanines: true },
+    DOCK: {
+      // Plan SVG « vraie salle » : une pièce par allée, comme les pages du
+      // plan papier. Chaque salle est MONOCHROME (salle.couleur), pas de
+      // légende de couleurs. La chaîne de mezzanines reste le repli.
+      svg: {
+        salles: [
+          DOCK_A,
+          DOCK_B,
+          DOCK_C,
+          DOCK_D,
+          DOCK_E,
+          DOCK_F,
+          DOCK_G,
+          DOCK_H,
+          DOCK_I,
+          DOCK_J,
+          DOCK_K,
+        ],
+        couleurs: {},
+        textesSombres: new Set(["I"]),
+      },
+      mezzanines: true,
+    },
   },
 };
 

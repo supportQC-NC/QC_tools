@@ -51,7 +51,11 @@ import {
   useRenommerInventaireLocalisationMutation,
 } from "../../slices/localisationInventaireApiSlice";
 import { useDeleteZoneSessionMutation } from "../../slices/inventaireZoneApiSlice";
-import { getPlanEmplacement } from "../../config/planMagasin";
+import {
+  getPlanEmplacement,
+  estCodeVitrine,
+  infoVitrine,
+} from "../../config/planMagasin";
 import PlanMagasinSvg from "../../components/Admin/PlanMagasinSvg";
 import { fmtNombreLarge } from "../../utils/format";
 import "./AdminLocalisationInventaireScreen.css";
@@ -903,13 +907,31 @@ const AdminLocalisationInventaireScreen = () => {
                       );
                     }
                     // Zones des DONNÉES absentes du plan SVG : rangées par
-                    // allée sous le plan (jamais rien de caché).
+                    // allée sous le plan (jamais rien de caché). Les VITRINES
+                    // (codes …_V<n>) sont posées dynamiquement sur le plan —
+                    // collées à leur rayon parent, ou dans la bande de repli
+                    // quand l'emplacement en a une : elles n'en font pas
+                    // partie. Une vitrine SANS rayon repéré NI bande de repli
+                    // (dock) reste listée ici.
+                    const aBandeRepli = svgCfg
+                      ? svgCfg.salles.some((s) => (s.bandes || []).length > 0)
+                      : false;
+                    const vitrinePosee = (code) => {
+                      if (!estCodeVitrine(code)) return false;
+                      if (aBandeRepli) return true;
+                      const i = infoVitrine(code);
+                      return svgCfg.salles.some(
+                        (s) => s.zones[i.parent] || s.zones[i.parentBase],
+                      );
+                    };
                     const horsSvg = svgCfg
                       ? empl.allees
                           .map((a) => ({
                             ...a,
                             zones: a.zones.filter(
-                              (z) => !codesSvg.has(z.zoneCode),
+                              (z) =>
+                                !codesSvg.has(z.zoneCode) &&
+                                !vitrinePosee(z.zoneCode),
                             ),
                           }))
                           .filter((a) => a.zones.length)
