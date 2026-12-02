@@ -93,23 +93,47 @@ const initiales = (nom) =>
 
 // ── Graphique rapidité × fiabilité ─────────────────────────────────────────
 // Un point par agent : X = articles/min (plus à droite = plus rapide),
-// Y = taux d'erreur combiné en % (plus BAS sur l'écran = plus d'erreurs —
-// le haut du graphique est donc le bon côté). Les lignes pointillées sont
-// les médianes : le quadrant haut-droit = rapides ET fiables.
-const ScatterAgents = ({ agents }) => {
+// Y = taux d'erreur combiné en % (axe STANDARD : plus haut = plus d'erreurs).
+// Le bon coin est donc en BAS À DROITE — les quatre quadrants, découpés par
+// les médianes, sont nommés sur le fond. La taille du point suit le volume
+// bipé, et chaque point porte le nom de l'agent (anti-collision simple).
+export const ScatterAgents = ({ agents }) => {
   const pts = agents.filter(
     (a) => a.articlesParMinute != null && a.totalArticles > 0,
   );
   if (pts.length < 2) return null;
-  const W = 640;
-  const H = 300;
-  const P = { l: 52, r: 18, t: 18, b: 40 };
+
+  const W = 760;
+  const H = 400;
+  const P = { l: 58, r: 20, t: 24, b: 52 };
+  const IW = W - P.l - P.r;
+  const IH = H - P.t - P.b;
+
+  // Pas « rond » (1/2/5 × 10^n) pour des graduations lisibles.
+  const pasRond = (max, nCible) => {
+    const brut = max / Math.max(1, nCible);
+    const p = Math.pow(10, Math.floor(Math.log10(brut || 1)));
+    const m = brut / p;
+    return (m > 5 ? 10 : m > 2 ? 5 : m > 1 ? 2 : 1) * p;
+  };
   const xs = pts.map((p) => p.articlesParMinute);
   const ys = pts.map((p) => p.tauxErreurCombine ?? 0);
-  const xMax = Math.max(...xs) * 1.15 || 1;
-  const yMax = Math.max(2, Math.max(...ys) * 1.3);
-  const X = (v) => P.l + (v / xMax) * (W - P.l - P.r);
-  const Y = (v) => P.t + (v / yMax) * (H - P.t - P.b);
+  // Domaine calé sur les données (petite marge), graduations « rondes »
+  // seulement jusqu'au max — pas de grand vide à droite du nuage.
+  const xMax = (Math.max(...xs) || 1) * 1.12;
+  const yMax = Math.max(1.5, Math.max(...ys) * 1.25);
+  const pasX = pasRond(xMax, 6);
+  const pasY = pasRond(yMax, 4);
+  const X = (v) => P.l + (v / xMax) * IW;
+  // Axe standard : 0 % d'erreur EN BAS, le taux monte vers le haut. Retraits
+  // internes : 24 px en bas et 12 px en haut, pour que les points extrêmes ne
+  // touchent ni l'axe ni les noms de quadrants écrits dans les coins.
+  const Y = (v) => P.t + 12 + (IH - 36) * (1 - v / yMax);
+  const ticksX = [];
+  for (let v = 0; v <= xMax + 1e-9; v += pasX) ticksX.push(Math.round(v * 100) / 100);
+  const ticksY = [];
+  for (let v = 0; v <= yMax + 1e-9; v += pasY) ticksY.push(Math.round(v * 100) / 100);
+
   const mediane = (arr) => {
     const s = [...arr].sort((a, b) => a - b);
     const m = Math.floor(s.length / 2);
@@ -117,73 +141,168 @@ const ScatterAgents = ({ agents }) => {
   };
   const mx = mediane(xs);
   const my = mediane(ys);
+
+  // Taille du point = volume bipé (aire ∝ lignes, bornée 6-14 px de rayon).
+  const volMax = Math.max(...pts.map((p) => p.totalArticles));
+  const rayon = (a) =>
+    6 + 8 * Math.sqrt((a.totalArticles || 0) / (volMax || 1));
+
+  // Nom court : « Nicolas Leroux » → « Nicolas L. »
+  const nomCourt = (nom) => {
+    const mots = String(nom || "?").split(/\s+/).filter(Boolean);
+    if (mots.length <= 1) return mots[0] || "?";
+    return `${mots[0]} ${mots[mots.length - 1][0].toUpperCase()}.`;
+  };
+
+  // Position des étiquettes : à droite du point (à gauche près du bord),
+  // puis anti-collision verticale — deux étiquettes qui se chevauchent sont
+  // écartées l'une sous l'autre.
+  const labels = pts
+    .map((a) => {
+      const r = rayon(a);
+      const cx = X(a.articlesParMinute);
+      const cy = Y(a.tauxErreurCombine ?? 0);
+      const texte = nomCourt(a.nom);
+      const wTexte = texte.length * 6.4;
+      const droite = cx + r + 6 + wTexte <= W - P.r;
+      return {
+        a,
+        cx,
+        cy,
+        r,
+        texte,
+        x: droite ? cx + r + 6 : cx - r - 6,
+        ancre: droite ? "start" : "end",
+        y: cy + 3.5,
+        wTexte,
+      };
+    })
+    .sort((l1, l2) => l1.y - l2.y);
+  for (let i = 1; i < labels.length; i += 1) {
+    const prev = labels[i - 1];
+    const cur = labels[i];
+    const x1 = prev.ancre === "start" ? prev.x : prev.x - prev.wTexte;
+    const x2 = cur.ancre === "start" ? cur.x : cur.x - cur.wTexte;
+    const seChevauchent =
+      Math.max(x1, x2) <
+      Math.min(
+        x1 + prev.wTexte,
+        x2 + cur.wTexte,
+      );
+    if (seChevauchent && cur.y - prev.y < 13) cur.y = prev.y + 13;
+  }
+
+  const quadrants = [
+    // [x, y, ancre, baseline, libellé, classe]
+    [W - P.r - 8, P.t + IH - 8, "end", "sc-q-bon", "RAPIDES & FIABLES"],
+    [P.l + 8, P.t + IH - 8, "start", "sc-q", "fiables mais lents"],
+    [W - P.r - 8, P.t + 14, "end", "sc-q", "rapides mais imprécis"],
+    [P.l + 8, P.t + 14, "start", "sc-q", "lents & imprécis"],
+  ];
+
   return (
     <div className="agents-scatter">
-      <div className="agents-scatter-titre">
-        Rapidité × fiabilité — le haut-droit est le bon coin
-      </div>
+      <div className="agents-scatter-titre">Rapidité × fiabilité</div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Rapidité × fiabilité">
+        {/* Fond du bon quadrant (bas-droit : rapide ET peu d'erreurs). */}
         <rect
-          x={P.l}
-          y={P.t}
-          width={W - P.l - P.r}
-          height={H - P.t - P.b}
-          className="sc-cadre"
+          x={X(mx)}
+          y={Y(my)}
+          width={W - P.r - X(mx)}
+          height={P.t + IH - Y(my)}
+          className="sc-zone-bonne"
         />
-        {/* Médianes : les 4 quadrants. */}
-        <line x1={X(mx)} y1={P.t} x2={X(mx)} y2={H - P.b} className="sc-med" />
+        {/* Grille discrète + graduations. */}
+        {ticksX.map((v) => (
+          <g key={`gx${v}`}>
+            <line x1={X(v)} y1={P.t} x2={X(v)} y2={P.t + IH} className="sc-grille" />
+            <text x={X(v)} y={P.t + IH + 16} textAnchor="middle" className="sc-grad">
+              {fmtCadence(v)}
+            </text>
+          </g>
+        ))}
+        {ticksY.map((v) => (
+          <g key={`gy${v}`}>
+            <line x1={P.l} y1={Y(v)} x2={W - P.r} y2={Y(v)} className="sc-grille" />
+            <text x={P.l - 8} y={Y(v) + 3.5} textAnchor="end" className="sc-grad">
+              {fmtCadence(v)} %
+            </text>
+          </g>
+        ))}
+        <rect x={P.l} y={P.t} width={IW} height={IH} className="sc-cadre" />
+
+        {/* Médianes : la frontière des quadrants. */}
+        <line x1={X(mx)} y1={P.t} x2={X(mx)} y2={P.t + IH} className="sc-med" />
         <line x1={P.l} y1={Y(my)} x2={W - P.r} y2={Y(my)} className="sc-med" />
-        <text x={W - P.r - 4} y={P.t + 12} textAnchor="end" className="sc-quadrant">
-          rapides &amp; fiables
-        </text>
-        {/* Axes. */}
-        <text x={(P.l + W - P.r) / 2} y={H - 8} textAnchor="middle" className="sc-axe">
-          Articles / min →
+        <text x={X(mx) + 4} y={P.t - 6} className="sc-med-lbl">
+          médiane {fmtCadence(mx)}/min
         </text>
         <text
-          x={14}
-          y={(P.t + H - P.b) / 2}
+          x={W - P.r - 4}
+          y={Y(my) - 5}
+          textAnchor="end"
+          className="sc-med-lbl"
+        >
+          médiane {fmtCadence(my)} %
+        </text>
+
+        {/* Noms des quadrants. */}
+        {quadrants.map(([x, y, ancre, classe, texte]) => (
+          <text key={texte} x={x} y={y} textAnchor={ancre} className={classe}>
+            {texte}
+          </text>
+        ))}
+
+        {/* Titres d'axes. */}
+        <text x={P.l + IW / 2} y={H - 10} textAnchor="middle" className="sc-axe">
+          Rapidité — articles bipés / min →
+        </text>
+        <text
+          x={16}
+          y={P.t + IH / 2}
           textAnchor="middle"
           className="sc-axe"
-          transform={`rotate(-90 14 ${(P.t + H - P.b) / 2})`}
+          transform={`rotate(-90 16 ${P.t + IH / 2})`}
         >
-          ← Taux d'erreur (%)
+          Taux d'erreur (%) ↑
         </text>
-        <text x={P.l - 6} y={P.t + 10} textAnchor="end" className="sc-grad">
-          0
-        </text>
-        <text x={P.l - 6} y={H - P.b} textAnchor="end" className="sc-grad">
-          {fmtCadence(Math.round(yMax * 10) / 10)}
-        </text>
-        <text x={P.l} y={H - P.b + 14} className="sc-grad">
-          0
-        </text>
-        <text x={W - P.r} y={H - P.b + 14} textAnchor="end" className="sc-grad">
-          {fmtCadence(Math.round(xMax * 10) / 10)}
-        </text>
-        {pts.map((a) => (
+
+        {/* Points (volume bipé = taille) puis étiquettes nominatives. */}
+        {labels.map((l) => (
           <g
-            key={String(a.user || a.nom)}
-            className={`sc-pt ${a.scoreEfficacite == null ? "sc-pt-horsclassement" : ""}`}
+            key={String(l.a.user || l.a.nom)}
+            className={`sc-pt ${
+              l.a.scoreEfficacite == null ? "sc-pt-horsclassement" : ""
+            }`}
           >
             <title>
-              {`${a.nom} · ${fmtCadence(a.articlesParMinute)} art/min · ${fmtCadence(
-                a.tauxErreurCombine ?? 0,
-              )} % d'erreurs (${a.totalArticles} lignes)${
-                a.scoreEfficacite == null ? " · volume insuffisant pour le classement" : ""
+              {`${l.a.nom}\n${fmtCadence(l.a.articlesParMinute)} articles/min · ${fmtCadence(
+                l.a.tauxErreurCombine ?? 0,
+              )} % d'erreurs\n${l.a.totalArticles} lignes bipées · ${
+                l.a.nbErreurs
+              } corrigée${l.a.nbErreurs > 1 ? "s" : ""} · ${
+                l.a.nbInconnus || 0
+              } code${l.a.nbInconnus > 1 ? "s" : ""} inconnu${
+                l.a.nbInconnus > 1 ? "s" : ""
+              }${
+                l.a.scoreEfficacite == null
+                  ? "\nVolume insuffisant pour le classement"
+                  : `\nScore : ${l.a.scoreEfficacite}/100`
               }`}
             </title>
-            <circle
-              cx={X(a.articlesParMinute)}
-              cy={Y(a.tauxErreurCombine ?? 0)}
-              r={7}
-            />
-            <text x={X(a.articlesParMinute)} y={Y(a.tauxErreurCombine ?? 0) - 11} textAnchor="middle">
-              {initiales(a.nom)}
+            <circle cx={l.cx} cy={l.cy} r={l.r} />
+            <text x={l.x} y={l.y} textAnchor={l.ancre} className="sc-nom">
+              {l.texte}
             </text>
           </g>
         ))}
       </svg>
+      <div className="agents-scatter-legende">
+        Chaque point est un agent — <b>taille du point = volume bipé</b> ; les
+        pointillés sont les médianes de l'équipe ; le coin vert (bas-droit) =
+        rapide et peu d'erreurs. Un point estompé n'a pas le volume minimum
+        pour être classé. Survolez un point pour le détail.
+      </div>
     </div>
   );
 };

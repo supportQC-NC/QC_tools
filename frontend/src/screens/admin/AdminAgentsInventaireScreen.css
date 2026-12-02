@@ -511,27 +511,51 @@
 }
 .agents-scatter svg {
   width: 100%;
-  max-width: 760px;
+  max-width: 860px;
   height: auto;
   display: block;
+  margin: 0 auto;
 }
 .agents-scatter .sc-cadre {
   fill: transparent;
   stroke: var(--border);
 }
+/* Le bon quadrant (bas-droit) : un voile vert très léger, nommé en toutes
+   lettres — jamais la couleur seule. */
+.agents-scatter .sc-zone-bonne {
+  fill: rgba(74, 222, 128, 0.07);
+}
+.agents-scatter .sc-grille {
+  stroke: var(--border);
+  opacity: 0.45;
+}
 .agents-scatter .sc-med {
   stroke: var(--text-muted);
-  stroke-dasharray: 4 4;
-  opacity: 0.5;
+  stroke-dasharray: 5 4;
+  stroke-width: 1.4;
+  opacity: 0.75;
 }
-.agents-scatter .sc-quadrant {
+.agents-scatter .sc-med-lbl {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-style: italic;
+}
+.agents-scatter .sc-q {
+  fill: var(--text-muted);
+  font-size: 10.5px;
+  font-style: italic;
+  opacity: 0.8;
+}
+.agents-scatter .sc-q-bon {
   fill: #4ade80;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 .agents-scatter .sc-axe {
   fill: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .agents-scatter .sc-grad {
   fill: var(--text-muted);
@@ -539,18 +563,34 @@
 }
 .agents-scatter .sc-pt circle {
   fill: var(--admin-accent, #4da6ff);
-  opacity: 0.85;
+  fill-opacity: 0.8;
+  stroke: var(--bg-secondary);
+  stroke-width: 2;
 }
-.agents-scatter .sc-pt text {
+.agents-scatter .sc-pt:hover circle {
+  fill-opacity: 1;
+}
+.agents-scatter .sc-pt .sc-nom {
   fill: var(--text-primary);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--bg-secondary);
+  stroke-width: 3px;
 }
 .agents-scatter .sc-pt-horsclassement circle {
-  opacity: 0.3;
+  fill-opacity: 0.25;
 }
-.agents-scatter .sc-pt-horsclassement text {
-  opacity: 0.5;
+.agents-scatter .sc-pt-horsclassement .sc-nom {
+  opacity: 0.55;
+}
+.agents-scatter-legende {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.agents-scatter-legende b {
+  color: var(--text-secondary);
 }
 
 /* ── Score d'efficacité ─────────────────────────────────────────────────── */
