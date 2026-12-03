@@ -579,3 +579,99 @@
   height: clamp(9px, 0.8vw, 12px);
   border-radius: 50%;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   L'écran sert AUSSI à suivre l'avancement depuis un téléphone (demande
+   client) : même langage que le mur d'affichage, mais tout passe en une
+   colonne, l'anneau devient le « héros » centré et le bandeau se compacte.
+   Les clamp() retombent déjà d'eux-mêmes sur leurs minima en petite largeur :
+   ce bloc ne retouche que la STRUCTURE — ne rien changer au rendu TV. */
+@media (max-width: 768px) {
+  .suivi-inv {
+    padding: 12px 10px 32px;
+    gap: 12px;
+  }
+
+  /* Plein écran sur téléphone (Android — l'iPhone ne le propose pas) : même
+     compacité que la page. */
+  .suivi-inv.si-fs {
+    padding: 12px 10px 32px;
+  }
+
+  .si-topbar {
+    gap: 8px;
+  }
+
+  .si-topbar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Même hauteur tactile que les <button> (règle globale 44px de index.css),
+     que le lien « Récap zones » ne suit pas tout seul. */
+  .si-fs-btn {
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  /* L'anneau en héros : centré, un peu plus grand que son minimum de mur
+     (sur un téléphone c'est LE chiffre qu'on vient chercher). */
+  .si-global {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .si-ring {
+    width: clamp(150px, 48vw, 200px);
+  }
+
+  .si-global-infos {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .si-session-nom,
+  .si-global-detail {
+    text-align: center;
+  }
+
+  .si-statuts {
+    justify-content: center;
+    row-gap: 6px;
+  }
+
+  .si-eta {
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Boutons en icône seule : le title et l'aria-label restent, le libellé
+     n'apporte rien sur 4 cm de large. */
+  .si-fs-btn-txt {
+    display: none;
+  }
+
+  .si-fs-btn {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  /* Le téléphone affiche déjà l'heure dans sa barre d'état : l'horloge du
+     mur d'affichage est redondante ici. */
+  .si-horloge {
+    display: none;
+  }
+
+  /* Une colonne FRANCHE : les minmax() des grilles laissent parfois passer
+     deux colonnes sur les grands téléphones, trop étroites pour les noms
+     d'agents et les libellés de zones. */
+  .si-empl-grid,
+  .si-top-grid,
+  .si-live-grid {
+    grid-template-columns: 1fr;
+  }
+}

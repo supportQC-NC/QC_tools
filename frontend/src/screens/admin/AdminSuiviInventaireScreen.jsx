@@ -404,12 +404,15 @@ const AdminSuiviInventaireScreen = () => {
           <Horloge className="si-horloge" />
           {/* Bascule vers le Récap par zone SANS quitter le plein écran :
               navigation react-router, le documentElement reste fullscreen. */}
+          {/* Sur téléphone (≤ 480 px) ces deux boutons passent en icône seule
+              (le libellé est masqué en CSS, le title reste). */}
           <Link
             className="si-fs-btn"
             to="/admin/recap-zones"
             title="Basculer sur le Récap par zone (le plein écran est conservé)"
+            aria-label="Récap zones"
           >
-            <HiViewGrid /> Récap zones
+            <HiViewGrid /> <span className="si-fs-btn-txt">Récap zones</span>
           </Link>
           <button
             className="si-fs-btn"
@@ -419,9 +422,14 @@ const AdminSuiviInventaireScreen = () => {
                 ? "Quitter le plein écran (Échap)"
                 : "Afficher en plein écran (pour un écran mural)"
             }
+            aria-label={
+              fullscreen ? "Quitter le plein écran" : "Plein écran"
+            }
           >
             {fullscreen ? <HiX /> : <HiArrowsExpand />}
-            {fullscreen ? "Quitter" : "Plein écran"}
+            <span className="si-fs-btn-txt">
+              {fullscreen ? "Quitter" : "Plein écran"}
+            </span>
           </button>
         </div>
       </div>
