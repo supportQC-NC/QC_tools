@@ -341,9 +341,15 @@ export const construireLignes = async (entreprise, lignesDat) => {
   // de 6 : aucune ligne ne dépasse seule, le total si — les deux portent X).
   const counts = new Map();
   const sommes = new Map();
-  entries.forEach((e) => {
+  // N° de lignes par article : la fiche imprime, SOUS le « D », les numéros
+  // des AUTRES lignes du même article (demande client du 03/12/2026) — le
+  // contrôleur retrouve le reste du comptage sans balayer la fiche.
+  const lignesParDup = new Map();
+  entries.forEach((e, i) => {
     counts.set(e.dupKey, (counts.get(e.dupKey) || 0) + 1);
     sommes.set(e.dupKey, (sommes.get(e.dupKey) || 0) + (Number(e.qte) || 0));
+    if (!lignesParDup.has(e.dupKey)) lignesParDup.set(e.dupKey, []);
+    lignesParDup.get(e.dupKey).push(i + 1);
   });
 
   // 3) Construction des lignes + flags
@@ -408,6 +414,14 @@ export const construireLignes = async (entreprise, lignesDat) => {
       // fiche (« CODE BIPÉ ») et à l'écran, à côté du GENCODE du catalogue.
       codeScanne: e.code,
       att: flags.join(" "),
+      // Doublon : les n° des AUTRES lignes du même article (« 3/17 »),
+      // imprimés sous le D. Vide hors doublon.
+      doublonAvec: estDoublon
+        ? lignesParDup
+            .get(e.dupKey)
+            .filter((n) => n !== i + 1)
+            .join("/")
+        : "",
       designation: e.designation,
       reference: e.reference,
       qte: e.qte,
@@ -612,6 +626,7 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
   drawHeader();
 
   const designCol = COLS.find((c) => c.key === "designation");
+  const attCol = COLS.find((c) => c.key === "att");
 
   rows.forEach((r) => {
     // Police posée AVANT la mesure : heightOfString mesure avec la police
@@ -628,12 +643,24 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
     // et toutes les lignes sortaient à 18 pt.
     const designDeborde =
       design && doc.widthOfString(design) > designCol.w - 4;
-    const h = designDeborde
+    let h = designDeborde
       ? Math.max(
           rowH,
           Math.ceil(doc.heightOfString(design, { width: designCol.w - 4 })) + 9,
         )
       : rowH;
+    // Doublon : les n° des autres lignes du même article s'impriment SOUS le
+    // D (en petit) — la ligne grandit pour les loger, retours à la ligne
+    // compris quand l'article est compté sur beaucoup de lignes.
+    let dupH = 0;
+    if (r.doublonAvec) {
+      doc.fontSize(6);
+      dupH = Math.ceil(
+        doc.heightOfString(String(r.doublonAvec), { width: attCol.w - 4 }),
+      );
+      doc.fontSize(7.5);
+      h = Math.max(h, 13 + dupH + 4);
+    }
 
     // Une ligne INCONNUE (A) est suivie d'une ligne VIERGE de correction : on
     // réserve la place des deux d'un coup pour qu'elles ne soient jamais
@@ -683,6 +710,15 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
             align: c.align,
             lineBreak: false,
           });
+        // Sous le « D » : les n° des autres lignes du même article
+        // (« 3/17 »), en petit — la hauteur `h` a été calculée pour eux.
+        if (c.key === "att" && r.doublonAvec) {
+          doc.fontSize(6).text(String(r.doublonAvec), x + 2, y + 13, {
+            width: c.w - 4,
+            align: c.align,
+          });
+          doc.fontSize(7.5);
+        }
       }
       x += c.w;
     });
@@ -706,7 +742,7 @@ export const ecrirePDF = async ({ header, rows, outPath, legende }) => {
   // passer sur deux lignes — l'encadré suit, au lieu de laisser déborder.
   const legTexte =
     legende ||
-    "   A = Article inconnu | X = Surplus de stock | D = Doublon | AJ = Bipage d'ajout (zone complétée) | R = Renvoi (code bipé → fiche active) | Grisé = Contrôle prioritaire";
+    "   A = Article inconnu | X = Surplus de stock | D = Doublon (n° des autres lignes du même article sous le D) | AJ = Bipage d'ajout (zone complétée) | R = Renvoi (code bipé → fiche active) | Grisé = Contrôle prioritaire";
   doc.font("Helvetica").fontSize(7.5);
   const legH = Math.max(
     20,

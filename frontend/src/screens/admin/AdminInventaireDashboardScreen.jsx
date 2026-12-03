@@ -710,16 +710,19 @@ const AdminInventaireDashboardScreen = () => {
         lien: "/admin/suivi-bipage",
       });
     }
-    const reprises = (agents.data?.agents || []).reduce(
-      (s, a) => s + (a.zonesReprises || 0),
-      0,
-    );
+    // Zones RE-BIPÉES EN AJOUT après leur dépôt : des articles avaient été
+    // oubliés au premier passage. Compté sur les zones (nbComplements), pas
+    // en sommant les compteurs par agent — une zone à plusieurs bipeurs
+    // sortait sinon deux fois.
+    const reprises = (agents.data?.zones || []).filter(
+      (z) => (z.nbComplements || 0) > 0,
+    ).length;
     if (reprises) {
       liste.push({
         cle: "reprises",
-        texte: `${reprises} zone${reprises > 1 ? "s" : ""} complétée${
+        texte: `${reprises} zone${reprises > 1 ? "s" : ""} re-bipée${
           reprises > 1 ? "s" : ""
-        } par un autre agent (références oubliées)`,
+        } en ajout : des articles avaient été oubliés au 1er passage`,
         lien: "/admin/agents-inventaire",
       });
     }
@@ -852,6 +855,9 @@ const AdminInventaireDashboardScreen = () => {
             </span>
           ))}
         </div>
+        {/* Bandeau de statut : projection de fin + objectif côte à côte sur
+            écran large — les deux phrases que le hero doit faire retenir. */}
+        <div className="invd-hero-strips">
         {/* Projection de fin : LE chiffre mobilisateur sur un écran partagé.
             Rythme = zones complètes des 7 derniers jours (voir le useMemo). */}
         {eta && (
@@ -925,6 +931,7 @@ const AdminInventaireDashboardScreen = () => {
             )}
           </p>
         )}
+        </div>
       </header>
 
       {/* ── À surveiller : les anomalies du moment, avec le lien qui va bien ── */}
@@ -944,7 +951,7 @@ const AdminInventaireDashboardScreen = () => {
       {/* ── Compteurs principaux, en TROIS familles : où en est-on, combien a
           été produit, quelle en est la qualité. Huit cartes identiques en rang
           d'oignons se lisaient mal — trois groupes racontent une histoire. ── */}
-      <div className="invd-kpi-groupe">
+      <div className="invd-kpi-groupe invd-kpi-groupe-avancement">
         <h3 className="invd-groupe">Avancement</h3>
         <div className="invd-kpis">
           <Kpi
@@ -999,7 +1006,7 @@ const AdminInventaireDashboardScreen = () => {
         </div>
       </div>
 
-      <div className="invd-kpi-groupe">
+      <div className="invd-kpi-groupe invd-kpi-groupe-volume">
         <h3 className="invd-groupe">Volume</h3>
         <div className="invd-kpis">
           <Kpi
@@ -1061,7 +1068,7 @@ const AdminInventaireDashboardScreen = () => {
         </div>
       </div>
 
-      <div className="invd-kpi-groupe">
+      <div className="invd-kpi-groupe invd-kpi-groupe-qualite">
         <h3 className="invd-groupe">Qualité</h3>
         <div className="invd-kpis">
           <Kpi
@@ -1224,7 +1231,7 @@ const AdminInventaireDashboardScreen = () => {
             partagé, c'est la carte qui motive — le podium global vit sur
             l'écran Agents, ici c'est la photo de la journée. ── */}
         {aujourdhui.top.length > 0 && (
-          <section className="invd-carte">
+          <section className="invd-carte invd-carte-large invd-carte-topjour">
             <header className="invd-carte-tete">
               <h2>Top du jour</h2>
               <Link to="/admin/agents-inventaire" className="invd-carte-lien">

@@ -1073,3 +1073,111 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+/* ── Polish « corporate » (03/12/2026) ──────────────────────────────────── */
+
+/* Bandeau de statut du hero : ETA + objectif côte à côte sur écran large,
+   empilés en dessous — deux cellules d'un même filet. */
+.invd-hero-strips {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--invd-ligne);
+}
+@media (min-width: 980px) {
+  .invd-hero-strips {
+    grid-template-columns: 1fr 1fr;
+  }
+  .invd-hero-strips .invd-hero-eta + .invd-hero-eta {
+    border-left: 1px solid var(--invd-ligne);
+  }
+}
+.invd-hero-strips .invd-hero-eta {
+  border-top: none;
+}
+.invd-hero-strips .invd-hero-eta + .invd-hero-eta {
+  border-top: 1px solid var(--invd-ligne);
+}
+@media (min-width: 980px) {
+  .invd-hero-strips .invd-hero-eta + .invd-hero-eta {
+    border-top: none;
+  }
+}
+
+/* Légende de l'anneau : calée dans le hero, au-dessus du bandeau de statut. */
+.invd-hero-anneau-legende {
+  padding: 0 24px 12px;
+}
+
+/* Sous-ligne de KPI : SOUS la valeur (colonne 2), une seule ligne, ellipse —
+   sans le placement explicite elle tombait sous l'icône et se repliait. */
+.invd-kpi-sous {
+  grid-column: 2;
+  grid-row: 3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Accent de famille : un marqueur coloré devant le titre du groupe, décliné
+   sur la pastille d'icône NEUTRE des cellules — la famille se reconnaît d'un
+   balayage. Les tons ok/warn gardent leur couleur (l'état prime). */
+.invd-kpi-groupe .invd-groupe::before {
+  content: "";
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--admin-primary);
+}
+.invd-kpi-groupe-avancement .invd-groupe::before {
+  background: #4da6ff;
+}
+.invd-kpi-groupe-volume .invd-groupe::before {
+  background: #8b5cf6;
+}
+.invd-kpi-groupe-qualite .invd-groupe::before {
+  background: #f59e0b;
+}
+.invd-kpi-groupe-volume .invd-kpi:not(.invd-kpi-ok):not(.invd-kpi-warn) .invd-kpi-ico {
+  color: #a78bfa;
+  background: rgba(139, 92, 246, 0.14);
+}
+.invd-kpi-groupe-qualite .invd-kpi:not(.invd-kpi-ok):not(.invd-kpi-warn) .invd-kpi-ico {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+/* Top du jour : podium HORIZONTAL pleine largeur — trois tuiles égales,
+   l'or légèrement mis en avant. */
+.invd-carte-topjour .invd-topjour {
+  flex-direction: row;
+  gap: 12px;
+}
+.invd-carte-topjour .invd-topjour li {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 16px;
+}
+.invd-carte-topjour .invd-topjour li:first-child {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 204, 21, 0.07),
+    transparent 70%
+  );
+}
+.invd-carte-topjour .invd-topjour-rang {
+  font-size: 20px;
+}
+.invd-carte-topjour .invd-topjour-nom {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .invd-carte-topjour .invd-topjour {
+    flex-direction: column;
+  }
+}
