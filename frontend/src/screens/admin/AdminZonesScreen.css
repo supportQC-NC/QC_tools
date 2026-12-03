@@ -663,3 +663,108 @@
     width: 100%;
   }
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Suivi d'inventaire depuis un téléphone : la carte de génération, la barre
+   d'outils et les modales passent en colonne ; le tableau (11 colonnes, EAN en
+   nowrap) défile DANS son conteneur — la page ne défile jamais latéralement.
+   Les @media 720/640 existants (import-row en colonne, form-grid 1 colonne)
+   restent tels quels : ce bloc complète, il ne les répète pas. */
+@media (max-width: 768px) {
+  .admin-zones {
+    gap: 12px;
+  }
+
+  .import-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  /* Titre + trigramme l'un sous l'autre : côte à côte ils se battent pour
+     la largeur et le nom complet de la société se coupe. */
+  .import-card-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* Stats, actions et recherche empilées : chacune garde toute la largeur. */
+  .admin-zones-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .zones-stats {
+    gap: 8px;
+  }
+
+  /* Les 3 compteurs se partagent la ligne au lieu d'imposer leurs 90px. */
+  .stat-card {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .search-box {
+    width: 100%;
+  }
+
+  .search-box input {
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* Le conteneur du tableau porte déjà overflow:auto : on resserre juste les
+     cellules pour limiter la largeur à faire défiler. */
+  .admin-table thead th,
+  .admin-table tbody td {
+    padding: 8px 10px;
+  }
+
+  /* Cases à cocher de sélection : 15px est trop petit pour le pouce. */
+  .select-cell input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Modales quasi plein écran : l'en-tête et le pied restent visibles, seul
+     le contenu défile (formulaire d'ajout + clavier virtuel). */
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-box {
+    max-height: calc(100vh - 20px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal-content {
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Boutons empilés (l'import-row l'est déjà depuis le @media 720px) :
+     centrer leur contenu pour qu'ils lisent comme des boutons pleine largeur,
+     pas comme des lignes de texte. */
+  .import-row .btn-primary,
+  .import-row .btn-secondary,
+  .import-row .btn-danger {
+    justify-content: center;
+  }
+
+  .zones-toolbar-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .zones-toolbar-actions .btn-primary,
+  .zones-toolbar-actions .btn-secondary,
+  .zones-toolbar-actions .btn-link {
+    justify-content: center;
+  }
+
+  .stat-value {
+    font-size: 18px;
+  }
+}

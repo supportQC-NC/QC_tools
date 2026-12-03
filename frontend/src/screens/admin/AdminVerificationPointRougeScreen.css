@@ -496,3 +496,90 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Écran de SAISIE terrain : sur téléphone l'agent bipe d'une main et valide
+   du pouce — champ de scan puis bouton en dessous, actions empilées pleine
+   largeur. Les acquis globaux (sidebar overlay, boutons/inputs 44px) viennent
+   d'index.css : ici on ne touche qu'à la structure, jamais au rendu desktop. */
+@media (max-width: 768px) {
+  .verif-pr {
+    padding: 12px 10px 40px;
+  }
+
+  .vpr-stats {
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+
+  .vpr-allees {
+    padding: 10px 12px;
+  }
+
+  /* Le champ de scan au-dessus, le bouton « Vérifier / Choisir le rayon » en
+     dessous PLEINE LARGEUR : c'est l'action que le pouce cherche après
+     chaque bip — son padding horizontal seul ne fait pas une hauteur
+     tactile une fois sorti du flex en ligne. */
+  .vpr-scan {
+    flex-direction: column;
+  }
+
+  .vpr-search {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .vpr-btn-verifier {
+    min-height: 48px;
+    padding: 12px 16px;
+  }
+
+  .vpr-resultat {
+    padding: 14px 12px;
+  }
+
+  /* Verdict : « Conforme » et « autre quantité » empilés pleine largeur —
+     deux boutons côte à côte sous un pouce, c'est le mauvais qui part. */
+  .vpr-actions,
+  .vpr-ajout-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .vpr-btn-conforme,
+  .vpr-btn-ajout,
+  .vpr-btn-annuler {
+    justify-content: center;
+  }
+
+  /* Formulaire de rattrapage : un champ par ligne, pleine largeur. */
+  .vpr-ajout-champs {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .vpr-ajout-champs label {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .vpr-rayon {
+    padding: 10px 12px;
+  }
+
+  /* « Changer de rayon » (et les choix MAGASIN/DOCK d'un code ambigu) en
+     pleine largeur sous le chip : plus simple à viser. */
+  .vpr-btn-rayon {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Les lignes de bipage du verdict se replient (zone, quantité, agent)
+     plutôt que de déborder. */
+  .vpr-lignes li {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}

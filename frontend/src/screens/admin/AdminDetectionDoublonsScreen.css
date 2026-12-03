@@ -89,3 +89,24 @@
 .dd-liens {
   margin-top: 4px;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   La coque de listing (zr-*) porte ses règles mobiles dans
+   AdminZonesRetoucheesScreen.css, partagée par les trois listings ; ici
+   seulement ce qui est propre à l'écran : le bandeau de zone repliable. */
+@media (max-width: 768px) {
+  /* Les stats de la zone (doublons · lignes en trop · unités) passent SOUS le
+     code au lieu d'être poussées à droite : le bandeau s'étire sur toute la
+     largeur du tableau (7 colonnes), et à droite elles n'étaient visibles
+     qu'après un défilement horizontal. */
+  .dd-zone-stats {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  /* Désignations plus courtes : c'est elles qui dictent la largeur totale à
+     faire défiler — le title (infobulle) garde le texte complet. */
+  .dd-design {
+    max-width: 220px;
+  }
+}

@@ -348,3 +348,46 @@
   font-size: 40px;
   opacity: 0.5;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Consultation des bilans depuis un téléphone : cartes et actions en colonne.
+   Les deux tableaux gardent TOUTES leurs colonnes et défilent dans
+   .invb-table-wrap (déjà en overflow-x: auto) — la page, elle, ne défile
+   jamais en largeur. Rien ne change au rendu desktop. */
+@media (max-width: 768px) {
+  .invb-screen {
+    padding: 12px 4px 32px;
+    gap: 12px;
+  }
+
+  .invb-carte {
+    padding: 12px;
+  }
+
+  /* Inventaire actif : infos puis boutons empilés pleine largeur —
+     « Clôturer l'inventaire » ne doit pas se retrouver collé à « Figer le
+     bilan » sous un pouce. */
+  .invb-actif {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .invb-actions {
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .invb-btn {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Cellules resserrées : moins de défilement horizontal à faire dans les
+     tableaux, sans toucher aux colonnes. */
+  .invb-table th,
+  .invb-table td {
+    padding: 7px 8px;
+  }
+}

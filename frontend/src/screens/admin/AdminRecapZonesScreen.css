@@ -653,3 +653,77 @@
   color: #c084fc;
   background: rgba(155, 89, 201, 0.14);
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Le récap sert AUSSI à suivre l'inventaire depuis un téléphone (demande
+   client). ⚠️ L'écran reste avant tout une borne iPad/TV : les règles qui
+   REPLIENT la structure sont scopées :not(.rz-fs) — un iPad en portrait fait
+   exactement 768 px et déclencherait ce bloc en plein écran. Le mode borne
+   garde donc son rendu à l'identique (clamp() et .rz-fs plus spécifiques). */
+@media (max-width: 768px) {
+  .recap-zones:not(.rz-fs) {
+    padding: 12px 10px 32px;
+  }
+
+  /* En-tête sur deux lignes : le titre, puis la rangée d'actions pleine
+     largeur (pastille direct, lien Suivi, rafraîchir, plein écran). */
+  .recap-zones:not(.rz-fs) .rz-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .recap-zones:not(.rz-fs) .rz-header-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Même hauteur tactile que les <button> (règle globale 44px d'index.css),
+     que le lien « Suivi inventaire » (une ancre) ne suit pas tout seul. */
+  .recap-zones:not(.rz-fs) .rz-fs-btn {
+    min-height: 44px;
+  }
+
+  .recap-zones:not(.rz-fs) .rz-summary {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .recap-zones:not(.rz-fs) .rz-counts {
+    gap: 8px;
+  }
+
+  /* La recherche prend toute la largeur sous les chips de filtre. */
+  .recap-zones:not(.rz-fs) .rz-toolbar-right {
+    width: 100%;
+  }
+
+  .recap-zones:not(.rz-fs) .rz-search {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Boutons en icône seule : le title reste l'explication complète, le
+     libellé ne tient pas sur 4 cm de large. Aucune borne ne fait 480 px de
+     large : pas besoin du garde :not(.rz-fs) ici. */
+  .rz-fs-btn-txt {
+    display: none;
+  }
+
+  .rz-fs-btn {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  /* Une colonne FRANCHE de cartes et de barres d'emplacement : le minmax()
+     laisse parfois passer deux colonnes trop étroites pour les libellés.
+     Le mode borne garde son propre minmax (.rz-fs .rz-grid, plus
+     spécifique, l'emporte sur cette règle). */
+  .rz-grid,
+  .rz-empl-bars {
+    grid-template-columns: 1fr;
+  }
+}

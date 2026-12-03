@@ -851,8 +851,11 @@
   white-space: nowrap;
 }
 
-/* ── Petits écrans : le hero empile, l'anneau passe sous le titre ────────── */
-@media (max-width: 720px) {
+/* ── Petits écrans : le hero empile, l'anneau passe sous le titre ──────────
+   (04/12/2026 : seuil aligné de 720 sur 768px — le point de bascule de la
+   sidebar dans index.css — pour que la page et le menu changent de mode
+   ensemble ; rien ne change au-dessus de 768px.) */
+@media (max-width: 768px) {
   .invd-screen {
     padding: 14px 14px 36px;
   }
@@ -1176,8 +1179,68 @@
   text-overflow: ellipsis;
   max-width: 100%;
 }
-@media (max-width: 720px) {
+@media (max-width: 768px) {
   .invd-carte-topjour .invd-topjour {
     flex-direction: column;
+  }
+}
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Suivi de l'inventaire depuis un téléphone (demande client). Le bloc
+   « Petits écrans » plus haut couvre déjà l'essentiel — hero empilé, anneau
+   réduit, KPI en minmax(150px), tuiles qui se replient et tableaux qui
+   défilent DANS leur carte (.invd-carte { overflow-x: auto }) — et son seuil
+   a été aligné sur 768px. Ici : seulement ce qui manquait encore. Structure
+   uniquement, rien ne change au-dessus de 768px. */
+@media (max-width: 768px) {
+  /* Légende de l'anneau : alignée à droite sur grand écran (sous l'anneau),
+     centrée quand l'anneau passe sous le titre ; padding calé sur celui du
+     hero réduit (16px). */
+  .invd-hero-anneau-legende {
+    justify-content: center;
+    padding: 0 16px 12px;
+  }
+
+  /* % central : l'anneau tombe à 100px — à 28px le chiffre mordait sur les
+     arcs intérieurs. */
+  .invd-ring-centre b {
+    font-size: 24px;
+  }
+
+  /* Les phrases ETA / objectif passent sur plusieurs lignes : l'icône reste
+     calée sur la première au lieu de flotter au milieu du paragraphe. */
+  .invd-hero-eta {
+    align-items: flex-start;
+  }
+  .invd-hero-eta svg {
+    margin-top: 2px;
+  }
+
+  /* Colonnes DOCK / MAGASIN (zones retouchées) : le minmax(340px) déborde
+     d'un écran de téléphone — une colonne, et chaque emplacement fait
+     défiler SA table ; la page, elle, ne défile jamais horizontalement. */
+  .invd-empl-grille {
+    grid-template-columns: 1fr;
+  }
+  .invd-empl {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  /* KPI en UNE colonne franche : à deux colonnes les montants valorisés
+     (« −1 234 567 F », nowrap + overflow hidden sur la cellule) sortaient
+     tronqués — un chiffre coupé est un chiffre faux. */
+  .invd-kpis {
+    grid-template-columns: 1fr;
+  }
+  .invd-kpi-val {
+    font-size: 22px;
+  }
+
+  /* En-tête de carte : le lien-pilule (« Importer (Progression) ») passe
+     sous le titre au lieu de l'écraser. */
+  .invd-carte-tete {
+    flex-wrap: wrap;
   }
 }

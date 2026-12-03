@@ -1354,3 +1354,112 @@
     transition: none;
   }
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   L'inventaire se suit AUSSI depuis un téléphone (demande client) : tout passe
+   en une colonne et les modales prennent l'écran, sans toucher au rendu
+   desktop. Le bloc 720px plus haut gère déjà bip-row, prog-cards,
+   filter-select et la légende : on COMPLÈTE, on ne redouble pas. */
+@media (max-width: 768px) {
+  /* Barre de session en colonne : le nom de l'inventaire d'abord, les deux
+     boutons (ZIP, Historique) se partagent la ligne du dessous. */
+  .session-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+  }
+
+  .session-actions .btn-secondary {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Cartes : les gros paddings desktop mangent la largeur du téléphone. */
+  .bip-card,
+  .prog-global,
+  .prog-bars,
+  .prog-types {
+    padding: 14px;
+  }
+
+  /* `min-width: 260px` / `190px` forceraient la page à déborder sous ~300px
+     de contenu utile : les cartes prennent simplement la largeur restante. */
+  .prog-global,
+  .prog-bars {
+    min-width: 0;
+  }
+
+  /* Filtres du tableau : sélecteur et recherche en pleine largeur, empilés —
+     le compteur et la légende suivent sur leurs propres lignes. */
+  .zones-filtres .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-prog .search-box {
+    max-width: none;
+  }
+
+  /* Tableau des zones (8 colonnes) : il garde sa largeur lisible et défile
+     DANS son conteneur — la page, elle, ne défile jamais horizontalement. */
+  .admin-prog-table-container {
+    overflow-x: auto;
+  }
+
+  .admin-prog-table-container .admin-table {
+    min-width: 640px;
+  }
+
+  /* Modales (init, désignation d'agent, annulation, historique) : quasi plein
+     écran, contenu scrollable pour que le pied de modale reste atteignable
+     même clavier ouvert. */
+  .admin-prog .modal-backdrop {
+    padding: 12px;
+  }
+
+  .admin-prog .modal-box,
+  .admin-prog .modal-box.modal-large,
+  .admin-prog .modal-box.modal-agent {
+    max-width: calc(100vw - 24px);
+  }
+
+  .admin-prog .modal-content {
+    padding: 14px;
+    max-height: calc(100vh - 170px);
+    max-height: calc(100dvh - 170px);
+  }
+
+  .admin-prog .modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .admin-prog .modal-footer button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Zone de danger : le bouton sous son explication, en pleine largeur —
+     mieux qu'un bouton orphelin poussé hors écran par le texte. */
+  .danger-zone-row .btn-danger-outline {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Une colonne FRANCHE pour les types de zone : le minmax(220px) laisse
+     parfois passer deux colonnes trop étroites sur les grands téléphones. */
+  .prog-types-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Champs proformas de la modale d'init (Du / au / Clients) : empilés en
+     pleine largeur — trois champs côte à côte ne tiennent pas sur 4 cm. */
+  .init-proformas-champs label {
+    flex: 1 1 100%;
+  }
+
+  .init-proformas-champs input {
+    width: 100%;
+  }
+}

@@ -1575,3 +1575,111 @@
   font-weight: 800;
   letter-spacing: 0.08em;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   COMPLÉMENT des deux @media existants (720 px : allées, suggestions et
+   voisins ; 900 px : grille « plan réel » en colonne) — on ne retouche ici
+   QUE ce qu'ils ne couvrent pas : paddings, sélecteur d'inventaire,
+   recherche, synthèse, bascule de vues et plan SVG. Le plan de salle garde
+   une largeur lisible et défile horizontalement DANS son conteneur : la
+   page ne défile jamais en largeur. */
+@media (max-width: 768px) {
+  .loc-inv {
+    padding: 12px 8px 48px;
+  }
+
+  /* Sélecteur d'inventaire sous le titre, pleine largeur : son libellé
+     « Nom — année (en cours) » est long, et les boutons renommer/supprimer
+     restent à sa droite. */
+  .li-inv-select {
+    width: 100%;
+  }
+
+  .li-inv-select select,
+  .li-inv-select input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Recherche : champ au-dessus, « Localiser » en dessous pleine largeur —
+     c'est le geste principal de l'écran. */
+  .li-hero {
+    padding: 12px;
+  }
+
+  .li-hero-champ {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+
+  .li-btn-localiser {
+    flex: 1;
+    min-height: 48px;
+    padding: 12px 16px;
+  }
+
+  /* Synthèse : l'article puis les trois KPI qui se partagent la largeur. */
+  .li-synthese {
+    padding: 14px;
+  }
+
+  .li-synthese-chiffres {
+    width: 100%;
+  }
+
+  .li-kpi {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 6px;
+  }
+
+  /* Plan de salle SVG : réduit à la largeur d'un téléphone, les codes de
+     rayon deviennent illisibles — on lui garde une largeur minimale et
+     c'est la salle qui défile horizontalement. */
+  .li-svg-salle {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .li-svg {
+    min-width: 560px;
+  }
+
+  .li-svg-salles,
+  .li-mezzanines {
+    padding: 10px;
+  }
+
+  .li-plan-empl-head {
+    padding: 10px 12px;
+  }
+
+  /* Cartes de séquences : paddings resserrés, le contenu se replie déjà
+     (li-occ-head et li-occ-zone sont en flex-wrap). */
+  .li-occ-head {
+    padding: 10px 12px;
+  }
+
+  .li-voisins li {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Bascule Plan / Séquences : deux onglets qui se partagent la largeur. */
+  .li-vues {
+    width: 100%;
+  }
+
+  .li-vue {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Une mezzanine du dock par ligne : deux côte à côte ne laissent que des
+     chips tronqués. */
+  .li-mezz {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}

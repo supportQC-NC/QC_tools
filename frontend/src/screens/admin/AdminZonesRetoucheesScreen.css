@@ -168,3 +168,64 @@
   font-weight: 500;
   color: var(--admin-text-muted);
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   La coque sert TROIS listings (zones retouchées, écarts par zone, détection
+   doublons) : un seul bloc mobile ici, pour qu'ils restent jumeaux.
+   Structure seulement — recherche et filtres en pleine largeur, tableau en
+   défilement horizontal dans sa carte (overflow: auto déjà posé sur
+   .zr-table-wrap), la page ne défile jamais en largeur. */
+@media (max-width: 768px) {
+  /* Le sous-titre (lien retour, phrase de contexte) peut se replier :
+     l'ellipse sur une ligne du bureau en cachait l'essentiel sur 4 cm.
+     Scopé par .invd-head, qui n'existe que sur ces listings — le hero du
+     tableau de bord garde son ellipse. */
+  .invd-head + .invd-sous {
+    white-space: normal;
+  }
+
+  .zr-barre {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .zr-search {
+    flex: 1 1 100%;
+  }
+  .zr-search input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Deux filtres par ligne : assez larges pour leurs valeurs, sans étirer la
+     barre en hauteur inutilement. */
+  .zr-champ {
+    flex: 1 1 calc(50% - 4px);
+  }
+  .zr-champ select {
+    width: 100%;
+  }
+
+  /* Un seul ascenseur vertical — celui de la page : la hauteur bornée du
+     bureau (calc 100vh − 340px, calée sur la barre de filtres d'une seule
+     ligne) créait un défilement dans le défilement, pénible au doigt. Le
+     tableau ne garde que le défilement HORIZONTAL (l'en-tête collant perd
+     son effet, assumé). */
+  .zr-table-wrap {
+    max-height: none;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Un filtre par ligne : les intitulés d'options (« Excédents seulement »,
+     « Quantité (unités) ») ne tiennent plus à deux. */
+  .zr-champ {
+    flex-basis: 100%;
+  }
+
+  .zr-table td,
+  .zr-table th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}

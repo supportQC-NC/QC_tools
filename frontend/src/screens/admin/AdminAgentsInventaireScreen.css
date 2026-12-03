@@ -810,3 +810,85 @@
   font-style: italic;
   color: var(--text-muted);
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Suivi de l'inventaire depuis un téléphone : la barre d'outils et l'aperçu
+   (podium + nuage de points) passent en une colonne ; les tableaux gardent
+   TOUTES leurs colonnes et défilent horizontalement dans .agents-inv-tablewrap
+   (overflow: auto déjà posé) — la page, elle, ne défile jamais en largeur.
+   Structure seulement, rien ne change au rendu bureau. */
+@media (max-width: 768px) {
+  .agents-inv {
+    gap: 12px;
+  }
+
+  /* Cible tactile : la règle globale 44px d'index.css ne bat pas un
+     width/height explicites de 34px. */
+  .agents-inv .btn-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .agents-inv-toolbar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  /* Sélecteur d'inventaire et recherche en pleine largeur : ce sont les deux
+     commandes principales, pressées côte à côte elles devenaient
+     inutilisables au doigt. */
+  .agents-inv .filter-select,
+  .agents-inv .search-box {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  /* Compteur à gauche, export Excel à droite, sur leur propre ligne. */
+  .agents-inv-toolbar .btn-primary {
+    margin-left: auto;
+  }
+
+  /* Aperçu : podium PUIS graphique, empilés — côte à côte, le nuage de
+     points n'avait plus la place d'écarter ses étiquettes. */
+  .agents-apercu .agents-podium,
+  .agents-apercu .agents-scatter {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  /* Un seul ascenseur vertical — celui de la page : la hauteur bornée du
+     bureau créait un défilement dans le défilement, pénible au doigt. Le
+     tableau ne garde que le défilement HORIZONTAL (l'en-tête collant perd
+     son effet, assumé). */
+  .agents-inv-tablewrap {
+    max-height: none;
+  }
+
+  /* Le détail déplié n'a plus besoin du retrait « sous le chevron » :
+     chaque pixel de largeur compte. */
+  .agents-inv-table .agent-detail > td {
+    padding-left: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Les 7 cartes KPI se serrent (2 par ligne via l'auto-fit existant) :
+     paddings réduits pour qu'elles ne mangent pas tout l'écran. */
+  .agents-inv-kpis {
+    gap: 6px;
+  }
+  .agents-inv-kpis .kpi {
+    padding: 10px;
+  }
+
+  .agents-scatter {
+    padding: 10px;
+  }
+
+  /* Les médianes repassent sous le titre : en float à droite elles se
+     superposaient au titre sur 4 cm de large. */
+  .agents-scatter-titre .agents-scatter-medianes {
+    float: none;
+    display: block;
+  }
+}

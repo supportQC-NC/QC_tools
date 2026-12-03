@@ -564,3 +564,57 @@
   font-weight: 700;
   vertical-align: middle;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Le suivi se consulte aussi depuis un téléphone : filtres empilés en pleine
+   largeur, et le tableau (10 colonnes) défile HORIZONTALEMENT dans son
+   conteneur .suivi-bipage-tablewrap, déjà en overflow:auto — la page, elle,
+   ne défile jamais latéralement. Pas de passage en cartes : les colonnes de
+   temps se comparent ligne à ligne. */
+@media (max-width: 768px) {
+  .suivi-bipage-toolbar {
+    padding: 10px;
+  }
+
+  /* Chaque sélecteur et la recherche sur leur propre ligne ; le compteur
+     pousse le bouton Excel à droite sur la dernière. */
+  .suivi-bipage .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .suivi-bipage .search-box {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .suivi-bipage-count {
+    flex: 1;
+  }
+
+  /* La pastille « retour en haut » suit le padding réduit du layout mobile
+     (12 px) au lieu de flotter loin du bord. */
+  .suivi-retour-haut {
+    right: 14px;
+    bottom: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* KPIs sur deux colonnes FRANCHES : l'auto-fit en laisse parfois une
+     seule très large ou trois trop étroites selon le téléphone. */
+  .suivi-bipage-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Cellules resserrées : le tableau garde TOUTES ses colonnes et défile
+     dans son wrapper — on réduit juste la course de défilement. */
+  .suivi-bipage-table thead th,
+  .suivi-bipage-table tbody td {
+    padding: 8px 9px;
+  }
+
+  .suivi-bipage-table .obs-cell {
+    min-width: 220px;
+  }
+}

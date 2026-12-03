@@ -666,3 +666,87 @@
   align-items: center;
   gap: 0.35rem;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Suivre l'arrivée des fiches depuis un téléphone : barre de session, filtres
+   et onglets passent en colonne ; le tableau (8 colonnes + actions) défile
+   DANS son conteneur (overflow déjà posé) — la page ne défile jamais
+   latéralement. Le @media 720px existant (filter-select) reste tel quel. */
+@media (max-width: 768px) {
+  .admin-fiches {
+    gap: 12px;
+  }
+
+  .fiches-bar {
+    padding: 10px 12px;
+  }
+
+  /* Le chemin du dossier .DAT (monospace, très long) a besoin de toute la
+     ligne pour que son ellipse joue. */
+  .fiches-info {
+    width: 100%;
+  }
+
+  .fiches-bar-actions {
+    width: 100%;
+  }
+
+  /* La recherche prend sa propre ligne, les chips s'enroulent dessous. */
+  .fiches-recherche {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Le compteur n'a plus de « droite » où s'aligner une fois tout empilé. */
+  .fiches-compteur {
+    margin-left: 0;
+  }
+
+  /* Cellules resserrées : moins de largeur à faire défiler. */
+  .admin-table thead th,
+  .admin-table tbody td {
+    padding: 8px 10px;
+  }
+
+  /* Cases à cocher de sélection : la taille par défaut est trop petite pour
+     le pouce. */
+  .admin-fiches .admin-table input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Les actions d'une ligne restent sur UNE ligne : c'est le conteneur du
+     tableau qui défile, pas les boutons qui s'empilent. */
+  .row-actions {
+    flex-wrap: nowrap;
+  }
+
+  /* L'observation de proforma n'a pas à élargir la colonne Zone outre mesure. */
+  .admin-fiches .zone-obs {
+    max-width: 200px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Pastille + boutons de surveillance empilés en pleine largeur : trois
+     éléments côte à côte n'y tiennent pas. */
+  .fiches-bar-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fiches-bar-actions .watch-pill,
+  .fiches-bar-actions .btn-primary,
+  .fiches-bar-actions .btn-secondary,
+  .fiches-bar-actions .btn-danger {
+    justify-content: center;
+  }
+
+  /* Le bouton de marquage descend sous les onglets, en pleine largeur :
+     collé à droite il déborde dès que les deux onglets sont affichés. */
+  .fiches-marquer {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+}

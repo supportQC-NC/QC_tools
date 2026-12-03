@@ -338,7 +338,10 @@ const AdminRecapZonesScreen = () => {
             to="/admin/suivi-inventaire"
             title="Basculer sur le Suivi inventaire (le plein écran est conservé)"
           >
-            <HiPresentationChartBar /> Suivi inventaire
+            {/* .rz-fs-btn-txt : libellé masqué ≤480px (icône seule), le title
+                reste l'explication complète. */}
+            <HiPresentationChartBar />{" "}
+            <span className="rz-fs-btn-txt">Suivi inventaire</span>
           </Link>
           <button
             className="btn-icon"
@@ -358,7 +361,9 @@ const AdminRecapZonesScreen = () => {
             }
           >
             {fullscreen ? <HiX /> : <HiArrowsExpand />}
-            {fullscreen ? "Quitter" : "Plein écran"}
+            <span className="rz-fs-btn-txt">
+              {fullscreen ? "Quitter" : "Plein écran"}
+            </span>
           </button>
         </div>
       </div>

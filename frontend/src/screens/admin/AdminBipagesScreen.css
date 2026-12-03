@@ -1297,3 +1297,151 @@
     transition: none;
   }
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   L'écran sert AUSSI à suivre et corriger l'inventaire depuis un téléphone
+   (demande client). STRUCTURE seulement : les barres (écarts, filtres,
+   intégration, ajout) passent en colonne avec champs pleine largeur, et les
+   DEUX grands tableaux (lignes bipées / feuille d'écarts) défilent
+   horizontalement DANS leur conteneur — la page, elle, ne défile jamais en
+   largeur. Rien ne change au rendu desktop. */
+@media (max-width: 768px) {
+  .admin-bipages {
+    gap: 12px;
+  }
+
+  /* Barre « Feuille d'écarts » : chaque réglage sur sa ligne, champ pleine
+     largeur — au doigt, un <select> de 120 px est inutilisable. */
+  .ecarts-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .ecarts-titre {
+    padding-bottom: 0;
+  }
+
+  .ecarts-bar label {
+    width: 100%;
+  }
+
+  .ecarts-bar .filter-select,
+  .ecarts-seuil,
+  .ecarts-narts-saisie {
+    width: 100%;
+  }
+
+  /* Les boutons (Calcul des écarts, PDF, Excel, Figer…) s'empilent : en
+     ligne, les libellés longs forçaient la barre plus large que l'écran. */
+  .ecarts-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  /* « Photo du … — N articles » : le nowrap desktop ferait déborder TOUTE la
+     barre (elle ne défile pas) ; on laisse le texte se replier. */
+  .ecarts-fige-info {
+    white-space: normal;
+  }
+
+  /* La bulle d'aide est ancrée sous un bouton proche du bord gauche :
+     centrée sur lui (translateX(-50%)), sa moitié sortait de l'écran. */
+  .ecarts-aide-bulle {
+    left: 0;
+    transform: none;
+    width: min(340px, calc(100vw - 48px));
+  }
+
+  /* Barre des filtres de lignes : même traitement que la barre d'écarts. */
+  .bipages-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .bipages-toolbar .filter-select,
+  .admin-bipages .search-box {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .bipages-count {
+    white-space: normal;
+  }
+
+  /* Les deux tableaux : défilement horizontal DANS le conteneur, jamais la
+     page. Le conteneur existe déjà (overflow: auto) — on verrouille juste sa
+     largeur pour qu'il ne pousse pas le layout. */
+  .admin-bipages-table-container {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* La désignation absorbe moins de large : le tableau défile de toute
+     façon, mais 320 px pour UNE colonne rendait le balayage interminable. */
+  .desig-cell {
+    max-width: 200px;
+  }
+
+  /* Formulaire d'ajout : un champ par ligne, bouton pleine largeur. */
+  .ajout-champs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ajout-champs label {
+    width: 100%;
+  }
+
+  .ajout-champs input {
+    width: 100%;
+  }
+
+  .ajout-obs {
+    min-width: 0;
+  }
+
+  /* Intégration Stock XL : chaque puce « emplacement → dépôt » sur sa ligne,
+     le <select> prenant la place restante — le mapping se lit de haut en
+     bas, le libellé reste collé à son dépôt. */
+  .integration-bar label {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .integration-bar label .filter-select {
+    flex: 1;
+    max-width: 60%;
+  }
+
+  /* Le pouce droit occupe ce coin : la pastille remonte un peu et prend la
+     taille tactile minimale. */
+  .bip-retour-haut {
+    right: 14px;
+    bottom: 14px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Cellules resserrées : on gagne une à deux colonnes visibles avant de
+     devoir balayer, sans toucher aux tailles de police (html est déjà à
+     11px à cette largeur, règle globale). */
+  .admin-bipages .admin-table thead th {
+    padding: 9px 8px;
+  }
+
+  .admin-bipages .admin-table tbody td {
+    padding: 4px 6px;
+  }
+
+  .ecarts-bar,
+  .bipages-toolbar {
+    padding: 10px;
+  }
+}

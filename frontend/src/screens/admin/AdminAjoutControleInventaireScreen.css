@@ -341,3 +341,78 @@
 .acinv-recap .acinv-row-edition td:first-child {
   box-shadow: inset 3px 0 0 #f59e0b;
 }
+
+/* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
+   Écran de SAISIE terrain : on y recopie une fiche papier, souvent debout,
+   téléphone en main — le formulaire passe en une colonne de champs pleine
+   largeur, faciles à viser au pouce. Le récap (10 colonnes) défile DANS
+   .acinv-recap-table (overflow déjà posé) — la page ne défile jamais
+   latéralement. */
+@media (max-width: 768px) {
+  .acinv-screen {
+    gap: 12px;
+  }
+
+  /* Sélecteur de feuilles + fiche vierge + rafraîchir sur leur propre ligne. */
+  .acinv-actions {
+    width: 100%;
+  }
+
+  .acinv-form {
+    padding: 12px;
+  }
+
+  /* UN champ par ligne : les flex-basis de 180px faisaient cohabiter deux
+     champs trop étroits pour lire leurs libellés d'options. */
+  .acinv-field,
+  .acinv-field-code,
+  .acinv-field-qte,
+  .acinv-field-obs {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  /* 16px : en dessous, iOS zoome la page à chaque focus d'un champ — fatal
+     pour une saisie en rafale code → quantité → code… */
+  .acinv-field input,
+  .acinv-field select {
+    font-size: 16px;
+    padding: 10px 12px;
+  }
+
+  /* LE geste répété de l'écran : bouton pleine largeur, injouable à rater. */
+  .acinv-submit .btn-primary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Corriger / supprimer une ligne se fait au doigt : 28px est une cible de
+     souris, pas de pouce. */
+  .acinv-screen .acinv-btn-ligne {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Cellules resserrées : moins de largeur à faire défiler dans le récap. */
+  .acinv-screen .admin-table th,
+  .acinv-screen .admin-table td {
+    padding: 6px 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* La fiche vierge et son sélecteur se partagent la ligne ; « Rafraîchir »
+     garde sa taille d'icône. */
+  .acinv-actions .btn-secondary {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Dans la bannière d'édition, « Annuler la modification » descend seul en
+     pleine largeur au lieu de se coller au texte. */
+  .acinv-edition-annuler {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+}
