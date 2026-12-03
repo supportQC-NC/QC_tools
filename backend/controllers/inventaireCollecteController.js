@@ -2959,6 +2959,16 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
         // bipées (le scotch a contredit le comptage).
         nbDeltasVerif: 0,
         zonesAvecDelta: 0,
+        // ── Qualité du CONTRÔLE (l'agent comme contrôleur) ──
+        // Attrapées : lignes corrigées sur les zones qu'il a contrôlées — le
+        // contrôle a fait son travail. Ratées : deltas point rouge sur une
+        // zone qu'il avait contrôlée — l'erreur lui est passée au travers.
+        erreursAttrapees: 0,
+        deltasApresControle: 0,
+        zonesControleAvecDelta: 0,
+        // Jalons des coupons validés à son nom, pour reconstituer les temps
+        // de papillonnage / contrôle (voir statsPhase plus bas).
+        phaseEvents: [],
         premiereActiviteAt: null,
         derniereActiviteAt: null,
         // Deux détails distincts, jamais mélangés : le collecteur mesure un
@@ -3114,11 +3124,14 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     users.forEach((u) => nomsPhases.set(String(u._id), u));
   }
 
+  // Contrôleurs par zone : pour créditer/débiter la QUALITÉ du contrôle.
+  const controleursParZone = new Map(); // clé zone -> Set(userId)
   for (const s of sessionsRetenues) {
     for (const z of s.zones || []) {
       for (const ph of PHASES) {
         const p = z[ph];
         if (!p?.fait) continue;
+        const kz = cleDeZone(s._id, z.code, z.type);
         for (const id of creditesPhase(p)) {
           const u = nomsPhases.get(id);
           const a = agent(id, nomUtilisateur(u), u?.email);
@@ -3132,6 +3145,13 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
             at: p.at || null,
             sessionNom: s.nom || "",
           });
+          a.phaseEvents.push({ ph, at: p.at || null, k: kz });
+          if (ph === "controle") {
+            if (!controleursParZone.has(kz)) {
+              controleursParZone.set(kz, new Set());
+            }
+            controleursParZone.get(kz).add(id);
+          }
           marquerActivite(a, p.at);
         }
       }
@@ -3187,6 +3207,14 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     const z = zoneEntry(l.session, l.zoneCode, l.zoneType);
     z.nbErreurs += 1;
     if (gravite != null) z.graviteTotale += gravite;
+    // Le CONTRÔLEUR de la zone est crédité de la prise : une ligne corrigée
+    // sur une zone contrôlée, c'est le contrôle qui a fait son travail.
+    for (const id of controleursParZone.get(
+      cleDeZone(l.session, l.zoneCode, l.zoneType),
+    ) || []) {
+      const ctrl = parAgent.get(id);
+      if (ctrl) ctrl.erreursAttrapees += 1;
+    }
     // Une vieille ligne fusionnée peut porter plusieurs noms (« A / B ») :
     // l'erreur est alors créditée à chacun des agents retrouvés.
     const cibles = String(l.agentNom || "")
@@ -3291,14 +3319,82 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
           a.zonesAvecDelta += 1;
         }
       }
+      // Le point rouge n'intervient qu'après le contrôle de l'allée : un
+      // delta sur une zone contrôlée est une erreur passée au travers du
+      // contrôleur — le débit qui fait face aux « erreurs attrapées ».
+      for (const id of controleursParZone.get(
+        cleDeZone(g._id.session, g._id.zoneCode, g._id.zoneType),
+      ) || []) {
+        const ctrl = parAgent.get(id);
+        if (ctrl) {
+          ctrl.deltasApresControle += g.n;
+          ctrl.zonesControleAvecDelta += 1;
+        }
+      }
     }
   }
+
+  // ── Cadence des phases à coupon (papillonnage / contrôle) ────────────────
+  // Un coupon n'a qu'une heure de FIN : le temps actif est reconstitué en
+  // enchaînant les validations successives d'un même agent sur la même phase
+  // — un silence au-delà du seuil est une pause (ou une autre activité), la
+  // première zone d'une chaîne ne porte pas de durée. Le seuil est bien plus
+  // large que celui du bipage : l'intervalle entre deux coupons contient le
+  // travail de TOUTE la zone, pas un simple scan.
+  const PAUSE_PHASE_MS = 30 * 60 * 1000;
+  const statsPhase = (a, ph) => {
+    const evts = a.phaseEvents
+      .filter((e) => e.ph === ph && e.at)
+      .map((e) => ({ t: new Date(e.at).getTime(), k: e.k }))
+      .filter((e) => !isNaN(e.t))
+      .sort((x, y) => x.t - y.t);
+    let tempsMs = 0;
+    let zonesChainees = 0;
+    // Réfs/heure : seulement sur les intervalles dont la zone a un nombre de
+    // réfs connu (zone bipée) — temps et réfs restent appariés.
+    let refs = 0;
+    let tempsRefsMs = 0;
+    for (let i = 1; i < evts.length; i += 1) {
+      const d = evts[i].t - evts[i - 1].t;
+      if (d <= 0 || d > PAUSE_PHASE_MS) continue;
+      tempsMs += d;
+      zonesChainees += 1;
+      const z = parZone.get(evts[i].k);
+      if (z?.nbRefs) {
+        refs += z.nbRefs;
+        tempsRefsMs += d;
+      }
+    }
+    return {
+      nbZones: evts.length,
+      tempsActifMs: tempsMs,
+      zonesChainees,
+      zonesParHeure:
+        tempsMs > 0
+          ? Math.round((zonesChainees / (tempsMs / 3600000)) * 10) / 10
+          : null,
+      refsParHeure:
+        tempsRefsMs > 0 ? Math.round(refs / (tempsRefsMs / 3600000)) : null,
+    };
+  };
 
   const agents = [...parAgent.values()]
     .map((a) => ({
       ...a,
       // Le classement met en tête celui qui a le plus produit, coupons compris.
       score: a.nbZones + a.totalPhases,
+      // Rapidité des phases à coupon, et qualité du contrôle.
+      statsPapillonnage: statsPhase(a, "papillonnage"),
+      statsControle: statsPhase(a, "controle"),
+      efficaciteControle:
+        a.erreursAttrapees + a.deltasApresControle > 0
+          ? Math.round(
+              (a.erreursAttrapees /
+                (a.erreursAttrapees + a.deltasApresControle)) *
+                100,
+            )
+          : null,
+      phaseEvents: undefined,
       moyenneParZoneMs: a.nbZones ? Math.round(a.tempsActifMs / a.nbZones) : 0,
       // Rapidité : articles bipés par minute de temps EFFECTIF (pauses
       // exclues). `null` tant qu'aucun temps n'est mesuré — l'écran affiche
@@ -3429,6 +3525,8 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     },
     // Volume minimum pour entrer au classement (score d'efficacité).
     minLignesScore: MIN_LIGNES_SCORE,
+    // Seuil de pause des phases à coupon (papillonnage / contrôle).
+    seuilPausePhaseMs: PAUSE_PHASE_MS,
     agents,
     zones: zonesAnalyse,
   });

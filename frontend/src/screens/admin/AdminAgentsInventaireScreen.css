@@ -698,3 +698,36 @@
 .zones-table tr.zone-pb td {
   background: rgba(248, 113, 113, 0.05);
 }
+
+/* ── Qualité / rapidité par phase (dépliant agent) ──────────────────────── */
+.phases-cartes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+.phases-cartes .phase-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 8px;
+}
+.phases-cartes .pc-titre {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.phases-cartes .pc-ligne {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.phases-cartes .pc-ligne b {
+  color: var(--text-primary);
+}
+.phases-cartes .pc-ligne b.pc-rouge {
+  color: #f87171;
+}

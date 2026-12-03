@@ -408,6 +408,13 @@ const AdminAgentsInventaireScreen = () => {
       "Zones reprises par un autre": a.zonesReprises ?? 0,
       "Deltas point rouge": a.nbDeltasVerif ?? 0,
       "Score efficacité": a.scoreEfficacite ?? "",
+      "Comptage zones/h": a.statsPapillonnage?.zonesParHeure ?? "",
+      "Comptage réfs/h": a.statsPapillonnage?.refsParHeure ?? "",
+      "Contrôle zones/h": a.statsControle?.zonesParHeure ?? "",
+      "Contrôle réfs/h": a.statsControle?.refsParHeure ?? "",
+      "Erreurs attrapées (contrôle)": a.erreursAttrapees ?? 0,
+      "Deltas après contrôle": a.deltasApresControle ?? 0,
+      "Efficacité contrôle (%)": a.efficaciteControle ?? "",
       "Première activité": fmtDateHeure(a.premiereActiviteAt),
       "Dernière activité": fmtDateHeure(a.derniereActiviteAt),
     }));
@@ -858,6 +865,178 @@ const AdminAgentsInventaireScreen = () => {
                         {ouvert && (
                           <tr className="agent-detail">
                             <td colSpan={12}>
+                              {/* ── Qualité / rapidité PAR PHASE : comptage,
+                                  bipage, contrôle — un agent peut être bon
+                                  bipeur et contrôleur moyen. ── */}
+                              {(a.totalPhases > 0 || a.nbZones > 0) && (
+                                <div className="detail-bloc">
+                                  <h3>Qualité / rapidité par phase</h3>
+                                  <div className="phases-cartes">
+                                    <div
+                                      className="phase-carte"
+                                      style={{
+                                        borderColor: PHASE_COLOR.papillonnage,
+                                      }}
+                                    >
+                                      <span
+                                        className="pc-titre"
+                                        style={{
+                                          color: PHASE_COLOR.papillonnage,
+                                        }}
+                                      >
+                                        Comptage (papillonnage)
+                                      </span>
+                                      <span className="pc-ligne">
+                                        <b>{a.phases?.papillonnage || 0}</b>{" "}
+                                        zone
+                                        {(a.phases?.papillonnage || 0) > 1
+                                          ? "s"
+                                          : ""}{" "}
+                                        comptée
+                                        {(a.phases?.papillonnage || 0) > 1
+                                          ? "s"
+                                          : ""}
+                                      </span>
+                                      <span className="pc-ligne">
+                                        {a.statsPapillonnage?.zonesParHeure !=
+                                        null ? (
+                                          <>
+                                            <b>
+                                              {fmtCadence(
+                                                a.statsPapillonnage
+                                                  .zonesParHeure,
+                                              )}
+                                            </b>{" "}
+                                            zones/h
+                                            {a.statsPapillonnage
+                                              .refsParHeure != null && (
+                                              <>
+                                                {" · "}
+                                                <b>
+                                                  {
+                                                    a.statsPapillonnage
+                                                      .refsParHeure
+                                                  }
+                                                </b>{" "}
+                                                réfs/h
+                                              </>
+                                            )}
+                                          </>
+                                        ) : (
+                                          <span className="dim">
+                                            cadence — (zones isolées)
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+
+                                    <div
+                                      className="phase-carte"
+                                      style={{
+                                        borderColor: PHASE_COLOR.bipage,
+                                      }}
+                                    >
+                                      <span
+                                        className="pc-titre"
+                                        style={{ color: PHASE_COLOR.bipage }}
+                                      >
+                                        Bipage
+                                      </span>
+                                      <span className="pc-ligne">
+                                        <b>{a.nbZones}</b> zone
+                                        {a.nbZones > 1 ? "s" : ""} ·{" "}
+                                        <b>{a.totalArticles}</b> lignes
+                                      </span>
+                                      <span className="pc-ligne">
+                                        <b>
+                                          {fmtCadence(a.articlesParMinute)}
+                                        </b>{" "}
+                                        art/min ·{" "}
+                                        <b
+                                          className={
+                                            a.nbErreurs ? "pc-rouge" : ""
+                                          }
+                                        >
+                                          {a.nbErreurs}
+                                        </b>{" "}
+                                        erreur{a.nbErreurs > 1 ? "s" : ""}
+                                        {a.tauxErreur != null &&
+                                          a.nbErreurs > 0 && (
+                                            <> ({fmtCadence(a.tauxErreur)} %)</>
+                                          )}
+                                      </span>
+                                    </div>
+
+                                    <div
+                                      className="phase-carte"
+                                      style={{
+                                        borderColor: PHASE_COLOR.controle,
+                                      }}
+                                    >
+                                      <span
+                                        className="pc-titre"
+                                        style={{ color: PHASE_COLOR.controle }}
+                                      >
+                                        Contrôle
+                                      </span>
+                                      <span className="pc-ligne">
+                                        <b>{a.phases?.controle || 0}</b> zone
+                                        {(a.phases?.controle || 0) > 1
+                                          ? "s"
+                                          : ""}{" "}
+                                        contrôlée
+                                        {(a.phases?.controle || 0) > 1
+                                          ? "s"
+                                          : ""}
+                                        {a.statsControle?.zonesParHeure !=
+                                          null && (
+                                          <>
+                                            {" · "}
+                                            <b>
+                                              {fmtCadence(
+                                                a.statsControle.zonesParHeure,
+                                              )}
+                                            </b>{" "}
+                                            zones/h
+                                          </>
+                                        )}
+                                      </span>
+                                      <span
+                                        className="pc-ligne"
+                                        title="Attrapées = lignes corrigées sur ses zones contrôlées · Ratées = deltas point rouge découverts APRÈS son contrôle"
+                                      >
+                                        <b>{a.erreursAttrapees || 0}</b>{" "}
+                                        attrapée
+                                        {(a.erreursAttrapees || 0) > 1
+                                          ? "s"
+                                          : ""}{" "}
+                                        ·{" "}
+                                        <b
+                                          className={
+                                            a.deltasApresControle
+                                              ? "pc-rouge"
+                                              : ""
+                                          }
+                                        >
+                                          {a.deltasApresControle || 0}
+                                        </b>{" "}
+                                        ratée
+                                        {(a.deltasApresControle || 0) > 1
+                                          ? "s"
+                                          : ""}
+                                        {a.efficaciteControle != null && (
+                                          <>
+                                            {" → "}
+                                            <b>{a.efficaciteControle} %</b>{" "}
+                                            d'efficacité
+                                          </>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
                               {/* L'analyse complète de l'agent : les
                                   indicateurs secondaires qui n'ont pas leur
                                   colonne dans le tableau. */}
@@ -1135,8 +1314,14 @@ const AdminAgentsInventaireScreen = () => {
             fiabilité : les lignes bipées par l'agent puis <b>corrigées</b>{" "}
             depuis le web (Détail des bipages ou feuille d'écarts) — une ligne
             corrigée au contrôle signifie que la quantité bipée n'était pas la
-            bonne. Cliquez sur une ligne pour voir, agent par agent, les zones
-            qu'il a bipées, ses erreurs relevées et ses coupons.
+            bonne. En dépliant un agent, le bloc <b>par phase</b> donne sa
+            rapidité et sa qualité sur les trois étapes : comptage et contrôle
+            sont chronométrés en enchaînant ses coupons (un silence de plus de{" "}
+            {Math.round((data?.seuilPausePhaseMs || 1800000) / 60000)} minutes
+            est une pause, la première zone d'une série n'a pas de durée) ; la
+            qualité du contrôle oppose les erreurs <b>attrapées</b> (lignes
+            corrigées sur ses zones contrôlées) aux erreurs <b>ratées</b>{" "}
+            (deltas point rouge découverts après son contrôle).
           </p>
             </>
           )}
