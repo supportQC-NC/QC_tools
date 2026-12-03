@@ -1559,6 +1559,7 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
     isUnknown,
     isRenvoi,
     articleOriginal,
+    bipId,
   } = req.body;
 
   const collecte = await InventaireCollecte.findById(req.params.id);
@@ -1569,6 +1570,18 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   if (collecte.status !== "en_cours") {
     res.status(400);
     throw new Error("Cette zone est déjà déposée");
+  }
+
+  // IDEMPOTENCE PAR bipId (03/12/2026) : sur un wifi faible, la requête
+  // aboutit mais la RÉPONSE se perd — l'app voyait « délai dépassé », l'agent
+  // rebipait, et les deux quantités s'ADDITIONNAIENT en silence (le cumul des
+  // bips consécutifs faisait une seule ligne, sans D). L'app envoie désormais
+  // un identifiant unique par bip et le REJOUE tel quel à ses re-essais : un
+  // bipId déjà traité renvoie l'état courant SANS rien compter. Les versions
+  // d'app sans bipId gardent le comportement historique.
+  const idBip = String(bipId || "").trim();
+  if (idBip && (collecte.derniersBipIds || []).includes(idBip)) {
+    return res.json(collecte);
   }
 
   // Code réellement bipé, repli sur le gencod puis le NART pour les versions
@@ -1615,6 +1628,14 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
       isRenvoi: isRenvoi || false,
       articleOriginal: articleOriginal || null,
     });
+  }
+
+  // Mémorise le bipId traité (fenêtre glissante : les 100 derniers).
+  if (idBip) {
+    collecte.derniersBipIds.push(idBip);
+    if (collecte.derniersBipIds.length > 100) {
+      collecte.derniersBipIds = collecte.derniersBipIds.slice(-100);
+    }
   }
 
   collecte.calculerTotaux();

@@ -181,6 +181,17 @@ const inventaireCollecteSchema = new mongoose.Schema(
       default: "",
     },
 
+    // DERNIERS bipId TRAITÉS (03/12/2026) : chaque bip envoyé par l'app porte
+    // un identifiant unique — quand la RÉPONSE se perd (wifi faible, timeout),
+    // l'app renvoie le MÊME bipId et le serveur reconnaît un bip déjà compté
+    // au lieu de l'additionner une seconde fois. Fenêtre glissante (les 100
+    // derniers suffisent largement : le re-envoi suit l'échec de quelques
+    // secondes à quelques minutes). Vide pour les versions d'app sans bipId.
+    derniersBipIds: {
+      type: [String],
+      default: [],
+    },
+
     lignes: [ligneCollecteSchema],
 
     totalArticles: {
