@@ -923,3 +923,153 @@
     animation: none;
   }
 }
+
+/* ── Anneau multi-étapes : légende sous le hero ─────────────────────────── */
+.invd-hero-anneau-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  justify-content: flex-end;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.invd-hero-anneau-legende span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.invd-hero-anneau-legende i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+/* ── Objectif de date (rythme nécessaire vs réel) ───────────────────────── */
+.invd-hero-objectif.ok b {
+  color: #4ade80;
+}
+.invd-hero-objectif.retard {
+  color: #fca5a5;
+}
+.invd-hero-objectif.retard b {
+  color: #f87171;
+}
+
+/* ── Bandeau « à surveiller » ───────────────────────────────────────────── */
+.invd-alertes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: rgba(245, 158, 11, 0.07);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 10px;
+}
+.invd-alertes-titre {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #f59e0b;
+}
+.invd-alerte {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  text-decoration: none;
+}
+.invd-alerte:hover {
+  color: var(--text-primary);
+  border-color: #f59e0b;
+}
+.invd-alerte svg {
+  font-size: 12px;
+  color: #f59e0b;
+}
+
+/* ── KPI en familles + sous-ligne + micro-tendance ──────────────────────── */
+.invd-kpi-groupe {
+  margin-top: 14px;
+}
+.invd-kpi-groupe .invd-groupe {
+  margin-bottom: 8px;
+}
+.invd-kpi-sous {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.invd-kpi-tendance {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.invd-kpi-tendance.bon {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.1);
+}
+.invd-kpi-tendance.mauvais {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+}
+
+/* ── Top du jour ────────────────────────────────────────────────────────── */
+.invd-carte-lien {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.invd-carte-lien:hover {
+  color: var(--text-primary);
+}
+.invd-topjour {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.invd-topjour li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-primary, #12121a);
+  border: 1px solid var(--border, #2a2a3a);
+  border-radius: 8px;
+}
+.invd-topjour li:first-child {
+  border-color: rgba(250, 204, 21, 0.45);
+}
+.invd-topjour-rang {
+  font-size: 16px;
+}
+.invd-topjour-nom {
+  flex: 1;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.invd-topjour-val {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

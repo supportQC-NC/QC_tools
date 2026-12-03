@@ -230,6 +230,9 @@ const AdminInventaireProgressionScreen = () => {
   // "rcommun" = partage STOCK (défaut, seul dossier que l'agent d'impression
   // surveille) ; "collect_sec" = le chemin d'export de la société.
   const [initDestination, setInitDestination] = useState("rcommun");
+  // Date cible de fin (facultative) : le tableau de bord en déduit le rythme
+  // nécessaire. Purement indicative.
+  const [initDateCible, setInitDateCible] = useState("");
   // Garde-fous des actions destructrices (zone de danger) : réinitialiser un
   // inventaire EN COURS exige une case cochée en connaissance de cause, et
   // l'annulation exige la saisie du trigramme de la société — un clic de trop
@@ -455,6 +458,7 @@ const AdminInventaireProgressionScreen = () => {
         entrepriseId: selectedEntreprise,
         filtreProformas: initProformas,
         destination: initDestination,
+        dateCible: initDateCible || null,
       }).unwrap();
     } catch (err) {
       setBipFeedback({
@@ -1475,6 +1479,25 @@ const AdminInventaireProgressionScreen = () => {
                     </small>
                   </span>
                 </label>
+              </div>
+
+              {/* Date cible de fin (facultative) : le tableau de bord
+                  comparera le rythme réel au rythme nécessaire pour la
+                  tenir. Aucune contrainte — un inventaire sans date cible
+                  garde sa projection « au rythme actuel ». */}
+              <div className="init-destination">
+                <h3>Date cible de fin (facultatif)</h3>
+                <p>
+                  Si vous visez une date de clôture, le tableau de bord
+                  affichera le rythme de zones/jour à tenir et dira si le
+                  rythme réel suffit.
+                </p>
+                <input
+                  type="date"
+                  value={initDateCible}
+                  min={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => setInitDateCible(e.target.value)}
+                />
               </div>
 
               {/* Sélection des proformas : demandée UNE SEULE FOIS, ici. Les

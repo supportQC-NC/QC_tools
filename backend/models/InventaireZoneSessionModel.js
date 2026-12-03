@@ -106,6 +106,10 @@ const sessionSchema = new mongoose.Schema(
       enum: ["rcommun", "collect_sec"],
       default: "rcommun",
     },
+    // DATE CIBLE de fin (03/12/2026, facultative, choisie à l'initialisation) :
+    // le tableau de bord en déduit le rythme NÉCESSAIRE (zones/jour) et le
+    // compare au rythme réel. Purement indicative — aucun verrou dessus.
+    dateCible: { type: Date, default: null },
     // Dossier réseau où le collecteur dépose les .DAT, tel que calculé à
     // l'initialisation (INDICATIF : affiché à l'écran et conservé en trace).
     // Ne JAMAIS s'en servir pour écrire ou scanner — cf. `destination`.

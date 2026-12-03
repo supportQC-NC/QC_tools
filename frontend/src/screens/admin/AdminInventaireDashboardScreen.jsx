@@ -30,6 +30,12 @@ import {
   HiArrowRight,
   HiPencilAlt,
   HiScale,
+  HiLightningBolt,
+  HiBadgeCheck,
+  HiExclamation,
+  HiFlag,
+  HiTrendingUp,
+  HiTrendingDown,
 } from "react-icons/hi";
 import {
   ResponsiveContainer,
@@ -46,6 +52,9 @@ import {
 } from "recharts";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
+// Convention vitrine partagée (plan Localisation inventaire, récap) : un code
+// au segment final « V » / « V<n> » (I_1G_V1, B_1_V…).
+import { estCodeVitrine } from "../../config/planMagasin";
 import { useGetActiveSessionQuery } from "../../slices/inventaireZoneApiSlice";
 import {
   useGetAgentsInventaireQuery,
@@ -190,54 +199,76 @@ const fmtDate = (d) =>
       })
     : "—";
 
-/** Compteur principal. `ton` teinte la valeur (ok/warn). */
-const Kpi = ({ label, valeur, ton = "", icone, aide }) => (
+/** Compteur principal. `ton` teinte la valeur (ok/warn).
+ *  `sous` : ligne de contexte sous la valeur (« dont 212 aujourd'hui »).
+ *  `tendance` : { sens: "up"|"down", bon: bool, label } — micro-tendance du
+ *  jour, teintée selon qu'elle est bonne ou mauvaise (pas selon son sens). */
+const Kpi = ({ label, valeur, ton = "", icone, aide, sous, tendance }) => (
   <div className={`invd-kpi ${ton ? `invd-kpi-${ton}` : ""}`.trim()} title={aide || ""}>
     <span className="invd-kpi-tete">
       <span className="invd-kpi-ico">{icone || <HiChartPie />}</span>
       <span className="invd-kpi-lbl">{label}</span>
     </span>
-    <span className="invd-kpi-val">{valeur}</span>
+    <span className="invd-kpi-val">
+      {valeur}
+      {tendance && (
+        <span
+          className={`invd-kpi-tendance ${tendance.bon ? "bon" : "mauvais"}`}
+          title="Aujourd'hui, comparé à la moyenne de l'inventaire"
+        >
+          {tendance.sens === "up" ? <HiTrendingUp /> : <HiTrendingDown />}
+          {tendance.label}
+        </span>
+      )}
+    </span>
+    {sous && <span className="invd-kpi-sous">{sous}</span>}
   </div>
 );
 
-/* Anneau de progression du hero : SVG pur, piste + arc dégradé. Le pourcentage
-   est posé en HTML au centre (le texte SVG se laisse mal aligner/thémer). */
-const RAYON_RING = 42;
-const CIRC_RING = 2 * Math.PI * RAYON_RING;
-const Anneau = ({ pct }) => {
+/* Anneau de progression du hero : QUATRE arcs concentriques, un par étape
+   (papillonnage à l'extérieur → vérification au centre), aux couleurs des
+   phases. Le % global reste au centre en HTML (le texte SVG se laisse mal
+   aligner/thémer) ; le détail par étape est dans le title. */
+const Anneau = ({ pct, parPhase, total }) => {
   const borne = Math.max(0, Math.min(100, pct));
+  const etapes = [...PHASES, VERIF];
+  const pctDe = (cle) =>
+    total ? Math.max(0, Math.min(100, ((parPhase?.[cle] || 0) / total) * 100)) : 0;
+  const detail = etapes
+    .map((e) => `${e.label} ${Math.round(pctDe(e.cle))} %`)
+    .join(" · ");
   return (
     <div
       className="invd-hero-jauge"
       role="img"
-      aria-label={`Avancement global ${borne} %`}
-      title="Part des étapes faites sur l'ensemble des zones (4 étapes par zone : papillonnage, bipage, contrôle, vérification)."
+      aria-label={`Avancement global ${borne} % — ${detail}`}
+      title={`Un arc par étape, de l'extérieur vers le centre : ${detail}.`}
     >
       <svg viewBox="0 0 96 96" className="invd-ring" aria-hidden="true">
-        <defs>
-          <linearGradient id="invdRingGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#4da6ff" />
-            <stop offset="100%" stopColor="#8b5cf6" />
-          </linearGradient>
-        </defs>
-        <circle className="invd-ring-piste" cx="48" cy="48" r={RAYON_RING} />
-        <circle
-          className="invd-ring-val"
-          cx="48"
-          cy="48"
-          r={RAYON_RING}
-          stroke="url(#invdRingGrad)"
-          strokeDasharray={CIRC_RING}
-          strokeDashoffset={CIRC_RING * (1 - borne / 100)}
-        />
+        {etapes.map((e, i) => {
+          const r = 43 - i * 7;
+          const circ = 2 * Math.PI * r;
+          return (
+            <g key={e.cle}>
+              <circle className="invd-ring-piste" cx="48" cy="48" r={r} />
+              <circle
+                className="invd-ring-val"
+                cx="48"
+                cy="48"
+                r={r}
+                stroke={e.couleur}
+                strokeDasharray={circ}
+                strokeDashoffset={circ * (1 - pctDe(e.cle) / 100)}
+              />
+            </g>
+          );
+        })}
       </svg>
       <span className="invd-ring-centre">
         <b>
           {borne}
           <i>%</i>
         </b>
-        <span>avancement</span>
       </span>
     </div>
   );
@@ -513,6 +544,214 @@ const AdminInventaireDashboardScreen = () => {
       }));
   }, [ecarts.data]);
 
+  // ── Activité d'AUJOURD'HUI (bipages du jour) ──
+  // Base des micro-tendances : articles/unités bipés aujourd'hui, temps actif
+  // du jour, agents distincts, et le top du jour. Les collectes annulées
+  // (« Recommencer la zone ») sont exclues — leur comptage a été jeté.
+  const aujourdhui = useMemo(() => {
+    const aujISO = new Date(maintenant).toISOString().slice(0, 10);
+    const parAgent = new Map();
+    let articles = 0;
+    let unites = 0;
+    let tempsMs = 0;
+    for (const b of bipage.data?.bipages || []) {
+      if (b.annulee) continue;
+      const at = b.finAt || b.debutAt;
+      if (!at || new Date(at).toISOString().slice(0, 10) !== aujISO) continue;
+      articles += b.totalArticles || 0;
+      unites += b.totalQuantite || 0;
+      tempsMs += b.tempsActifMs || 0;
+      const nom = b.agent?.nom || "";
+      if (nom) {
+        const cur = parAgent.get(nom) || { nom, articles: 0, zones: 0 };
+        cur.articles += b.totalArticles || 0;
+        cur.zones += 1;
+        parAgent.set(nom, cur);
+      }
+    }
+    return {
+      articles,
+      unites,
+      tempsMs,
+      nbAgents: parAgent.size,
+      top: [...parAgent.values()]
+        .sort((a, b) => b.articles - a.articles)
+        .slice(0, 3),
+    };
+  }, [bipage.data, maintenant]);
+
+  // ── Cadence (articles/min de temps effectif) : globale + aujourd'hui ──
+  const cadences = useMemo(() => {
+    const t = bipage.data?.totaux;
+    const globale =
+      t?.tempsActifMs > 0
+        ? Math.round((t.totalArticles / (t.tempsActifMs / 60000)) * 10) / 10
+        : null;
+    const jour =
+      aujourdhui.tempsMs > 0
+        ? Math.round((aujourdhui.articles / (aujourdhui.tempsMs / 60000)) * 10) / 10
+        : null;
+    return { globale, jour };
+  }, [bipage.data, aujourdhui]);
+
+  // ── Fiabilité du comptage ──
+  // Lignes corrigées après coup (attribuées ou non) + codes inconnus, en part
+  // des lignes bipées ; les deltas point rouge comptent à part — c'est
+  // l'erreur confirmée physiquement au scotch.
+  const fiab = useMemo(() => {
+    const t = agents.data?.totaux;
+    if (!t) return null;
+    const corrigees = (t.nbErreurs || 0) + (t.erreursNonAttribuees || 0);
+    const inconnus = t.nbInconnus || 0;
+    const lignes = bipage.data?.totaux?.totalArticles || 0;
+    return {
+      corrigees,
+      inconnus,
+      deltas: t.nbDeltasVerif || 0,
+      taux:
+        lignes > 0
+          ? Math.round(((corrigees + inconnus) / lignes) * 1000) / 10
+          : null,
+    };
+  }, [agents.data, bipage.data]);
+
+  // ── Reste à biper, en TEMPS ──
+  // Zones dont la phase bipage n'est pas faite × temps effectif moyen d'une
+  // zone bipée (analyse zones de l'endpoint agents). Estimation, pas une
+  // promesse — les zones restantes ne font pas toutes la même taille.
+  const resteBipage = useMemo(() => {
+    const zonesAnalyse = (agents.data?.zones || []).filter(
+      (z) => z.tempsActifMs > 0,
+    );
+    if (!zonesAnalyse.length || !stats.total) return null;
+    const moyenneMs =
+      zonesAnalyse.reduce((s, z) => s + z.tempsActifMs, 0) / zonesAnalyse.length;
+    const restantes = Math.max(0, stats.total - (stats.parPhase.bipage || 0));
+    return {
+      restantes,
+      ms: restantes * moyenneMs,
+      moyenneMs,
+    };
+  }, [agents.data, stats]);
+
+  // ── Vitrines (codes …_V / …_V<n>) : leur avancement se noie dans le % ──
+  const vitrines = useMemo(() => {
+    const liste = zones.filter((z) => estCodeVitrine(z.code));
+    if (!liste.length) return null;
+    let completes = 0;
+    for (const z of liste) {
+      let n = 0;
+      for (const p of PHASES) if (z[p.cle]?.fait) n += 1;
+      if (n === PHASES.length) completes += 1;
+    }
+    return { total: liste.length, completes };
+  }, [zones]);
+
+  // ── Taux d'occupation global (temps effectif / temps brut) ──
+  const occupation = useMemo(() => {
+    const liste = agents.data?.agents || [];
+    const actif = liste.reduce((s, a) => s + (a.tempsActifMs || 0), 0);
+    const brut = liste.reduce((s, a) => s + (a.tempsBrutMs || 0), 0);
+    return brut > 0 ? Math.round((actif / brut) * 100) : null;
+  }, [agents.data]);
+
+  // ── Écarts séparés : un net proche de 0 peut cacher ±2 M qui se compensent ──
+  const ecartsSplit = useMemo(() => {
+    const zonesEc = ecarts.data?.zones || [];
+    let manquants = 0;
+    let excedents = 0;
+    for (const z of zonesEc) {
+      const v = Number(z.totalEcartXpf) || 0;
+      if (v < 0) manquants += v;
+      else excedents += v;
+    }
+    return { manquants, excedents };
+  }, [ecarts.data]);
+
+  // ── Objectif de date (dateCible posée à l'initialisation) ──
+  // Rythme NÉCESSAIRE = zones restantes / jours restants, comparé au rythme
+  // réel de l'ETA. C'est la jauge « est-ce qu'on tient la date ? ».
+  const objectif = useMemo(() => {
+    if (!doc?.dateCible || !stats.total) return null;
+    const cible = new Date(doc.dateCible);
+    if (isNaN(cible.getTime())) return null;
+    const restantes = stats.total - stats.completes;
+    const joursRestants = Math.max(
+      0,
+      Math.ceil((cible.getTime() - maintenant) / (24 * 3600 * 1000)),
+    );
+    const necessaire = joursRestants > 0 ? restantes / joursRestants : Infinity;
+    const rythmeReel = eta?.rythme || 0;
+    return {
+      cible,
+      joursRestants,
+      restantes,
+      necessaire,
+      rythmeReel,
+      tenable:
+        restantes <= 0 ||
+        (joursRestants > 0 && rythmeReel >= necessaire),
+      depassee: joursRestants <= 0 && restantes > 0,
+    };
+  }, [doc, stats, eta, maintenant]);
+
+  // ── Bandeau « à surveiller » : les anomalies déjà calculées, réunies ──
+  const alertes = useMemo(() => {
+    const liste = [];
+    const silencieuses = zonesEnCours.filter(
+      (b) => (b.silenceMs ?? 0) > 30 * 60000,
+    );
+    if (silencieuses.length) {
+      liste.push({
+        cle: "silence",
+        texte: `${silencieuses.length} zone${silencieuses.length > 1 ? "s" : ""} ouverte${
+          silencieuses.length > 1 ? "s" : ""
+        } sans scan depuis +30 min`,
+        lien: "/admin/suivi-bipage",
+      });
+    }
+    const reprises = (agents.data?.agents || []).reduce(
+      (s, a) => s + (a.zonesReprises || 0),
+      0,
+    );
+    if (reprises) {
+      liste.push({
+        cle: "reprises",
+        texte: `${reprises} zone${reprises > 1 ? "s" : ""} complétée${
+          reprises > 1 ? "s" : ""
+        } par un autre agent (références oubliées)`,
+        lien: "/admin/agents-inventaire",
+      });
+    }
+    if (fiab?.deltas) {
+      liste.push({
+        cle: "deltas",
+        texte: `${fiab.deltas} delta${fiab.deltas > 1 ? "s" : ""} relevé${
+          fiab.deltas > 1 ? "s" : ""
+        } à la vérification point rouge`,
+        lien: "/admin/verification-point-rouge",
+      });
+    }
+    const zonesPb = [...(agents.data?.zones || [])]
+      .map((z) => ({
+        z,
+        pb: (z.nbErreurs || 0) + (z.nbInconnus || 0) + (z.nbDeltasVerif || 0),
+      }))
+      .filter((x) => x.pb > 0)
+      .sort((a, b) => b.pb - a.pb);
+    if (zonesPb.length) {
+      const { z, pb } = zonesPb[0];
+      liste.push({
+        cle: "zonePb",
+        texte: `Zone la plus problématique : ${z.code}${
+          z.type ? ` · ${z.type}` : ""
+        } (${pb} anomalie${pb > 1 ? "s" : ""})`,
+        lien: "/admin/agents-inventaire",
+      });
+    }
+    return liste;
+  }, [zonesEnCours, agents.data, fiab]);
+
   if (!entrepriseId) {
     return (
       <div className="invd-screen">
@@ -597,7 +836,21 @@ const AdminInventaireDashboardScreen = () => {
           >
             <HiRefresh className={enCours ? "invd-spin" : ""} />
           </button>
-          <Anneau pct={stats.pct} />
+          <Anneau pct={stats.pct} parPhase={stats.parPhase} total={stats.total} />
+        </div>
+        {/* Légende de l'anneau : un arc par étape, couleur = celle des
+            graphiques de phases plus bas. */}
+        <div className="invd-hero-anneau-legende">
+          {[...PHASES, VERIF].map((p) => (
+            <span key={p.cle}>
+              <i style={{ background: p.couleur }} />
+              {p.label}{" "}
+              {stats.total
+                ? Math.round(((stats.parPhase[p.cle] || 0) / stats.total) * 100)
+                : 0}
+              %
+            </span>
+          ))}
         </div>
         {/* Projection de fin : LE chiffre mobilisateur sur un écran partagé.
             Rythme = zones complètes des 7 derniers jours (voir le useMemo). */}
@@ -632,59 +885,240 @@ const AdminInventaireDashboardScreen = () => {
             )}
           </p>
         )}
+        {/* Objectif de date : rythme NÉCESSAIRE vs rythme réel. N'apparaît
+            que si une date cible a été posée à l'initialisation. */}
+        {objectif && (
+          <p
+            className={`invd-hero-eta invd-hero-objectif ${
+              objectif.depassee || !objectif.tenable ? "retard" : "ok"
+            }`}
+            title="Rythme nécessaire = zones restantes ÷ jours restants jusqu'à la date cible, comparé au rythme réel des 7 derniers jours."
+          >
+            <HiFlag aria-hidden="true" />
+            {objectif.restantes <= 0 ? (
+              <>Objectif atteint : toutes les zones sont complètes.</>
+            ) : objectif.depassee ? (
+              <>
+                Date cible{" "}
+                <b>{objectif.cible.toLocaleDateString("fr-FR")}</b> dépassée —{" "}
+                {fmtInt(objectif.restantes)} zone
+                {objectif.restantes > 1 ? "s" : ""} restante
+                {objectif.restantes > 1 ? "s" : ""}.
+              </>
+            ) : (
+              <>
+                Objectif <b>{objectif.cible.toLocaleDateString("fr-FR")}</b> :
+                il faut{" "}
+                <b>
+                  {objectif.necessaire.toLocaleString("fr-FR", {
+                    maximumFractionDigits: 1,
+                  })}
+                </b>{" "}
+                zones/jour — rythme actuel{" "}
+                <b>
+                  {objectif.rythmeReel.toLocaleString("fr-FR", {
+                    maximumFractionDigits: 1,
+                  })}
+                </b>
+                {objectif.tenable ? " · tenable" : " · insuffisant"}
+              </>
+            )}
+          </p>
+        )}
       </header>
 
-      {/* ── Compteurs principaux ─────────────────────────────────────────── */}
-      <div className="invd-kpis">
-        <Kpi
-          label="Zones complètes"
-          valeur={`${fmtInt(stats.completes)} / ${fmtInt(stats.total)}`}
-          ton="ok"
-          icone={<HiClipboardList />}
-        />
-        <Kpi
-          label="Agents"
-          valeur={fmtInt(tAgents?.nbAgents)}
-          icone={<HiUserGroup />}
-          aide="Personnes ayant travaillé sur cet inventaire."
-        />
-        <Kpi
-          label="Articles comptés"
-          valeur={fmtInt(tBipage?.totalArticles)}
-          icone={<HiCube />}
-          aide="Références distinctes bipées, toutes zones confondues."
-        />
-        <Kpi
-          label="Unités"
-          valeur={fmtInt(tBipage?.totalQuantite)}
-          icone={<HiCube />}
-        />
-        <Kpi
-          label="Écart valorisé"
-          valeur={fmtXpf(tEcarts?.totalEcartXpf)}
-          ton={tEcarts?.nbEcarts ? "warn" : ""}
-          icone={<HiScale />}
-          aide="Quantité comptée − stock théorique, valorisée au prix d'achat."
-        />
-        <Kpi
-          label="Reprises manuelles"
-          valeur={fmtInt(tRetouches?.touchees)}
-          ton={tRetouches?.touchees ? "warn" : ""}
-          icone={<HiPencilAlt />}
-          aide="Lignes ajoutées ou corrigées à la main depuis l'écran des bipages."
-        />
-        <Kpi
-          label="Proformas intégrées"
-          valeur={fmtInt(tProformas?.nbProformas)}
-          icone={<HiClipboardList />}
-          aide="Documents de l'ERP intégrés comme comptage (zones comptées sans collecteur)."
-        />
-        <Kpi
-          label="Temps effectif"
-          valeur={fmtDuree(tAgents?.tempsActifMs)}
-          icone={<HiClock />}
-          aide="Cumul du temps réellement passé, silences longs exclus."
-        />
+      {/* ── À surveiller : les anomalies du moment, avec le lien qui va bien ── */}
+      {alertes.length > 0 && (
+        <div className="invd-alertes">
+          <span className="invd-alertes-titre">
+            <HiExclamation /> À surveiller
+          </span>
+          {alertes.map((a) => (
+            <Link key={a.cle} to={a.lien} className="invd-alerte">
+              {a.texte} <HiArrowRight />
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {/* ── Compteurs principaux, en TROIS familles : où en est-on, combien a
+          été produit, quelle en est la qualité. Huit cartes identiques en rang
+          d'oignons se lisaient mal — trois groupes racontent une histoire. ── */}
+      <div className="invd-kpi-groupe">
+        <h3 className="invd-groupe">Avancement</h3>
+        <div className="invd-kpis">
+          <Kpi
+            label="Zones complètes"
+            valeur={`${fmtInt(stats.completes)} / ${fmtInt(stats.total)}`}
+            ton="ok"
+            icone={<HiClipboardList />}
+            sous={
+              stats.entamees
+                ? `${fmtInt(stats.entamees)} entamée${stats.entamees > 1 ? "s" : ""}`
+                : null
+            }
+          />
+          <Kpi
+            label="Reste à biper"
+            valeur={resteBipage ? `≈ ${fmtDuree(resteBipage.ms)}` : "—"}
+            icone={<HiClock />}
+            aide="Zones dont le bipage n'est pas fait × temps effectif moyen d'une zone bipée. Une estimation, pas une promesse."
+            sous={
+              resteBipage
+                ? `${fmtInt(resteBipage.restantes)} zone${
+                    resteBipage.restantes > 1 ? "s" : ""
+                  } à biper${
+                    aujourdhui.nbAgents
+                      ? ` · ${aujourdhui.nbAgents} agent${
+                          aujourdhui.nbAgents > 1 ? "s" : ""
+                        } actif${aujourdhui.nbAgents > 1 ? "s" : ""} aujourd'hui`
+                      : ""
+                  }`
+                : null
+            }
+          />
+          {vitrines && (
+            <Kpi
+              label="Vitrines"
+              valeur={`${fmtInt(vitrines.completes)} / ${fmtInt(vitrines.total)}`}
+              icone={<HiClipboardList />}
+              aide="Zones au code vitrine (…_V) : petites et nombreuses, leur avancement se noie dans le pourcentage global."
+            />
+          )}
+          <Kpi
+            label="Agents"
+            valeur={fmtInt(tAgents?.nbAgents)}
+            icone={<HiUserGroup />}
+            aide="Personnes ayant travaillé sur cet inventaire."
+            sous={
+              aujourdhui.nbAgents
+                ? `${aujourdhui.nbAgents} aujourd'hui`
+                : null
+            }
+          />
+        </div>
+      </div>
+
+      <div className="invd-kpi-groupe">
+        <h3 className="invd-groupe">Volume</h3>
+        <div className="invd-kpis">
+          <Kpi
+            label="Articles comptés"
+            valeur={fmtInt(tBipage?.totalArticles)}
+            icone={<HiCube />}
+            aide="Références distinctes bipées, toutes zones confondues."
+            sous={
+              aujourdhui.articles
+                ? `dont ${fmtInt(aujourdhui.articles)} aujourd'hui`
+                : null
+            }
+          />
+          <Kpi
+            label="Unités"
+            valeur={fmtInt(tBipage?.totalQuantite)}
+            icone={<HiCube />}
+            sous={
+              aujourdhui.unites
+                ? `dont ${fmtInt(aujourdhui.unites)} aujourd'hui`
+                : null
+            }
+          />
+          <Kpi
+            label="Cadence"
+            valeur={
+              cadences.globale != null
+                ? `${cadences.globale.toLocaleString("fr-FR", {
+                    maximumFractionDigits: 1,
+                  })} art/min`
+                : "—"
+            }
+            icone={<HiLightningBolt />}
+            aide="Articles bipés par minute de temps effectif, sur tout l'inventaire."
+            tendance={
+              cadences.jour != null && cadences.globale != null
+                ? {
+                    sens: cadences.jour >= cadences.globale ? "up" : "down",
+                    bon: cadences.jour >= cadences.globale,
+                    label: `${cadences.jour.toLocaleString("fr-FR", {
+                      maximumFractionDigits: 1,
+                    })} auj.`,
+                  }
+                : null
+            }
+          />
+          <Kpi
+            label="Temps effectif"
+            valeur={fmtDuree(tAgents?.tempsActifMs)}
+            icone={<HiClock />}
+            aide="Cumul du temps réellement passé, silences longs exclus."
+          />
+          <Kpi
+            label="Proformas intégrées"
+            valeur={fmtInt(tProformas?.nbProformas)}
+            icone={<HiClipboardList />}
+            aide="Documents de l'ERP intégrés comme comptage (zones comptées sans collecteur)."
+          />
+        </div>
+      </div>
+
+      <div className="invd-kpi-groupe">
+        <h3 className="invd-groupe">Qualité</h3>
+        <div className="invd-kpis">
+          <Kpi
+            label="Fiabilité du comptage"
+            valeur={fiab?.taux != null ? `${fiab.taux.toLocaleString("fr-FR")} % d'erreurs` : "—"}
+            ton={fiab?.taux ? "warn" : "ok"}
+            icone={<HiBadgeCheck />}
+            aide="Lignes corrigées après coup + codes inconnus, en part des lignes bipées."
+            sous={
+              fiab
+                ? `${fmtInt(fiab.corrigees)} corrigée${
+                    fiab.corrigees > 1 ? "s" : ""
+                  } · ${fmtInt(fiab.inconnus)} code${
+                    fiab.inconnus > 1 ? "s" : ""
+                  } inconnu${fiab.inconnus > 1 ? "s" : ""}`
+                : null
+            }
+          />
+          <Kpi
+            label="Deltas point rouge"
+            valeur={fmtInt(fiab?.deltas ?? 0)}
+            ton={fiab?.deltas ? "warn" : "ok"}
+            icone={<HiExclamation />}
+            aide="Écarts confirmés physiquement à la vérification scotch : le comptage était faux dans le rayon."
+          />
+          <Kpi
+            label="Manquants"
+            valeur={fmtXpf(ecartsSplit.manquants)}
+            ton={ecartsSplit.manquants ? "warn" : ""}
+            icone={<HiScale />}
+            aide="Somme des écarts négatifs (compté < stock théorique), valorisée au prix d'achat."
+          />
+          <Kpi
+            label="Excédents"
+            valeur={fmtXpf(ecartsSplit.excedents)}
+            icone={<HiScale />}
+            aide="Somme des écarts positifs (compté > stock théorique), valorisée au prix d'achat."
+            sous={
+              tEcarts
+                ? `net : ${fmtXpf(tEcarts.totalEcartXpf)}`
+                : null
+            }
+          />
+          <Kpi
+            label="Reprises manuelles"
+            valeur={fmtInt(tRetouches?.touchees)}
+            ton={tRetouches?.touchees ? "warn" : ""}
+            icone={<HiPencilAlt />}
+            aide="Lignes ajoutées ou corrigées à la main depuis l'écran des bipages."
+          />
+          <Kpi
+            label="Occupation"
+            valeur={occupation != null ? `${occupation} %` : "—"}
+            icone={<HiClock />}
+            aide="Temps effectif ÷ temps brut : la part du temps en zone réellement passée à biper."
+          />
+        </div>
       </div>
 
       <div className="invd-grille">
@@ -786,7 +1220,35 @@ const AdminInventaireDashboardScreen = () => {
           )}
         </section>
 
-        <h3 className="invd-groupe">Avancement</h3>
+        {/* ── Top du jour : qui a le plus bipé AUJOURD'HUI. Sur un écran
+            partagé, c'est la carte qui motive — le podium global vit sur
+            l'écran Agents, ici c'est la photo de la journée. ── */}
+        {aujourdhui.top.length > 0 && (
+          <section className="invd-carte">
+            <header className="invd-carte-tete">
+              <h2>Top du jour</h2>
+              <Link to="/admin/agents-inventaire" className="invd-carte-lien">
+                Agents <HiArrowRight />
+              </Link>
+            </header>
+            <ol className="invd-topjour">
+              {aujourdhui.top.map((t, i) => (
+                <li key={t.nom}>
+                  <span className="invd-topjour-rang">
+                    {["🥇", "🥈", "🥉"][i]}
+                  </span>
+                  <span className="invd-topjour-nom">{t.nom}</span>
+                  <span className="invd-topjour-val">
+                    {fmtInt(t.articles)} art. · {fmtInt(t.zones)} zone
+                    {t.zones > 1 ? "s" : ""}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <h3 className="invd-groupe">Progression</h3>
 
         {/* ── Progression dans le temps ─────────────────────────────────────
             La question du pilotage : avance-t-on, et à quel rythme ? Trois

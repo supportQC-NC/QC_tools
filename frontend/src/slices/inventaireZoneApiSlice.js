@@ -11,13 +11,15 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
     // `destination` = où vit le dossier de l'inventaire : "rcommun" (partage
     // STOCK, défaut) ou "collect_sec" (chemin d'export de la société).
     initInventaireZone: builder.mutation({
-      query: ({ entrepriseId, nom, filtreProformas, destination }) => ({
+      query: ({ entrepriseId, nom, filtreProformas, destination, dateCible }) => ({
         url: `${BASE}/init/${entrepriseId}`,
         method: "POST",
         body: {
           nom,
           ...(filtreProformas && { filtreProformas }),
           ...(destination && { destination }),
+          // Date cible de fin (facultative) : rythme nécessaire au dashboard.
+          ...(dateCible && { dateCible }),
         },
       }),
       // L'init archive la session courante (les bipages sont CONSERVÉS par
