@@ -202,7 +202,13 @@ export const ScatterAgents = ({ agents }) => {
 
   return (
     <div className="agents-scatter">
-      <div className="agents-scatter-titre">Rapidité × fiabilité</div>
+      <div className="agents-scatter-titre">
+        Rapidité × fiabilité
+        <span className="agents-scatter-medianes">
+          médianes de l'équipe : {fmtCadence(mx)} art/min ·{" "}
+          {fmtCadence(my)} % d'erreurs
+        </span>
+      </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Rapidité × fiabilité">
         {/* Fond du bon quadrant (bas-droit : rapide ET peu d'erreurs). */}
         <rect
@@ -234,17 +240,8 @@ export const ScatterAgents = ({ agents }) => {
         {/* Médianes : la frontière des quadrants. */}
         <line x1={X(mx)} y1={P.t} x2={X(mx)} y2={P.t + IH} className="sc-med" />
         <line x1={P.l} y1={Y(my)} x2={W - P.r} y2={Y(my)} className="sc-med" />
-        <text x={X(mx) + 4} y={P.t - 6} className="sc-med-lbl">
-          médiane {fmtCadence(mx)}/min
-        </text>
-        <text
-          x={W - P.r - 4}
-          y={Y(my) - 5}
-          textAnchor="end"
-          className="sc-med-lbl"
-        >
-          médiane {fmtCadence(my)} %
-        </text>
+        {/* Les VALEURS des médianes sont dans le titre : une étiquette
+            flottante finissait toujours par chevaucher un agent. */}
 
         {/* Noms des quadrants. */}
         {quadrants.map(([x, y, ancre, classe, texte]) => (
@@ -317,6 +314,9 @@ const AdminAgentsInventaireScreen = () => {
   // l'analyse PAR ZONE (les rayons les plus longs / les plus problématiques).
   const [vue, setVue] = useState("agents");
   const [triZone, setTriZone] = useState({ champ: "tempsActifMs", sens: -1 });
+  // Tri du tableau des agents — « defaut » = l'ordre serveur (production :
+  // zones + coupons), sinon la colonne cliquée.
+  const [triAgents, setTriAgents] = useState({ champ: "defaut", sens: -1 });
 
   const { data, isLoading, isFetching, refetch } = useGetAgentsInventaireQuery(
     { entrepriseId: selectedEntreprise, session },
@@ -326,13 +326,34 @@ const AdminAgentsInventaireScreen = () => {
   const agents = useMemo(() => {
     const liste = data?.agents || [];
     const q = search.trim().toLowerCase();
-    if (!q) return liste;
-    return liste.filter(
-      (a) =>
-        (a.nom || "").toLowerCase().includes(q) ||
-        (a.email || "").toLowerCase().includes(q),
+    const filtres = q
+      ? liste.filter(
+          (a) =>
+            (a.nom || "").toLowerCase().includes(q) ||
+            (a.email || "").toLowerCase().includes(q),
+        )
+      : liste;
+    const { champ, sens } = triAgents;
+    if (champ === "defaut") return filtres;
+    // Les valeurs absentes (score hors classement, cadence sans temps) vont
+    // toujours en fin de liste, quel que soit le sens.
+    return [...filtres].sort((a, b) => {
+      const va = champ === "nom" ? a.nom || "" : a[champ];
+      const vb = champ === "nom" ? b.nom || "" : b[champ];
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (va === vb) return (a.nom || "").localeCompare(b.nom || "");
+      if (champ === "nom") return va.localeCompare(vb, "fr") * -sens;
+      // sens -1 = décroissant (le plus grand d'abord), 1 = croissant.
+      return va < vb ? -sens : sens;
+    });
+  }, [data, search, triAgents]);
+
+  const trierAgents = (champ) =>
+    setTriAgents((t) =>
+      t.champ === champ ? { champ, sens: -t.sens } : { champ, sens: -1 },
     );
-  }, [data, search]);
 
   const totaux = data?.totaux;
 
@@ -354,7 +375,8 @@ const AdminAgentsInventaireScreen = () => {
       const va = a[champ] ?? -Infinity;
       const vb = b[champ] ?? -Infinity;
       if (va === vb) return (a.code || "").localeCompare(b.code || "");
-      return va < vb ? sens : -sens;
+      // sens -1 = décroissant (le plus grand d'abord), 1 = croissant.
+      return va < vb ? -sens : sens;
     });
   }, [data, search, triZone]);
 
@@ -651,6 +673,9 @@ const AdminAgentsInventaireScreen = () => {
 
           {vue === "agents" && (
             <>
+              {/* Podium + graphique côte à côte : la synthèse d'un coup
+                  d'œil, le tableau pour le détail. */}
+              <div className="agents-apercu">
               {/* ── Podium : les 3 meilleurs scores d'efficacité ── */}
               {podium.length > 0 && (
                 <div className="agents-podium">
@@ -684,61 +709,70 @@ const AdminAgentsInventaireScreen = () => {
               )}
 
               <ScatterAgents agents={agents} />
+              </div>
 
           <div className="agents-inv-tablewrap">
             <table className="admin-table agents-inv-table">
               <thead>
                 <tr>
-                  <th className="col-agent">Agent</th>
-                  <th className="num">Zones bipées</th>
-                  <th
-                    className="num"
-                    title="Coupons papillonnage / bipage / contrôle validés à son nom"
-                  >
-                    Coupons
-                  </th>
-                  <th className="num">Articles</th>
-                  <th className="num">Unités</th>
-                  <th
-                    className="num"
-                    title="Somme des intervalles de travail, pauses exclues"
-                  >
-                    Temps effectif
-                  </th>
-                  <th
-                    className="num"
-                    title="De l'entrée dans la zone au dépôt, pauses comprises"
-                  >
-                    Temps brut
-                  </th>
-                  <th className="num">Moy. / zone</th>
-                  <th
-                    className="num"
-                    title="Rapidité : articles bipés par minute de temps effectif"
-                  >
-                    Art./min
-                  </th>
-                  <th
-                    className="num"
-                    title="Fiabilité : lignes bipées puis corrigées au contrôle (l'agent n'avait pas compté la bonne quantité)"
-                  >
-                    Erreurs
-                  </th>
-                  <th
-                    className="num"
-                    title={`Score d'efficacité 0-100 : rapidité × fiabilité à parts égales, agents d'au moins ${
-                      data?.minLignesScore ?? 50
-                    } lignes bipées`}
-                  >
-                    Score
-                  </th>
+                  {[
+                    ["nom", "Agent", "", "col-agent"],
+                    [
+                      "scoreEfficacite",
+                      "Score",
+                      `Score d'efficacité 0-100 : rapidité × fiabilité à parts égales, agents d'au moins ${
+                        data?.minLignesScore ?? 50
+                      } lignes bipées`,
+                      "num",
+                    ],
+                    [
+                      "articlesParMinute",
+                      "Art./min",
+                      "Rapidité : articles bipés par minute de temps effectif",
+                      "num",
+                    ],
+                    [
+                      "nbErreurs",
+                      "Erreurs",
+                      "Fiabilité : lignes bipées puis corrigées au contrôle (l'agent n'avait pas compté la bonne quantité)",
+                      "num",
+                    ],
+                    ["nbZones", "Zones bipées", "", "num"],
+                    [
+                      "totalPhases",
+                      "Coupons",
+                      "Coupons papillonnage / bipage / contrôle validés à son nom",
+                      "num",
+                    ],
+                    ["totalArticles", "Articles", "", "num"],
+                    [
+                      "tempsActifMs",
+                      "Temps effectif",
+                      "Somme des intervalles de travail, pauses exclues",
+                      "num",
+                    ],
+                  ].map(([champ, label, title, classe]) => (
+                    <th
+                      key={champ}
+                      className={`${classe} triable`}
+                      title={title || `Trier par ${label.toLowerCase()}`}
+                      onClick={() => trierAgents(champ)}
+                    >
+                      {label}
+                      {triAgents.champ === champ && (
+                        <span className="tri-fleche">
+                          {triAgents.sens === -1 ? "▼" : "▲"}
+                        </span>
+                      )}
+                    </th>
+                  ))}
                   <th>Activité</th>
                 </tr>
               </thead>
               <tbody>
                 {agents.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="vide">
+                    <td colSpan={9} className="vide">
                       Personne n'a encore travaillé sur cet inventaire. Les agents
                       apparaissent dès qu'une zone est ouverte sur le collecteur
                       ou qu'un coupon est scanné à leur nom.
@@ -778,34 +812,21 @@ const AdminAgentsInventaireScreen = () => {
                               <div className="agent-mail">{a.email}</div>
                             )}
                           </td>
-                          <td className="num strong">
-                            {a.nbZones}
-                            {a.nbEnCours > 0 && (
-                              <span
-                                className="badge-encours"
-                                title="Zones encore ouvertes sur le collecteur"
-                              >
-                                {a.nbEnCours} en cours
-                              </span>
-                            )}
-                          </td>
                           <td className="num">
-                            {a.totalPhases}
-                            {a.totalPhases > 0 && (
-                              <span className="phases-detail">
-                                {a.phases.papillonnage}P · {a.phases.bipage}B ·{" "}
-                                {a.phases.controle}C
+                            {a.scoreEfficacite != null ? (
+                              <span className="badge-score">
+                                {a.scoreEfficacite}
+                              </span>
+                            ) : (
+                              <span
+                                className="dim"
+                                title={`Moins de ${
+                                  data?.minLignesScore ?? 50
+                                } lignes bipées : hors classement`}
+                              >
+                                —
                               </span>
                             )}
-                          </td>
-                          <td className="num">{a.totalArticles}</td>
-                          <td className="num">{a.totalQuantite}</td>
-                          <td className="num strong">
-                            {fmtDuree(a.tempsActifMs)}
-                          </td>
-                          <td className="num dim">{fmtDuree(a.tempsBrutMs)}</td>
-                          <td className="num dim">
-                            {fmtDuree(a.moyenneParZoneMs)}
                           </td>
                           <td className="num strong">
                             {fmtCadence(a.articlesParMinute)}
@@ -840,21 +861,29 @@ const AdminAgentsInventaireScreen = () => {
                               <span className="dim">—</span>
                             )}
                           </td>
-                          <td className="num">
-                            {a.scoreEfficacite != null ? (
-                              <span className="badge-score">
-                                {a.scoreEfficacite}
-                              </span>
-                            ) : (
+                          <td className="num strong">
+                            {a.nbZones}
+                            {a.nbEnCours > 0 && (
                               <span
-                                className="dim"
-                                title={`Moins de ${
-                                  data?.minLignesScore ?? 50
-                                } lignes bipées : hors classement`}
+                                className="badge-encours"
+                                title="Zones encore ouvertes sur le collecteur"
                               >
-                                —
+                                {a.nbEnCours} en cours
                               </span>
                             )}
+                          </td>
+                          <td className="num">
+                            {a.totalPhases}
+                            {a.totalPhases > 0 && (
+                              <span className="phases-detail">
+                                {a.phases.papillonnage}P · {a.phases.bipage}B ·{" "}
+                                {a.phases.controle}C
+                              </span>
+                            )}
+                          </td>
+                          <td className="num">{a.totalArticles}</td>
+                          <td className="num strong">
+                            {fmtDuree(a.tempsActifMs)}
                           </td>
                           <td className="col-activite">
                             <div>{fmtDateHeure(a.premiereActiviteAt)}</div>
@@ -865,7 +894,7 @@ const AdminAgentsInventaireScreen = () => {
                         </tr>
                         {ouvert && (
                           <tr className="agent-detail">
-                            <td colSpan={12}>
+                            <td colSpan={9}>
                               {/* ── Qualité / rapidité PAR PHASE : comptage,
                                   bipage, contrôle — un agent peut être bon
                                   bipeur et contrôleur moyen. ── */}
@@ -1045,6 +1074,33 @@ const AdminAgentsInventaireScreen = () => {
                                 <div className="detail-bloc">
                                   <h3>Indicateurs détaillés</h3>
                                   <div className="indicateurs-grid">
+                                    <div className="ind">
+                                      <span className="ind-val">
+                                        {a.totalQuantite}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        unités comptées
+                                      </span>
+                                    </div>
+                                    <div
+                                      className="ind"
+                                      title="De l'entrée dans la zone au dépôt, pauses comprises"
+                                    >
+                                      <span className="ind-val">
+                                        {fmtDuree(a.tempsBrutMs)}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        temps brut
+                                      </span>
+                                    </div>
+                                    <div className="ind">
+                                      <span className="ind-val">
+                                        {fmtDuree(a.moyenneParZoneMs)}
+                                      </span>
+                                      <span className="ind-lbl">
+                                        moyenne / zone
+                                      </span>
+                                    </div>
                                     <div className="ind">
                                       <span className="ind-val">
                                         {a.secondesParLigne != null
