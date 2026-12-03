@@ -731,3 +731,18 @@
 .phases-cartes .pc-ligne b.pc-rouge {
   color: #f87171;
 }
+
+/* Bipage d'AJOUT dans le détail des zones d'un agent — même vocabulaire que
+   la fiche de contrôle (« AJ ») et le Détail des bipages. */
+.agents-inv-table .badge-ajout {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.12);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+}

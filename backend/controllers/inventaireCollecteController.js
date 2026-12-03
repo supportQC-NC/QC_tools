@@ -3052,6 +3052,9 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
       tempsActifMs: temps.tempsActifMs,
       totalArticles: c.totalArticles || 0,
       at: c.exportedAt || c.createdAt,
+      // Bipage d'AJOUT (zone complétée après un premier dépôt) : badge
+      // « AJOUT » dans le détail de l'agent, même vocabulaire que la fiche.
+      estComplement: !!c.estComplement,
     });
     marquerActivite(a, c.createdAt);
     marquerActivite(a, c.exportedAt);

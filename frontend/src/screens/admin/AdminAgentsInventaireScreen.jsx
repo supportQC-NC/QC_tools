@@ -428,6 +428,7 @@ const AdminAgentsInventaireScreen = () => {
         Libellé: z.libelle || "",
         Emplacement: z.type || "",
         État: z.status === "exporte" ? "Terminé" : "En cours",
+        Ajout: z.estComplement ? "oui" : "",
         Articles: z.totalArticles,
         "Temps effectif": fmtDuree(z.tempsActifMs),
         "Articles / min": cadenceZone(z) ?? "",
@@ -1157,6 +1158,14 @@ const AdminAgentsInventaireScreen = () => {
                                           <td>
                                             <b>{z.code}</b>
                                             {z.libelle ? ` · ${z.libelle}` : ""}
+                                            {z.estComplement && (
+                                              <span
+                                                className="badge-ajout"
+                                                title="Bipage d'ajout : la zone avait déjà été déposée, ce passage complète le comptage"
+                                              >
+                                                AJOUT
+                                              </span>
+                                            )}
                                           </td>
                                           <td>{z.type || "—"}</td>
                                           <td>
