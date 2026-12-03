@@ -34,6 +34,9 @@ import { useGetActiveSessionQuery } from "../../slices/inventaireZoneApiSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { progressionParEmplacement } from "../../utils/progressionInventaire";
+// Convention vitrine partagée avec le plan de Localisation inventaire : le
+// code porte un segment final « V » ou « V<n> » (I_1G_V1, B_1_V…).
+import { estCodeVitrine } from "../../config/planMagasin";
 import { getSocket } from "../../socketClient";
 import Horloge from "../../components/Global/Horloge";
 import "./AdminRecapZonesScreen.css";
@@ -107,6 +110,7 @@ const AdminRecapZonesScreen = () => {
   const [filtre, setFiltre] = useState("tous"); // "tous" | clé de STATUTS
   const [emplFiltre, setEmplFiltre] = useState("tous"); // "tous" | "MAGASIN" | "DOCK"
   const [lettreFiltre, setLettreFiltre] = useState("tous"); // "tous" | 1re lettre du code
+  const [vitrinesSeules, setVitrinesSeules] = useState(false); // n'afficher que les vitrines (code …_V / …_V<n>)
   const [fullscreen, setFullscreen] = useState(false);
   const [enDirect, setEnDirect] = useState(false);
 
@@ -251,6 +255,14 @@ const AdminRecapZonesScreen = () => {
     return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr"));
   }, [zonesAvecStatut]);
 
+  // Vitrines présentes dans la session — le bouton de filtre n'apparaît que
+  // s'il y en a.
+  const nbVitrines = useMemo(
+    () =>
+      zonesAvecStatut.filter(({ z }) => estCodeVitrine(z.code)).length,
+    [zonesAvecStatut],
+  );
+
   // Avancement par emplacement (mêmes règles que le serveur, vérification
   // contrôle comprise) : affiché dans le bandeau pour lire d'un coup d'œil où
   // en est CHAQUE emplacement.
@@ -265,6 +277,7 @@ const AdminRecapZonesScreen = () => {
       if (filtre !== "tous" && statut !== filtre) return false;
       if (emplFiltre !== "tous" && emplOf(z) !== emplFiltre) return false;
       if (lettreFiltre !== "tous" && lettreOf(z) !== lettreFiltre) return false;
+      if (vitrinesSeules && !estCodeVitrine(z.code)) return false;
       if (!q) return true;
       return [z.code, z.libelle, z.type].some((v) =>
         (v || "").toLowerCase().includes(q),
@@ -278,17 +291,19 @@ const AdminRecapZonesScreen = () => {
         numeric: true,
       }),
     );
-  }, [zonesAvecStatut, search, filtre, emplFiltre, lettreFiltre]);
+  }, [zonesAvecStatut, search, filtre, emplFiltre, lettreFiltre, vitrinesSeules]);
 
   const filtreActif =
     filtre !== "tous" ||
     emplFiltre !== "tous" ||
     lettreFiltre !== "tous" ||
+    vitrinesSeules ||
     search.trim() !== "";
   const resetFiltres = () => {
     setFiltre("tous");
     setEmplFiltre("tous");
     setLettreFiltre("tous");
+    setVitrinesSeules(false);
     setSearch("");
   };
 
@@ -545,6 +560,29 @@ const AdminRecapZonesScreen = () => {
                       <span className="rz-chip-n">{n}</span>
                     </button>
                   ))}
+                </div>
+              )}
+              {/* Filtre VITRINES : les zones au code « …_V » / « …_V<n> »
+                  (I_1G_V1, B_1_V…) — un seul bouton bascule, affiché
+                  seulement quand la session en compte. */}
+              {nbVitrines > 0 && (
+                <div className="rz-chips">
+                  <button
+                    className={`rz-chip rz-chip-vitrine ${
+                      vitrinesSeules ? "on" : ""
+                    }`}
+                    onClick={() => setVitrinesSeules((v) => !v)}
+                    title={`${nbVitrines} vitrine${
+                      nbVitrines > 1 ? "s" : ""
+                    } dans cet inventaire — cliquer pour ${
+                      vitrinesSeules
+                        ? "retirer le filtre"
+                        : "n'afficher que les vitrines"
+                    }`}
+                  >
+                    Vitrines
+                    <span className="rz-chip-n">{nbVitrines}</span>
+                  </button>
                 </div>
               )}
             </div>

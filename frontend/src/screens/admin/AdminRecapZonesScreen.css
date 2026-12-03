@@ -642,3 +642,14 @@
 .rz-fs .rz-phase {
   font-size: clamp(0.72rem, 0.9vw, 0.95rem);
 }
+
+/* Filtre Vitrines : violet, la couleur des vitrines sur le plan de
+   Localisation inventaire. */
+.rz-chip-vitrine {
+  color: #c084fc;
+}
+.rz-chip-vitrine.on {
+  border-color: #9b59c9;
+  color: #c084fc;
+  background: rgba(155, 89, 201, 0.14);
+}
