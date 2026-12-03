@@ -317,16 +317,22 @@ const LABELS_ARTPLUS = {
 
 export const grouperEcarts = (rows, groupBy, ordre = "nart") => {
   const parFournisseur = groupBy === "fournisseur";
+  // « Liste de NART » (écarts bipage, 04/12/2026) : les articles saisis par
+  // l'utilisateur sortent dans UN SEUL groupe — la liste n'a pas de
+  // sous-ensembles naturels, le tri interne (nart/design) suffit.
+  const parListeNart = groupBy === "narts";
   const parArtplus = Object.prototype.hasOwnProperty.call(
     LABELS_ARTPLUS,
     groupBy,
   );
   const keyOf = (r) =>
-    parArtplus
-      ? r.artplusKey || "(non classé)"
-      : parFournisseur
-        ? r.fourn || "—"
-        : (r.nart || "").slice(0, 2) || "—";
+    parListeNart
+      ? "saisie"
+      : parArtplus
+        ? r.artplusKey || "(non classé)"
+        : parFournisseur
+          ? r.fourn || "—"
+          : (r.nart || "").slice(0, 2) || "—";
 
   const groupsMap = new Map();
   for (const r of rows) {
@@ -356,11 +362,13 @@ export const grouperEcarts = (rows, groupBy, ordre = "nart") => {
   return {
     groupes,
     grandTotal: rows.reduce((a, r) => a + r.diffval, 0),
-    groupLabel: parArtplus
-      ? LABELS_ARTPLUS[groupBy]
-      : parFournisseur
-        ? "Fournisseur"
-        : "Famille",
+    groupLabel: parListeNart
+      ? "Liste de NART"
+      : parArtplus
+        ? LABELS_ARTPLUS[groupBy]
+        : parFournisseur
+          ? "Fournisseur"
+          : "Famille",
   };
 };
 

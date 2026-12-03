@@ -934,10 +934,36 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     "ap_groupe",
     "ap_famille",
     "ap_sousfamille",
+    "narts",
   ];
   const groupBy = GROUP_BY.includes(req.query.groupBy)
     ? req.query.groupBy
     : "famille";
+  // Mode « LISTE DE NART » (demande client du 04/12/2026) : l'utilisateur
+  // saisit lui-même les NART à contrôler, et cette liste DEVIENT le périmètre
+  // de la feuille — un NART saisi jamais bipé sort avec qté 0 et tout son
+  // stock en écart négatif ; un article bipé hors liste n'apparaît pas. Le
+  // sélecteur « Périmètre » est donc sans effet ici ; seuil, sens d'écart et
+  // tri s'appliquent comme pour les autres regroupements.
+  // ⚠️ Les zéros de tête ne sont JAMAIS retirés : la résolution passe par
+  // lookupNart (l'ERP mélange « 12345 » et « 012345 »).
+  const parListeNart = groupBy === "narts";
+  const nartsSaisis = parListeNart
+    ? [
+        ...new Set(
+          String(req.query.narts || "")
+            .split(/[\s,;]+/)
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean),
+        ),
+      ].slice(0, 2000)
+    : [];
+  if (parListeNart && nartsSaisis.length === 0) {
+    res.status(400);
+    throw new Error(
+      "Regroupement « Liste de NART » : saisissez au moins un NART.",
+    );
+  }
   const seuil = Math.max(0, Number(req.query.seuil) || 0);
   const toutLeStock = req.query.perimetre === "stock";
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client du
@@ -1082,7 +1108,26 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     });
   };
 
-  if (toutLeStock) {
+  // Liste de NART : le périmètre est LA LISTE SAISIE. Chaque code entre dans
+  // l'univers même sans bipage (résolu par lookupNart) ; `clesListe` retient
+  // la saisie brute ET le NART canonique pour raccrocher les comptages — y
+  // compris un code inconnu du catalogue mais bipé tel quel.
+  let clesListe = null;
+  if (parListeNart) {
+    clesListe = new Set();
+    for (const code of nartsSaisis) {
+      clesListe.add(code);
+      const idx = articleCacheService.lookupNart(acache, code);
+      if (idx !== undefined) {
+        ajouterArticle(acache.records[idx]);
+        clesListe.add(
+          String(acache.records[idx].NART || "").trim().toUpperCase(),
+        );
+      }
+    }
+  }
+
+  if (toutLeStock && !parListeNart) {
     if (fige) {
       // Périmètre « stock » figé = les articles qui avaient du stock AU MOMENT
       // de la photo (pas la liste réelle du cache : un article vendu depuis en
@@ -1112,6 +1157,8 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   }
 
   for (const [cle, info] of compte) {
+    // Liste de NART : un article bipé hors liste n'entre pas sur la feuille.
+    if (clesListe && !clesListe.has(cle)) continue;
     if (!univers.has(cle)) {
       // ⚠️ lookupNart, pas indexByNart : l'ERP mélange « 12345 » et « 012345 ».
       const idx = articleCacheService.lookupNart(acache, cle);
@@ -1214,7 +1261,12 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     if (enJson) {
       return res.json({
         titre: "",
-        groupLabel: groupBy === "fournisseur" ? "Fournisseur" : "Famille",
+        groupLabel:
+          groupBy === "narts"
+            ? "Liste de NART"
+            : groupBy === "fournisseur"
+              ? "Fournisseur"
+              : "Famille",
         grandTotal: 0,
         groupes: [],
         stockFige: fige
@@ -1285,9 +1337,13 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     ordre,
   );
 
-  const perimetreLabel = toutLeStock
-    ? "stock complet"
-    : "articles comptés";
+  // En mode « Liste de NART » le périmètre affiché est la liste elle-même :
+  // le sélecteur « Périmètre » est sans effet, le titre doit le dire.
+  const perimetreLabel = parListeNart
+    ? `liste saisie (${nartsSaisis.length} NART)`
+    : toutLeStock
+      ? "stock complet"
+      : "articles comptés";
   const ANOMALIE_LABELS = {
     manquant: "manquants seuls",
     excedent: "excédents seuls",
@@ -1316,6 +1372,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     ap_groupe: "groupe (artplus)",
     ap_famille: "famille (artplus)",
     ap_sousfamille: "sous-famille (artplus)",
+    narts: "liste de NART",
   };
   const titre = `Écarts d'inventaire — ${session.nom} — par ${
     GROUP_BY_LABELS[groupBy] || "famille"

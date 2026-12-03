@@ -550,6 +550,27 @@
   border-color: #8b5cf6;
 }
 
+/* Regroupement « Liste de NART » : saisie libre des NART à contrôler. */
+.ecarts-narts-saisie {
+  width: 190px;
+  min-height: 34px;
+  resize: vertical;
+  padding: 6px 10px;
+  background: var(--bip-surface-2);
+  border: 1px solid var(--bip-ligne);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.ecarts-narts-saisie:focus {
+  outline: none;
+  border-color: #8b5cf6;
+}
+
 .ecarts-actions {
   display: flex;
   align-items: center;

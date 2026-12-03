@@ -215,6 +215,7 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         perimetre,
         ordre,
         anomalie,
+        narts,
         zone,
         type,
         search,
@@ -227,6 +228,9 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         if (ordre) params.set("ordre", ordre);
         // Type d'anomalie : manquant | excedent | multizone | inconnu.
         if (anomalie) params.set("anomalie", anomalie);
+        // Regroupement « Liste de NART » : les NART saisis (séparés par des
+        // virgules) — la liste EST le périmètre de la feuille.
+        if (narts) params.set("narts", narts);
         if (zone) params.set("zone", zone);
         if (type) params.set("type", type);
         if (search) params.set("search", search);

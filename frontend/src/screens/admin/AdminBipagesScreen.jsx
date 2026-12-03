@@ -345,6 +345,14 @@ const AdminBipagesScreen = () => {
   // famille | fournisseur | ap_groupe | ap_famille | ap_sousfamille (artplus,
   // options affichées seulement quand la société a l'attribut correspondant).
   const [groupBy, setGroupBy] = useState("famille");
+  // Regroupement « Liste de NART » (04/12/2026) : l'utilisateur saisit les
+  // NART à contrôler, et la feuille ne porte QUE ceux-là — la liste remplace
+  // le périmètre (un NART jamais bipé sort avec qté 0 et tout son stock en
+  // écart négatif). `nartsInput` = la saisie brute (textarea) ; `nartsListe`
+  // = la liste normalisée (séparateur virgule), débouncée pour ne pas
+  // relancer le calcul à chaque frappe.
+  const [nartsInput, setNartsInput] = useState("");
+  const [nartsListe, setNartsListe] = useState("");
   const [seuil, setSeuil] = useState(""); // seuil |écart| en XPF
   const [perimetre, setPerimetre] = useState("comptes"); // comptes | stock
   // Tri DANS les groupes (document ET mode écarts) : NART ou désignation.
@@ -410,6 +418,23 @@ const AdminBipagesScreen = () => {
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  // debounce de la liste de NART : saisie libre (retour à la ligne, virgule,
+  // point-virgule, espace), normalisée en liste à virgules pour l'API.
+  useEffect(() => {
+    const t = setTimeout(
+      () =>
+        setNartsListe(
+          nartsInput
+            .split(/[\s,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(","),
+        ),
+      500,
+    );
+    return () => clearTimeout(t);
+  }, [nartsInput]);
+
   // La bulle d'aide se ferme au clic ailleurs et à Échap, comme tout popover.
   useEffect(() => {
     if (!aidePerimetre) return undefined;
@@ -462,12 +487,19 @@ const AdminBipagesScreen = () => {
       perimetre,
       ordre,
       anomalie,
+      narts: groupBy === "narts" ? nartsListe : "",
       zone,
       type,
       search,
       marque,
     },
-    { skip: !selectedEntreprise || !modeEcarts },
+    {
+      // En « Liste de NART », pas de calcul tant que rien n'est saisi.
+      skip:
+        !selectedEntreprise ||
+        !modeEcarts ||
+        (groupBy === "narts" && !nartsListe),
+    },
   );
   const [setEcartQteZone] = useSetEcartQteZoneMutation();
   const [purgerCorrections, { isLoading: purgeEnCours }] =
@@ -821,6 +853,11 @@ const AdminBipagesScreen = () => {
   // c'est le même générateur côté serveur, seule la source du comptage change.
   const exporterEcarts = async (format) => {
     if (!selectedEntreprise) return;
+    // Regroupement « Liste de NART » : rien à générer sans saisie.
+    if (groupBy === "narts" && !nartsListe) {
+      setMsg("Liste de NART : saisissez au moins un NART avant de générer.");
+      return;
+    }
     setEcartsLoading(format);
     try {
       const params = new URLSearchParams();
@@ -829,6 +866,7 @@ const AdminBipagesScreen = () => {
       params.set("perimetre", perimetre);
       params.set("ordre", ordre);
       if (anomalie) params.set("anomalie", anomalie);
+      if (groupBy === "narts") params.set("narts", nartsListe);
       if (seuil) params.set("seuil", seuil);
       // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
       if (zone) params.set("zone", zone);
@@ -1071,8 +1109,30 @@ const AdminBipagesScreen = () => {
                 {artplusDispo?.sousFamille && (
                   <option value="ap_sousfamille">Sous-famille (artplus)</option>
                 )}
+                <option value="narts">Liste de NART</option>
               </select>
             </label>
+
+            {/* Liste de NART : la feuille ne porte QUE les NART saisis ici —
+                la liste remplace le périmètre (un NART jamais bipé sort avec
+                une quantité 0 et tout son stock en écart négatif). */}
+            {groupBy === "narts" && (
+              <label className="ecarts-narts">
+                Liste de NART
+                {nartsListe
+                  ? ` (${nartsListe.split(",").length})`
+                  : ""}
+                <textarea
+                  className="ecarts-narts-saisie"
+                  value={nartsInput}
+                  onChange={(e) => setNartsInput(e.target.value)}
+                  placeholder={"Un NART par ligne,\nou virgule / espace"}
+                  rows={2}
+                  spellCheck={false}
+                  title="La feuille ne portera QUE ces NART : un NART jamais bipé sort avec une quantité 0 et tout son stock en écart négatif. Séparateurs acceptés : retour à la ligne, virgule, point-virgule, espace."
+                />
+              </label>
+            )}
 
             <label>
               Trier par
@@ -1176,6 +1236,13 @@ const AdminBipagesScreen = () => {
                 className="filter-select"
                 value={perimetre}
                 onChange={(e) => setPerimetre(e.target.value)}
+                // En « Liste de NART » la liste saisie EST le périmètre.
+                disabled={groupBy === "narts"}
+                title={
+                  groupBy === "narts"
+                    ? "Sans effet en « Liste de NART » : la liste saisie est le périmètre de la feuille."
+                    : undefined
+                }
               >
                 <option value="comptes">Articles comptés</option>
                 <option value="stock">Stock complet</option>
@@ -1616,7 +1683,9 @@ const AdminBipagesScreen = () => {
                         {groupes.length === 0 ? (
                           <tr>
                             <td colSpan={nbCols} className="no-data">
-                              Aucun article au-dessus du seuil avec ces filtres.
+                              {groupBy === "narts" && !nartsListe
+                                ? "Saisissez les NART à contrôler dans la barre « Feuille d'écarts » ci-dessus."
+                                : "Aucun article au-dessus du seuil avec ces filtres."}
                             </td>
                           </tr>
                         ) : (
