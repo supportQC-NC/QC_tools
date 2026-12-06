@@ -1562,12 +1562,31 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
     bipId,
   } = req.body;
 
-  const collecte = await InventaireCollecte.findById(req.params.id);
-  if (!collecte) {
+  // CHEMIN CHAUD (phase 03, 07/12/2026). L'ancien code relisait le document
+  // COMPLET (toutes les lignes de la zone, hydratées en sous-documents
+  // Mongoose) puis le réécrivait via save() : au 300ᵉ bip d'une zone, chaque
+  // bip payait ~75 Ko de lecture Atlas + l'hydratation + la sérialisation —
+  // un coût en O(n²) sur la zone, ET des pertes de mises à jour en cas
+  // d'écritures concurrentes (deux save() parallèles, correction web pendant
+  // un bip : totaux faux constatés au banc d'essai). Désormais : une lecture
+  // PROJETÉE (statut, idempotence, DERNIÈRE ligne seule) puis une mise à jour
+  // ATOMIQUE ($push/$inc/arrayFilters) qui renvoie le document à jour — la
+  // RÉPONSE reste le document complet, à l'identique, pour les apps
+  // déployées. Les règles métier sont inchangées, seules les opérations
+  // Mongo le sont.
+  const etat = await InventaireCollecte.findById(req.params.id)
+    .select({
+      status: 1,
+      entreprise: 1,
+      derniersBipIds: 1,
+      lignes: { $slice: -1 },
+    })
+    .lean();
+  if (!etat) {
     res.status(404);
     throw new Error("Collecte non trouvée");
   }
-  if (collecte.status !== "en_cours") {
+  if (etat.status !== "en_cours") {
     res.status(400);
     throw new Error("Cette zone est déjà déposée");
   }
@@ -1580,8 +1599,8 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   // bipId déjà traité renvoie l'état courant SANS rien compter. Les versions
   // d'app sans bipId gardent le comportement historique.
   const idBip = String(bipId || "").trim();
-  if (idBip && (collecte.derniersBipIds || []).includes(idBip)) {
-    return res.json(collecte);
+  if (idBip && (etat.derniersBipIds || []).includes(idBip)) {
+    return res.json(await InventaireCollecte.findById(req.params.id).lean());
   }
 
   // Code réellement bipé, repli sur le gencod puis le NART pour les versions
@@ -1596,9 +1615,8 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   // tout l'historique de la zone en une ligne et le second comptage devenait
   // invisible). Le cumul consécutif reste : enchaîner deux bips du même
   // article, c'est compléter la saisie en cours, pas recompter.
-  const derniereLigne = collecte.lignes.length
-    ? collecte.lignes[collecte.lignes.length - 1]
-    : null;
+  // (`$slice: -1` ne ramène que la dernière ligne : c'est la seule qui compte.)
+  const derniereLigne = etat.lignes && etat.lignes.length ? etat.lignes[0] : null;
   const ligneExistante =
     derniereLigne &&
     // Écritures d'ERP tolérées (« 12345 »/« 012345 », UPC-A/EAN-13) :
@@ -1608,17 +1626,31 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
       ? derniereLigne
       : null;
 
+  const maj = { $set: {}, $inc: {}, $push: {} };
+  const options = { new: true, runValidators: true };
+  let nouvelleLigne = false;
+
   if (ligneExistante) {
-    ligneExistante.quantite = round3(ligneExistante.quantite + round3(quantite));
-    ligneExistante.scannedAt = new Date();
+    // Cumul par $inc (et non $set de la valeur absolue) : deux bips
+    // concurrents du même article s'additionnent au lieu que le second
+    // écrase le premier. Le delta reproduit l'arrondi séquentiel historique.
+    const nouvelleQte = round3(ligneExistante.quantite + round3(quantite));
+    const delta = nouvelleQte - ligneExistante.quantite;
+    maj.$inc["lignes.$[l].quantite"] = delta;
+    maj.$inc.totalQuantite = delta;
+    maj.$set["lignes.$[l].scannedAt"] = new Date();
     // On garde le PREMIER code bipé de la ligne : les écritures équivalentes
     // désignent le même article, et le réécrire ferait varier la fiche selon
     // l'ordre des bips. On ne le renseigne que s'il manquait.
     if (!ligneExistante.codeScanne && brutScanne) {
-      ligneExistante.codeScanne = brutScanne;
+      maj.$set["lignes.$[l].codeScanne"] = brutScanne;
     }
+    // Ciblage par _id de la ligne (et non par position) : insensible à un
+    // $push concurrent entre la lecture et l'écriture.
+    options.arrayFilters = [{ "l._id": ligneExistante._id }];
   } else {
-    collecte.lignes.push({
+    nouvelleLigne = true;
+    maj.$push.lignes = {
       nart,
       gencod: gencod || "",
       codeScanne: brutScanne,
@@ -1627,19 +1659,58 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
       isUnknown: isUnknown || false,
       isRenvoi: isRenvoi || false,
       articleOriginal: articleOriginal || null,
-    });
+      scannedAt: new Date(),
+    };
+    maj.$inc.totalQuantite = round3(quantite);
+    maj.$inc.totalArticles = 1;
   }
 
-  // Mémorise le bipId traité (fenêtre glissante : les 100 derniers).
+  // Mémorise le bipId traité (fenêtre glissante : les 100 derniers),
+  // atomiquement — l'ancien slice(-100) réécrivait le tableau entier.
   if (idBip) {
-    collecte.derniersBipIds.push(idBip);
-    if (collecte.derniersBipIds.length > 100) {
-      collecte.derniersBipIds = collecte.derniersBipIds.slice(-100);
-    }
+    maj.$push.derniersBipIds = { $each: [idBip], $slice: -100 };
+  }
+  // save() ne bumpait __v que sur une modification de TABLEAU ($push) :
+  // même règle, pour que les écritures par save() d'autres chemins gardent
+  // leur détection de version.
+  if (nouvelleLigne || idBip) {
+    maj.$inc.__v = 1;
+  }
+  if (!Object.keys(maj.$push).length) delete maj.$push;
+  if (!Object.keys(maj.$set).length) delete maj.$set;
+
+  // Mise à jour conditionnée au statut : si la zone vient d'être déposée par
+  // un autre chemin entre la lecture et l'écriture, on répond comme la
+  // pré-vérification — rien n'est écrit sur une collecte exportée.
+  const collecte = await InventaireCollecte.findOneAndUpdate(
+    { _id: req.params.id, status: "en_cours" },
+    maj,
+    options,
+  ).lean();
+  if (!collecte) {
+    res.status(400);
+    throw new Error("Cette zone est déjà déposée");
   }
 
-  collecte.calculerTotaux();
-  await collecte.save();
+  // Filet totaux : save() recalculait TOUT à chaque bip (calculerTotaux), ce
+  // qui réparait au passage un total dérivé. On garde cette garantie : si les
+  // compteurs stockés divergent de la somme des lignes (document hérité d'une
+  // ancienne course d'écritures), on les réaligne — même définition que
+  // calculerTotaux, et la réponse part déjà corrigée.
+  const totalArticles = collecte.lignes.length;
+  const totalQuantite = collecte.lignes.reduce((s, l) => s + l.quantite, 0);
+  if (
+    collecte.totalArticles !== totalArticles ||
+    Math.abs(collecte.totalQuantite - totalQuantite) > 1e-9
+  ) {
+    collecte.totalArticles = totalArticles;
+    collecte.totalQuantite = totalQuantite;
+    await InventaireCollecte.updateOne(
+      { _id: collecte._id },
+      { $set: { totalArticles, totalQuantite } },
+    );
+  }
+
   // Type "scan" : fréquent (un bip par article) — le client le DÉBOUNCE avant
   // de relancer sa requête suivi-bipage.
   emitInventaireMaj(collecte.entreprise?._id || collecte.entreprise, "scan");
@@ -2911,18 +2982,21 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
   const { entrepriseId } = req.params;
   const { session: sessionFiltre = "active" } = req.query;
 
-  const entreprise = await Entreprise.findById(entrepriseId);
+  // Phase 05 (07/12/2026) — l'entreprise ne sert qu'au contrôle d'existence et
+  // à son _id : projection minimale, et lecture en parallèle des sessions.
+  const [entreprise, sessions] = await Promise.all([
+    Entreprise.findById(entrepriseId).select("_id").lean(),
+    InventaireZoneSession.find({ entreprise: entrepriseId })
+      .select("nom statut createdAt zones")
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
   if (!entreprise) {
     res.status(404);
     throw new Error("Entreprise non trouvée");
   }
 
   const PHASES = ["papillonnage", "bipage", "controle"];
-
-  const sessions = await InventaireZoneSession.find({ entreprise: entreprise._id })
-    .select("nom statut createdAt zones")
-    .sort({ createdAt: -1 })
-    .lean();
   const sessionActive = sessions.find((s) => s.statut === "actif") || null;
 
   // Périmètre : même convention que le suivi bipage.
@@ -2938,9 +3012,106 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     filtre.session = sessionActive ? sessionActive._id : null;
   }
 
-  const collectes = await InventaireCollecte.find(filtre)
-    .populate("user", "nom prenom email")
-    .lean();
+  // Phase 05 — les CINQ lectures restantes ne dépendent que du périmètre de
+  // sessions calculé ci-dessus : elles partent EN PARALLÈLE (l'ancien
+  // enchaînement payait ~6 allers-retours Atlas en série), puis sont traitées
+  // dans le MÊME ordre qu'avant — résultats identiques.
+  //
+  // ⚠️ PROJECTION des collectes : le contrôleur ne lit que les champs listés
+  // ici (vérifié champ par champ — `calculerTempsBipage` ne consomme que
+  // `lignes[].scannedAt`, `createdAt`, `exportedAt`). L'ancien `find()` sans
+  // projection rapatriait TOUTES les lignes de TOUTES les collectes (nart,
+  // gencod, désignation, codeScanne, articleOriginal… ≈ 95 % du volume) sur
+  // une route pollée toutes les 15 s par écran ouvert. Même motif que le
+  // suivi bipage (`lignes.scannedAt`), corrigé là-bas le 27/11/2026.
+  const sessionIdsRetenus = sessionsRetenues.map((s) => s._id);
+  // Coupons détachables : les agents crédités sont `zone[phase].agents`
+  // (repli `by` pour les phases antérieures au multi-agents). Calculé AVANT
+  // les lectures : la liste d'ids permet de charger les identités en même
+  // temps que le reste.
+  const creditesPhase = (p) =>
+    (p?.agents?.length ? p.agents : p?.by ? [p.by] : []).map(String);
+  const idsPhases = new Set();
+  for (const s of sessionsRetenues) {
+    for (const z of s.zones || []) {
+      for (const ph of PHASES) {
+        if (z[ph]?.fait)
+          creditesPhase(z[ph]).forEach((id) => idsPhases.add(id));
+      }
+    }
+  }
+
+  const [collectes, usersPhases, lignesCorrigees, inconnusAgg, deltasAgg] =
+    await Promise.all([
+      InventaireCollecte.find(filtre)
+        .select(
+          "user session status totalArticles totalQuantite zoneCode zoneLibelle zoneType estComplement annulee exportedAt createdAt lignes.scannedAt",
+        )
+        .populate("user", "nom prenom email")
+        .lean(),
+      idsPhases.size
+        ? User.find({ _id: { $in: [...idsPhases] } })
+            .select("nom prenom email")
+            .lean()
+        : [],
+      sessionIdsRetenus.length
+        ? LigneBipage.find({
+            entreprise: entreprise._id,
+            session: { $in: sessionIdsRetenus },
+            source: "dat",
+            modifie: true,
+          })
+            .select(
+              "session agentNom zoneCode zoneType nart designation qteScan qteScanOrigine nartOrigine modifieAt modifieParNom",
+            )
+            .lean()
+        : [],
+      sessionIdsRetenus.length
+        ? LigneBipage.aggregate([
+            {
+              $match: {
+                entreprise: entreprise._id,
+                session: { $in: sessionIdsRetenus },
+                source: "dat",
+                found: false,
+              },
+            },
+            {
+              $group: {
+                _id: {
+                  session: "$session",
+                  zoneCode: "$zoneCode",
+                  zoneType: "$zoneType",
+                  agentNom: "$agentNom",
+                },
+                n: { $sum: 1 },
+              },
+            },
+          ])
+        : [],
+      sessionIdsRetenus.length
+        ? LigneBipage.aggregate([
+            {
+              $match: {
+                entreprise: entreprise._id,
+                session: { $in: sessionIdsRetenus },
+                source: "verification",
+              },
+            },
+            {
+              $group: {
+                _id: {
+                  session: "$session",
+                  zoneCode: "$zoneCode",
+                  zoneType: "$zoneType",
+                },
+                n: { $sum: 1 },
+                qte: { $sum: { $abs: { $ifNull: ["$qteScan", 0] } } },
+              },
+            },
+          ])
+        : [],
+    ]);
 
   // ── Agrégation par utilisateur ───────────────────────────────────────────
   const parAgent = new Map();
@@ -3125,28 +3296,11 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     }
   }
 
-  // Coupons détachables : les agents crédités sont `zone[phase].agents`
-  // (repli `by` pour les phases antérieures au multi-agents).
-  const creditesPhase = (p) =>
-    (p?.agents?.length ? p.agents : p?.by ? [p.by] : []).map(String);
-  const idsPhases = new Set();
-  for (const s of sessionsRetenues) {
-    for (const z of s.zones || []) {
-      for (const ph of PHASES) {
-        if (z[ph]?.fait)
-          creditesPhase(z[ph]).forEach((id) => idsPhases.add(id));
-      }
-    }
-  }
-  // Les agents connus uniquement par les coupons n'ont pas de collecte : il
-  // faut aller chercher leur identité (et ils peuvent venir d'une AUTRE société).
+  // Les agents connus uniquement par les coupons n'ont pas de collecte : leur
+  // identité a été chargée en parallèle plus haut (et ils peuvent venir d'une
+  // AUTRE société).
   const nomsPhases = new Map();
-  if (idsPhases.size) {
-    const users = await User.find({ _id: { $in: [...idsPhases] } })
-      .select("nom prenom email")
-      .lean();
-    users.forEach((u) => nomsPhases.set(String(u._id), u));
-  }
+  usersPhases.forEach((u) => nomsPhases.set(String(u._id), u));
 
   // Contrôleurs par zone : pour créditer/débiter la QUALITÉ du contrôle.
   const controleursParZone = new Map(); // clé zone -> Set(userId)
@@ -3201,19 +3355,7 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();
-  const sessionIdsRetenus = sessionsRetenues.map((s) => s._id);
-  const lignesCorrigees = sessionIdsRetenus.length
-    ? await LigneBipage.find({
-        entreprise: entreprise._id,
-        session: { $in: sessionIdsRetenus },
-        source: "dat",
-        modifie: true,
-      })
-        .select(
-          "session agentNom zoneCode zoneType nart designation qteScan qteScanOrigine nartOrigine modifieAt modifieParNom",
-        )
-        .lean()
-    : [];
+  // (`lignesCorrigees` a été chargé en parallèle plus haut.)
   const parNom = new Map();
   for (const a of parAgent.values()) {
     const n = normaliserNom(a.nom);
@@ -3278,27 +3420,9 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
   // lignes) ; l'attribution à l'agent passe par le même nom normalisé que les
   // erreurs.
   if (sessionIdsRetenus.length) {
-    const inconnus = await LigneBipage.aggregate([
-      {
-        $match: {
-          entreprise: entreprise._id,
-          session: { $in: sessionIdsRetenus },
-          source: "dat",
-          found: false,
-        },
-      },
-      {
-        $group: {
-          _id: {
-            session: "$session",
-            zoneCode: "$zoneCode",
-            zoneType: "$zoneType",
-            agentNom: "$agentNom",
-          },
-          n: { $sum: 1 },
-        },
-      },
-    ]);
+    // (`inconnusAgg` et `deltasAgg` ont été chargés en parallèle plus haut ;
+    // le traitement garde strictement l'ordre d'origine.)
+    const inconnus = inconnusAgg;
     for (const g of inconnus) {
       const z = zoneEntry(g._id.session, g._id.zoneCode, g._id.zoneType);
       z.nbInconnus += g.n;
@@ -3312,26 +3436,7 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
     // Un delta = le scotch a contredit le comptage de la zone. La ligne porte
     // le vérificateur, pas le bipeur : l'erreur est créditée aux agents qui
     // ont bipé la zone (tous, quand ils sont plusieurs).
-    const deltas = await LigneBipage.aggregate([
-      {
-        $match: {
-          entreprise: entreprise._id,
-          session: { $in: sessionIdsRetenus },
-          source: "verification",
-        },
-      },
-      {
-        $group: {
-          _id: {
-            session: "$session",
-            zoneCode: "$zoneCode",
-            zoneType: "$zoneType",
-          },
-          n: { $sum: 1 },
-          qte: { $sum: { $abs: { $ifNull: ["$qteScan", 0] } } },
-        },
-      },
-    ]);
+    const deltas = deltasAgg;
     for (const g of deltas) {
       const z = zoneEntry(g._id.session, g._id.zoneCode, g._id.zoneType);
       z.nbDeltasVerif += g.n;
@@ -3497,8 +3602,10 @@ const getAgentsInventaire = asyncHandler(async (req, res) => {
   };
   const vitesses = classables.map((a) => a.articlesParMinute);
   const tauxCombines = classables.map((a) => a.tauxErreurCombine ?? 0);
+  // Phase 05 : Set au lieu de `includes` dans la boucle (O(n²) → O(n)).
+  const classablesSet = new Set(classables);
   for (const a of agents) {
-    if (!classables.includes(a)) {
+    if (!classablesSet.has(a)) {
       a.scoreEfficacite = null;
       continue;
     }

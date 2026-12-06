@@ -11,7 +11,7 @@
 // Aucune action n'est possible ici — c'est une vitrine, le pilotage reste sur
 // l'écran Progression.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   HiPresentationChartBar,
@@ -158,6 +158,37 @@ const AdminSuiviInventaireScreen = () => {
       },
     );
 
+  // Phase 05 (07/12/2026) : un même événement (coupon validé, dépôt)
+  // déclenchait DEUX refetch d'agents-inventaire — un par le socket, puis un
+  // second par l'effet sur `totalPhasesFaites` quand /active revenait.
+  // Coalescence sur 2 s : le PREMIER appel part immédiatement, les suivants
+  // sont regroupés en UN appel de queue — aucune information perdue, même
+  // fraîcheur perçue, moitié moins d'appels sur la route la plus lourde de
+  // l'écran. Même convention de délai que le débounce du type « scan ».
+  const agentsCoalesce = useRef({ dernier: 0, timer: null });
+  const refetchAgentsCoalesce = useCallback(() => {
+    const etat = agentsCoalesce.current;
+    const depuis = Date.now() - etat.dernier;
+    if (depuis >= 2000) {
+      etat.dernier = Date.now();
+      refetchAgents();
+      return;
+    }
+    if (etat.timer) return;
+    etat.timer = setTimeout(() => {
+      etat.timer = null;
+      etat.dernier = Date.now();
+      refetchAgents();
+    }, 2000 - depuis);
+  }, [refetchAgents]);
+  useEffect(
+    () => () => {
+      if (agentsCoalesce.current.timer)
+        clearTimeout(agentsCoalesce.current.timer);
+    },
+    [],
+  );
+
   const session = activeData?.active || null;
   const zones = useMemo(() => session?.zones || [], [session]);
 
@@ -200,14 +231,14 @@ const AdminSuiviInventaireScreen = () => {
       }
       refetchSession();
       refetchBipage();
-      refetchAgents();
+      refetchAgentsCoalesce();
     };
     socket.on("inventaire:maj", onMaj);
     return () => {
       socket.off("inventaire:maj", onMaj);
       if (timerScan) clearTimeout(timerScan);
     };
-  }, [selectedEntreprise, refetchSession, refetchBipage, refetchAgents]);
+  }, [selectedEntreprise, refetchSession, refetchBipage, refetchAgentsCoalesce]);
 
   // Une phase vient d'être validée quelque part : le total de phases faites a
   // bougé dans /active (sondé toutes les 10 s), donc les compteurs par agent
@@ -223,8 +254,8 @@ const AdminSuiviInventaireScreen = () => {
       return;
     }
     if (!selectedEntreprise) return;
-    refetchAgents();
-  }, [totalPhasesFaites, selectedEntreprise, refetchAgents]);
+    refetchAgentsCoalesce();
+  }, [totalPhasesFaites, selectedEntreprise, refetchAgentsCoalesce]);
 
   // `minute` vient directement du state (voir plus haut) : les durées
   // relatives et l'ETA n'ont pas besoin de bouger à la seconde.

@@ -6,9 +6,10 @@
 // a-t-il émis sur la période ? », pas leur contenu.
 //
 // Réutilise l'index d'entêtes de l'espace commercial (getIndexProformas) :
-// même cache (TTL 10 min, ~1,5 s à froid chez QC pour 80 k entêtes), même
-// préchauffage par startCommercialIndexWarmer(). Ne pas repasser par
-// proformaCacheService, qui charge aussi le détail.
+// même cache (TTL 10 min, ~1,5 s à froid chez QC pour 80 k entêtes),
+// reconstruit à la demande (le warmer commercial a été supprimé le
+// 07/12/2026). Ne pas repasser par proformaCacheService, qui charge aussi le
+// détail.
 //
 // Libellés d'état : entreprise.mappingEtatsProforma fait foi (jamais de
 // libellés en dur) ; repli « État N » quand le mapping ne connaît pas l'état.

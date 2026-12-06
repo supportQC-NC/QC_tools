@@ -38,47 +38,71 @@ class ArticleCacheService {
     // Dernier échec de rechargement en fond par société (throttle des retries
     // quand le partage est injoignable — le cache périmé continue de servir).
     this.echecsRechargement = new Map();
+    // Dernière revalidation déclenchée par un échec de résolution (phase 03
+    // §0) : throttle par société, voir revaliderApresEchec().
+    this.dernieresRevalidationsEchec = new Map();
   }
 
   /**
    * Structure d'une entrée de cache
    */
-  createCacheEntry(records, dbfInfo) {
-    // Index par NART (code article) - accès O(1)
-    const indexByNart = new Map();
-    // Index par GENCOD (code barre) - accès O(1)
-    const indexByGencod = new Map();
-    // Index par GENCOD CANONIQUE (code sans ses zéros de tête) - repli du scan.
-    // L'ERP stocke le même code sous des longueurs différentes, y compris non
-    // standard (« 0047294873 » sur 10 caractères) : le padding aux longueurs
-    // usuelles ne suffit pas, il faut pouvoir retomber sur la racine du code.
-    // Premier arrivé, premier servi : l'article d'origine prime sur le doublon.
-    const indexByGencodCanon = new Map();
-    // Index par GROUPE pour filtrage rapide
-    const indexByGroupe = new Map();
-    // Index par GISM1 (gisement / emplacement principal) pour filtrage rapide
-    const indexByGism1 = new Map();
-    // Index par FOURN pour filtrage rapide
-    const indexByFourn = new Map();
-    // Liste des articles avec stock > 0 (stock total S1+S2+S3+S4+S5)
-    const articlesEnStock = [];
+  /**
+   * Crée les index VIDES d'une entrée de cache en construction.
+   * (Phase 02, 07/12/2026 : l'ancien `createCacheEntry` indexait les 100 000
+   * articles en un seul bloc synchrone de ~730-820 ms — un gel complet de
+   * l'event loop pour tous les collecteurs. La construction se fait désormais
+   * par lots, au fil de la lecture du DBF, via `indexerLot`.)
+   */
+  creerIndexVides() {
+    return {
+      // Index par NART (code article) - accès O(1)
+      indexByNart: new Map(),
+      // Index par GENCOD (code barre) - accès O(1)
+      indexByGencod: new Map(),
+      // Index par GENCOD CANONIQUE (code sans ses zéros de tête) - repli du
+      // scan. L'ERP stocke le même code sous des longueurs différentes, y
+      // compris non standard (« 0047294873 » sur 10 caractères) : le padding
+      // aux longueurs usuelles ne suffit pas, il faut pouvoir retomber sur la
+      // racine du code. Premier arrivé, premier servi : l'article d'origine
+      // prime sur le doublon.
+      indexByGencodCanon: new Map(),
+      // Index par GROUPE pour filtrage rapide
+      indexByGroupe: new Map(),
+      // Index par GISM1 (gisement / emplacement principal) pour filtrage rapide
+      indexByGism1: new Map(),
+      // Index par FOURN pour filtrage rapide
+      indexByFourn: new Map(),
+      // Liste des articles avec stock > 0 (stock total S1+S2+S3+S4+S5)
+      articlesEnStock: [],
+      // Index de recherche textuelle inversé : mot -> Set<indices>
+      searchIndex: new Map(),
+    };
+  }
 
-    // Construction des index en une seule passe O(n)
-    records.forEach((record, idx) => {
+  /**
+   * Indexe UN lot d'enregistrements (mêmes règles, champ par champ, que
+   * l'ancienne passe unique — la sortie est identique). `base` est l'indice
+   * du premier enregistrement du lot dans le tableau `records` final.
+   */
+  indexerLot(ix, lot, base) {
+    for (let i = 0; i < lot.length; i++) {
+      const record = lot[i];
+      const idx = base + i;
+
       // Index NART
       if (record.NART) {
         const nart = record.NART.trim().toUpperCase();
-        indexByNart.set(nart, idx);
+        ix.indexByNart.set(nart, idx);
       }
 
       // Index GENCOD
       if (record.GENCOD) {
         const gencod = record.GENCOD.trim();
         if (gencod) {
-          indexByGencod.set(gencod, idx);
+          ix.indexByGencod.set(gencod, idx);
           const canon = canoniserCodeBarres(gencod);
-          if (canon && !indexByGencodCanon.has(canon)) {
-            indexByGencodCanon.set(canon, idx);
+          if (canon && !ix.indexByGencodCanon.has(canon)) {
+            ix.indexByGencodCanon.set(canon, idx);
           }
         }
       }
@@ -87,10 +111,10 @@ class ArticleCacheService {
       if (record.GROUPE) {
         const groupe = record.GROUPE.trim();
         if (groupe) {
-          if (!indexByGroupe.has(groupe)) {
-            indexByGroupe.set(groupe, []);
+          if (!ix.indexByGroupe.has(groupe)) {
+            ix.indexByGroupe.set(groupe, []);
           }
-          indexByGroupe.get(groupe).push(idx);
+          ix.indexByGroupe.get(groupe).push(idx);
         }
       }
 
@@ -98,47 +122,51 @@ class ArticleCacheService {
       if (record.GISM1) {
         const gism1 = record.GISM1.trim();
         if (gism1) {
-          if (!indexByGism1.has(gism1)) {
-            indexByGism1.set(gism1, []);
+          if (!ix.indexByGism1.has(gism1)) {
+            ix.indexByGism1.set(gism1, []);
           }
-          indexByGism1.get(gism1).push(idx);
+          ix.indexByGism1.get(gism1).push(idx);
         }
       }
 
       // Index FOURN
       if (record.FOURN !== undefined && record.FOURN !== null) {
         const fourn = record.FOURN;
-        if (!indexByFourn.has(fourn)) {
-          indexByFourn.set(fourn, []);
+        if (!ix.indexByFourn.has(fourn)) {
+          ix.indexByFourn.set(fourn, []);
         }
-        indexByFourn.get(fourn).push(idx);
+        ix.indexByFourn.get(fourn).push(idx);
       }
 
       // Articles en stock (stock total S1+S2+S3+S4+S5 > 0)
       const stockTotal = this.calculateStockTotal(record);
       if (stockTotal > 0) {
-        articlesEnStock.push(idx);
+        ix.articlesEnStock.push(idx);
       }
-    });
 
-    // Index de recherche textuelle : mots-clés -> indices
-    // Pré-calculé pour recherche rapide
-    const searchIndex = this.buildSearchIndex(records);
-
-    return {
-      records,
-      dbfInfo,
-      indexByNart,
-      indexByGencod,
-      indexByGencodCanon,
-      indexByGroupe,
-      indexByGism1,
-      indexByFourn,
-      articlesEnStock,
-      searchIndex,
-      loadedAt: Date.now(),
-      lastModified: dbfInfo.lastModified,
-    };
+      // Recherche textuelle : mêmes champs et mêmes règles que l'ancien
+      // buildSearchIndex (tokens >= 2 caractères).
+      const fieldsToIndex = [
+        record.NART,
+        record.DESIGN,
+        record.DESIGN2,
+        record.GENCOD,
+        record.REFER,
+      ];
+      for (const field of fieldsToIndex) {
+        if (field) {
+          const tokens = this.tokenize(field.toString());
+          for (const token of tokens) {
+            if (token.length >= 2) {
+              if (!ix.searchIndex.has(token)) {
+                ix.searchIndex.set(token, new Set());
+              }
+              ix.searchIndex.get(token).add(idx);
+            }
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -265,52 +293,19 @@ class ArticleCacheService {
   }
 
   /**
-   * Construit un index de recherche textuelle inversé
-   * Permet des recherches full-text rapides
-   */
-  buildSearchIndex(records) {
-    const index = new Map(); // mot -> Set<indices>
-
-    records.forEach((record, idx) => {
-      // Champs à indexer pour la recherche
-      const fieldsToIndex = [
-        record.NART,
-        record.DESIGN,
-        record.DESIGN2,
-        record.GENCOD,
-        record.REFER,
-      ];
-
-      fieldsToIndex.forEach((field) => {
-        if (field) {
-          // Normaliser et tokenizer
-          const tokens = this.tokenize(field.toString());
-          tokens.forEach((token) => {
-            if (token.length >= 2) {
-              // Ignorer les tokens trop courts
-              if (!index.has(token)) {
-                index.set(token, new Set());
-              }
-              index.get(token).add(idx);
-            }
-          });
-        }
-      });
-    });
-
-    return index;
-  }
-
-  /**
-   * Tokenize une chaîne pour l'indexation/recherche
+   * Tokenize une chaîne pour l'indexation/recherche.
+   * ⚠️ Utilisée À LA FOIS par l'indexation (indexerLot) et par les requêtes
+   * (search) : toute modification doit garder les deux côtés alignés.
+   * Raccourci perf (phase 02) : pour une chaîne 100 % ASCII — l'immense
+   * majorité des champs — normalize("NFD") puis le retrait des diacritiques
+   * sont des identités, on les saute. La sortie est strictement identique.
    */
   tokenize(str) {
-    return str
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // Enlever les accents
-      .split(/[^a-z0-9]+/)
-      .filter((t) => t.length > 0);
+    const lower = str.toLowerCase();
+    const sansAccents = /[^\x00-\x7f]/.test(lower)
+      ? lower.normalize("NFD").replace(/[\u0300-\u036f]/g, "") // Enlever les accents
+      : lower;
+    return sansAccents.split(/[^a-z0-9]+/).filter((t) => t.length > 0);
   }
 
   /**
@@ -328,6 +323,20 @@ class ArticleCacheService {
    * bloquant. Le mtime n'est plus consulté qu'en tâche de fond, au plus une
    * fois toutes les MTIME_CHECK_MS, en fs.promises.stat (le statSync sur un
    * partage réseau bloquait l'event loop pour tout le monde).
+   *
+   * PHASE 02 (07/12/2026) — trois changements, aucun sur les résultats :
+   *  1. La FRAÎCHEUR est pilotée par la détection mtime+taille (30 s), comme
+   *     avant ; l'expiration du TTL ne déclenche plus de reconstruction d'un
+   *     fichier INCHANGÉ (elle reproduisait un cache identique octet pour
+   *     octet). Un filet de sûreté (`RECONSTRUCTION_SURETE_MS`, 60 min) garde
+   *     une reconstruction inconditionnelle au cas où un mtime ne serait pas
+   *     fiable sur un partage.
+   *  2. Deux reconstructions réussies sont espacées d'au moins
+   *     `RECHARGE_MIN_MS` (60 s) : article.dbf bouge à chaque vente, sans ce
+   *     plancher le serveur reconstruisait en continu. Décalage de fraîcheur
+   *     au pire : ~+30 s par rapport à l'ancien cycle (voir phase 02 §9).
+   *  3. La reconstruction est DÉCOUPÉE EN LOTS et cède l'event loop entre
+   *     chaque lot (voir chargerCache) : plus aucun gel > ~40 ms.
    */
   async getArticles(entreprise) {
     const cacheKey = entreprise.nomDossierDBF;
@@ -339,8 +348,12 @@ class ArticleCacheService {
 
     const cached = this.cache.get(cacheKey);
     if (cached) {
-      if (Date.now() - cached.loadedAt > this.cacheTTL) {
-        this.rechargerEnFond(cacheKey, dbfPath);
+      const RECONSTRUCTION_SURETE_MS = 60 * 60 * 1000;
+      if (Date.now() - cached.loadedAt > RECONSTRUCTION_SURETE_MS) {
+        // Filet : au plus une reconstruction/heure même si le mtime ne bouge
+        // jamais (partage au comportement douteux). En journée le mtime
+        // déclenche bien avant.
+        this.rechargerEnFond(cacheKey, dbfPath, { ignorerPlancher: true });
       } else {
         this.verifierMtimeEnFond(cacheKey, dbfPath, cached);
       }
@@ -370,7 +383,13 @@ class ArticleCacheService {
     fs.promises
       .stat(dbfPath)
       .then((stats) => {
-        if (stats.mtime.getTime() !== cacheEntry.lastModified.getTime()) {
+        // Phase 02 : la TAILLE s'ajoute au mtime comme déclencheur — un
+        // changement de taille sans changement de mtime (horodatage SMB
+        // paresseux) est désormais détecté lui aussi.
+        if (
+          stats.mtime.getTime() !== cacheEntry.lastModified.getTime() ||
+          stats.size !== cacheEntry.dbfInfo.fileSize
+        ) {
           this.rechargerEnFond(cacheKey, dbfPath);
         }
       })
@@ -385,12 +404,22 @@ class ArticleCacheService {
    * Rechargement en arrière-plan : jamais attendu par une requête. Un échec
    * est throttlé (RETRY_ECHEC_MS) pour ne pas marteler un partage en panne à
    * chaque accès pendant que le cache périmé continue de servir.
+   * Phase 02 : deux reconstructions RÉUSSIES sont espacées d'au moins
+   * RECHARGE_MIN_MS — article.dbf change à chaque vente, sans ce plancher le
+   * process reconstruisait quasiment en continu toute la journée. Le plancher
+   * ne s'applique ni au chargement à froid (aucune entrée en cache) ni au
+   * filet de sûreté horaire ni à invalidate() (qui supprime l'entrée).
    */
-  rechargerEnFond(cacheKey, dbfPath) {
+  rechargerEnFond(cacheKey, dbfPath, { ignorerPlancher = false } = {}) {
     const RETRY_ECHEC_MS = 30 * 1000;
+    const RECHARGE_MIN_MS = 60 * 1000;
     if (this.loadingLocks.has(cacheKey)) return;
     const dernierEchec = this.echecsRechargement.get(cacheKey) || 0;
     if (Date.now() - dernierEchec < RETRY_ECHEC_MS) return;
+    if (!ignorerPlancher) {
+      const entry = this.cache.get(cacheKey);
+      if (entry && Date.now() - entry.loadedAt < RECHARGE_MIN_MS) return;
+    }
     this.chargerCache(cacheKey, dbfPath).catch((err) => {
       this.echecsRechargement.set(cacheKey, Date.now());
       console.error(
@@ -425,7 +454,37 @@ class ArticleCacheService {
       });
 
       const dbf = await DBFFile.open(dbfPath, { readMode: "loose" });
-      const records = await dbf.readRecords();
+
+      // PHASE 02 (07/12/2026) — reconstruction PAR LOTS, non bloquante.
+      // L'ancien code faisait UN readRecords() complet (décodage iconv par
+      // tranches de 1000 = rafale de gels de 50-105 ms pendant ~6 s) puis UN
+      // createCacheEntry() synchrone (~730-820 ms de gel d'un bloc pour
+      // 100 000 articles). Ici : readRecords(LOT_LECTURE) séquentiel — usage
+      // prévu par la lib, son itérateur async fait pareil — chaque lot est
+      // décodé, indexé (indexerLot : mêmes règles, mêmes index, mêmes
+      // résultats) puis on CÈDE l'event loop. Gel maximal observé ≈ un lot,
+      // soit ~20-40 ms. Le remplacement du cache reste ATOMIQUE : rien n'est
+      // publié avant la fin (`this.cache.set` tout en bas) et un échec en
+      // cours de route laisse l'ancien cache intact — jamais de cache
+      // partiel. Coût assumé : un open/close du fichier par lot (la lib
+      // rouvre le fd à chaque appel), négligeable face au gain.
+      const LOT_LECTURE = 500;
+      const records = [];
+      const ix = this.creerIndexVides();
+      let tLecture = 0;
+      let tIndex = 0;
+      for (;;) {
+        const tL = Date.now();
+        const lot = await dbf.readRecords(LOT_LECTURE);
+        tLecture += Date.now() - tL;
+        if (!lot.length) break;
+        const tI = Date.now();
+        this.indexerLot(ix, lot, records.length);
+        for (let i = 0; i < lot.length; i++) records.push(lot[i]);
+        tIndex += Date.now() - tI;
+        // Céder la main : les bips en attente passent entre deux lots.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
 
       const dbfInfo = {
         path: dbfPath,
@@ -435,13 +494,20 @@ class ArticleCacheService {
         fields: dbf.fields,
       };
 
-      const cacheEntry = this.createCacheEntry(records, dbfInfo);
+      const cacheEntry = {
+        records,
+        dbfInfo,
+        ...ix,
+        loadedAt: Date.now(),
+        lastModified: dbfInfo.lastModified,
+      };
       this.cache.set(cacheKey, cacheEntry);
       this.echecsRechargement.delete(cacheKey);
 
       const loadTime = Date.now() - startTime;
       console.log(
-        `[ArticleCache] Cache chargé pour ${cacheKey}: ${records.length} articles en ${loadTime}ms`,
+        `[ArticleCache] Cache chargé pour ${cacheKey}: ${records.length} articles en ${loadTime}ms ` +
+          `(lecture DBF ${tLecture}ms, indexation ${tIndex}ms — par lots de ${LOT_LECTURE}, event loop cédé entre les lots)`,
       );
 
       return cacheEntry;
@@ -471,7 +537,11 @@ class ArticleCacheService {
   async findByNart(entreprise, nart) {
     const cache = await this.getArticles(entreprise);
     const idx = this.lookupNart(cache, nart);
-    return idx !== undefined ? cache.records[idx] : null;
+    if (idx === undefined) {
+      this.revaliderApresEchec(entreprise, cache);
+      return null;
+    }
+    return cache.records[idx];
   }
 
   /**
@@ -503,7 +573,11 @@ class ArticleCacheService {
   async findByGencod(entreprise, gencod) {
     const cache = await this.getArticles(entreprise);
     const idx = this.lookupGencod(cache, gencod);
-    return idx !== undefined ? cache.records[idx] : null;
+    if (idx === undefined) {
+      this.revaliderApresEchec(entreprise, cache);
+      return null;
+    }
+    return cache.records[idx];
   }
 
   /**
@@ -525,7 +599,51 @@ class ArticleCacheService {
       return cache.records[idx];
     }
 
+    this.revaliderApresEchec(entreprise, cache);
     return null;
+  }
+
+  /**
+   * REVALIDATION SUR ÉCHEC DE RÉSOLUTION (phase 03 §0, 07/12/2026).
+   * Un code introuvable dans le cache peut être un article CRÉÉ dans l'ERP il
+   * y a quelques secondes (fiche saisie pendant l'inventaire, bipée dans la
+   * foulée). Le plancher de 60 s entre reconstructions (phase 02) aurait
+   * retardé son apparition jusqu'à ~97 s : ici, un échec de scan déclenche —
+   * au plus une fois toutes les MISS_REVALIDATION_MS par société — un
+   * contrôle du fichier, et une reconstruction EN FOND (non bloquante, hors
+   * plancher) si le fichier a changé. Un article tout juste créé redevient
+   * donc visible dans la même fenêtre qu'avant la phase 02 (~30-40 s au
+   * pire), sans réintroduire les reconstructions en continu : un cache à
+   * jour ne reconstruit rien, et les échecs répétés (codes réellement
+   * inconnus, fiches de contrôle) sont throttlés.
+   * Le résultat de l'appel COURANT reste null : même contrat qu'avant.
+   */
+  revaliderApresEchec(entreprise, cacheEntry) {
+    const MISS_REVALIDATION_MS = 30 * 1000;
+    const cacheKey = entreprise.nomDossierDBF;
+    const now = Date.now();
+    const dernier = this.dernieresRevalidationsEchec.get(cacheKey) || 0;
+    if (now - dernier < MISS_REVALIDATION_MS) return;
+    this.dernieresRevalidationsEchec.set(cacheKey, now);
+
+    const dbfPath = path.join(
+      entreprise.cheminBase,
+      entreprise.nomDossierDBF,
+      "article.dbf",
+    );
+    fs.promises
+      .stat(dbfPath)
+      .then((stats) => {
+        if (
+          stats.mtime.getTime() !== cacheEntry.lastModified.getTime() ||
+          stats.size !== cacheEntry.dbfInfo.fileSize
+        ) {
+          this.rechargerEnFond(cacheKey, dbfPath, { ignorerPlancher: true });
+        }
+      })
+      .catch(() => {
+        // Partage injoignable : rien à faire, le cache en place continue.
+      });
   }
 
   /**

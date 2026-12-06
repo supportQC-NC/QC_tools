@@ -3,6 +3,19 @@ import { apiSlice } from "./apiSlice";
 
 const BASE = "/api/inventaires-zones";
 
+// Phase 05 (07/12/2026) — tags « InventaireZone » et « SuiviBipage » SCOPÉS
+// PAR SOCIÉTÉ (même motif que bipageApiSlice) : une action sur la société A ne
+// fait plus refetcher les écrans montés sur la société B. Les invalidations
+// « type seul » d'autres slices atteignent toujours ces tags scopés. Les tags
+// d'autres types (Bipage, LocalisationInventaire, InventaireBilan…) restent
+// tels quels : leurs fournisseurs vivent ailleurs.
+const tagZone = (entrepriseId) => [
+  { type: "InventaireZone", id: entrepriseId || "?" },
+];
+const tagSuivi = (entrepriseId) => [
+  { type: "SuiviBipage", id: entrepriseId || "?" },
+];
+
 export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     // Initialiser un inventaire (archive l'actif précédent)
@@ -26,10 +39,10 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
       // session depuis le 24/11/2026, plus purgés) : sans « Bipage » et
       // « SuiviBipage », l'écran Détail des bipages ressert son cache d'avant
       // l'initialisation au lieu de basculer sur le nouvel inventaire vierge.
-      invalidatesTags: [
-        "InventaireZone",
+      invalidatesTags: (r, e, arg) => [
+        ...tagZone(arg?.entrepriseId),
         "Bipage",
-        "SuiviBipage",
+        ...tagSuivi(arg?.entrepriseId),
         "LocalisationInventaire",
       ],
     }),
@@ -41,7 +54,7 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
         method: "PUT",
         body: { dateDebut, dateFin, clients },
       }),
-      invalidatesTags: ["InventaireZone"],
+      invalidatesTags: (r, e, arg) => tagZone(arg?.entrepriseId),
     }),
 
     // Annuler l'inventaire actif (supprime dossier + session : table rase)
@@ -52,10 +65,10 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
       }),
       // Même raison que l'init : table rase des bipages de CETTE session →
       // tous les écrans qui les affichent doivent refetcher.
-      invalidatesTags: [
-        "InventaireZone",
+      invalidatesTags: (r, e, entrepriseId) => [
+        ...tagZone(entrepriseId),
         "Bipage",
-        "SuiviBipage",
+        ...tagSuivi(entrepriseId),
         "LocalisationInventaire",
       ],
     }),
@@ -81,7 +94,9 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
       // Une prévisualisation n'écrit rien : inutile de refaire tomber le cache
       // de la session à chaque scan.
       invalidatesTags: (result, error, arg) =>
-        arg?.previsualiser ? [] : ["InventaireZone", "SuiviBipage"],
+        arg?.previsualiser
+          ? []
+          : [...tagZone(arg?.entrepriseId), ...tagSuivi(arg?.entrepriseId)],
     }),
 
     // Utilisateurs sélectionnables comme agent : TOUS les comptes actifs, pas
@@ -94,19 +109,19 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
     // Session active détaillée
     getActiveSession: builder.query({
       query: (entrepriseId) => `${BASE}/${entrepriseId}/active`,
-      providesTags: ["InventaireZone"],
+      providesTags: (r, e, entrepriseId) => tagZone(entrepriseId),
     }),
 
     // Progression légère
     getZoneProgress: builder.query({
       query: (entrepriseId) => `${BASE}/${entrepriseId}/progress`,
-      providesTags: ["InventaireZone"],
+      providesTags: (r, e, entrepriseId) => tagZone(entrepriseId),
     }),
 
     // Historique des sessions archivées
     getZoneHistorique: builder.query({
       query: (entrepriseId) => `${BASE}/${entrepriseId}/historique`,
-      providesTags: ["InventaireZone"],
+      providesTags: (r, e, entrepriseId) => tagZone(entrepriseId),
     }),
 
     // Correction manuelle d'une phase
@@ -129,7 +144,10 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
           emplacement: emplacement ?? "",
         },
       }),
-      invalidatesTags: ["InventaireZone", "SuiviBipage"],
+      invalidatesTags: (r, e, arg) => [
+        ...tagZone(arg?.entrepriseId),
+        ...tagSuivi(arg?.entrepriseId),
+      ],
     }),
 
     // Neutraliser / réactiver une zone (rayon qui n'existe plus physiquement).
@@ -146,7 +164,7 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
           ...(confirmer && { confirmer: true }),
         },
       }),
-      invalidatesTags: ["InventaireZone"],
+      invalidatesTags: (r, e, arg) => tagZone(arg?.entrepriseId),
     }),
 
     // Supprimer une session archivée. ⚠️ Cascade complète depuis le
@@ -157,11 +175,11 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
         url: `${BASE}/${entrepriseId}/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: [
-        "InventaireZone",
+      invalidatesTags: (r, e, arg) => [
+        ...tagZone(arg?.entrepriseId),
         "InventaireBilan",
         "Bipage",
-        "SuiviBipage",
+        ...tagSuivi(arg?.entrepriseId),
         "LocalisationInventaire",
       ],
     }),
@@ -175,7 +193,10 @@ export const inventaireZoneApiSlice = apiSlice.injectEndpoints({
         method: "POST",
         body: { ...(cloturer && { cloturer: true }) },
       }),
-      invalidatesTags: ["InventaireBilan", "InventaireZone"],
+      invalidatesTags: (r, e, arg) => [
+        "InventaireBilan",
+        ...tagZone(arg?.entrepriseId),
+      ],
     }),
 
     getBilansInventaire: builder.query({

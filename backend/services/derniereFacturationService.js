@@ -7,9 +7,11 @@
 // Deux sources, toutes deux DÉJÀ en cache — ce service ne lit aucun DBF :
 //   - clientCacheService.getClients()      -> clients.dbf (TTL 5 min + mtime) ;
 //   - commercialService.getIndexFactures() -> index colonnaire de facture.dbf,
-//     construit en UNE passe pour tout l'espace commercial (TTL 10 min, préchauffé
-//     par startCommercialIndexWarmer). On y lit `dernieresFactures`, calculée
-//     pendant le scan : aucune lecture supplémentaire de facture.dbf.
+//     construit en UNE passe pour tout l'espace commercial (TTL 10 min,
+//     reconstruit À LA DEMANDE — le warmer a été supprimé le 07/12/2026 : le
+//     premier appel après expiration paie le scan, ~35 s en local). On y lit
+//     `dernieresFactures`, calculée pendant le scan : aucune lecture
+//     supplémentaire de facture.dbf.
 //
 // ⚠️ Ne PAS remplacer getIndexFactures par factureCacheService : ce dernier charge
 // aussi detail.dbf (6,2 M lignes chez QC) dont on n'a aucun besoin ici.

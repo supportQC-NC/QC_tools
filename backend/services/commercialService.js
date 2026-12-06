@@ -589,7 +589,8 @@ const buildProformaIndex = async (entreprise) => {
 };
 
 // Exporté : l'Analyse proforma (proformaAnalyseService) lit le MÊME index
-// d'entêtes — même cache TTL, même préchauffage par le warmer commercial.
+// d'entêtes — même cache TTL, reconstruit à la demande (le warmer a été
+// supprimé le 07/12/2026).
 export const getIndexProformas = async (entreprise) => {
   const dossier = entreprise.nomDossierDBF;
   const hit = proIndexCache.get(dossier);
@@ -1544,82 +1545,15 @@ export const getCaSociete = async (entreprise, codes, opts = {}) => {
   };
 };
 
-// ───────────────────────── Préchauffage des index ───────────────────────────
-//
-// Sans lui, c'est un commercial qui paie la reconstruction de l'index facture
-// (~35 s en local, davantage sur le partage réseau de production) toutes les
-// 10 minutes. On le reconstruit donc en tâche de fond, un peu avant l'expiration
-// du TTL, pour les seules sociétés ayant au moins un commercial actif.
-const PRECHAUFFE_MS = 8 * 60 * 1000;
-let prechauffeTimer = null;
-
-const prechaufferUneFois = async () => {
-  try {
-    const { default: Permission } = await import("../models/PermissionModel.js");
-    const { default: Entreprise } = await import(
-      "../models/EntrepriseModel.js"
-    );
-
-    const perms = await Permission.find({ "commercial.actif": true }).select(
-      "commercial",
-    );
-    const ids = new Set();
-    perms.forEach((p) =>
-      (p.commercial?.codes || []).forEach(
-        (l) => l?.entreprise && ids.add(l.entreprise.toString()),
-      ),
-    );
-    if (!ids.size) return;
-
-    const entreprises = await Entreprise.find({
-      _id: { $in: [...ids] },
-      isActive: true,
-    });
-
-    // Import dynamique : commercialAnalyseService dépend de ce module
-    // (getIndexFactures), un import statique créerait un cycle.
-    const { getIndexDetail } = await import("./commercialAnalyseService.js");
-
-    for (const e of entreprises) {
-      try {
-        await Promise.all([getIndexFactures(e), getIndexProformas(e)]);
-        // Index des lignes de détail (analyses + prime) : le plus lourd
-        // (~165 s), donc surtout pas payé par un utilisateur.
-        await getIndexDetail(e);
-        // Réservations ligne à ligne + entrées en stock : sert la colonne
-        // « Stock » de l'écran Réservations et les alertes. Scan facture.dbf +
-        // detail.dbf (~142 s en local) — même raison de le préchauffer.
-        await getReservationsIndexes(e);
-        await getEntreesParArticle(e, fenetreEntrees());
-      } catch (err) {
-        console.error(
-          `[Commercial] Préchauffage ${e.nomDossierDBF} échoué:`,
-          err.message,
-        );
-      }
-    }
-  } catch (err) {
-    console.error("[Commercial] Préchauffage impossible:", err.message);
-  }
-};
-
-/**
- * Démarre le préchauffage périodique des index de l'espace commercial.
- * À appeler depuis server.js, comme startInventaireWatcher().
- */
-export const startCommercialIndexWarmer = () => {
-  if (prechauffeTimer) return;
-  console.log(
-    `[Commercial] Préchauffage des index toutes les ${PRECHAUFFE_MS / 60000} min`,
-  );
-  // Premier passage différé : on laisse le serveur finir de démarrer.
-  setTimeout(prechaufferUneFois, 15000);
-  prechauffeTimer = setInterval(prechaufferUneFois, PRECHAUFFE_MS);
-  if (typeof prechauffeTimer.unref === "function") prechauffeTimer.unref();
-};
+// Le préchauffage périodique de ces index (startCommercialIndexWarmer) a été
+// SUPPRIMÉ le 07/12/2026 (phase 01 de l'audit perf inventaires) : il scannait
+// facture.dbf + detail.dbf (~5 min par société) toutes les 8 min DANS le
+// process de l'API et gelait les collecteurs d'inventaire. Les index se
+// reconstruisent désormais à la demande, au premier appel après expiration du
+// TTL — c'est l'utilisateur de l'espace commercial qui paie ce scan, comme
+// avant l'introduction du warmer. Ne pas le réintroduire dans ce process.
 
 export default {
-  startCommercialIndexWarmer,
   CATEGORIES,
   DELAI_RELANCE_DEFAUT,
   DELAI_CLIENT_INACTIF,

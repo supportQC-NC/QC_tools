@@ -12,6 +12,10 @@ import { Server as SocketServer } from "socket.io";
 import connectDB from "./config/db.js";
 import initChat from "./socket/chatSocket.js";
 import { setInventaireIo } from "./socket/inventaireEvents.js";
+import {
+  demarrerSondeEventLoop,
+  chronoInventaire,
+} from "./services/instrumentationInventaireService.js";
 
 // Import des routes
 import userRoutes from "./routes/userRoutes.js";
@@ -83,7 +87,6 @@ import filialesRoutes from "./routes/filialesRoutes.js";
  import reapproLocalRoutes from "./routes/reapproLocalRoutes.js";
 import commerciauxRoutes from "./routes/commerciauxRoutes.js";
 import commercialRoutes from "./routes/commercialRoutes.js";
-import { startCommercialIndexWarmer } from "./services/commercialService.js";
 import { startReapproProformaScheduler } from "./services/reapproProformaScheduler.js";
 import { startReapproSnapshotScheduler } from "./services/performanceReapproService.js";
 import { startVeilleScheduler } from "./services/veilleScheduler.js";
@@ -242,7 +245,9 @@ app.use("/api/zones", zoneRoutes);
 // ========== ROUTES INVENTAIRE ZONES (PROGRESSION) ==========
 app.use("/api/inventaires-zones", inventaireZoneRoutes);
 // ========== ROUTES COLLECTE INVENTAIRE (AGENT TERRAIN) ==========
-app.use("/api/inventaires-collecte", inventaireCollecteRoutes);
+// Instrumentation perf (audit 07/12/2026) : chronométrage passif des routes
+// du collecteur — logs [InstrInv], aucun effet métier.
+app.use("/api/inventaires-collecte", chronoInventaire, inventaireCollecteRoutes);
 // ========== ROUTES LOCALISATION INVENTAIRE ==========
 app.use("/api/localisation-inventaire", localisationInventaireRoutes);
 // ========== ROUTES VÉRIFICATION POINT ROUGE ==========
@@ -293,7 +298,7 @@ app.use("/api/derniere-facturation", derniereFacturationRoutes);
  app.use("/api/performance-dock", performanceDockRoutes);
   app.use("/api/collecteurs", collecteurRoutes);
     app.use("/api/app-release", appReleaseRoutes);
-    app.use("/api/bipage-collecte", bipageCollecteRoutes);
+    app.use("/api/bipage-collecte", chronoInventaire, bipageCollecteRoutes);
 
     app.use("/api/facture-analyse", factureAnalyseRoutes);
 app.use("/api/proforma-analyse", proformaAnalyseRoutes);
@@ -402,6 +407,11 @@ setInventaireIo(io);
 server.listen(PORT, () => {
   console.log(`🚀 Server is running on http://localhost:${PORT}`);
 
+  // Sonde d'event loop (audit perf inventaire 07/12/2026) : trace [InstrInv]
+  // les gels du process — un tour de boucle > 250 ms met TOUS les collecteurs
+  // en attente en même temps. Passif, ~0 coût.
+  demarrerSondeEventLoop();
+
   // Surveillance .DAT + impression des fiches de contrôle.
   // Elle ne doit tourner QUE là où sont l'imprimante ET le Rcommun :
   //   - en dev (tout-en-un local) → on la lance ici ;
@@ -426,9 +436,10 @@ server.listen(PORT, () => {
   startMailingScheduler();
   startAiSnapshotScheduler();
   startMeteoScheduler();
-  // Espace commercial : garde les index facture/proforma chauds, sinon c'est un
-  // commercial qui paie la relecture de facture.dbf (~40 s) toutes les 10 min.
-  startCommercialIndexWarmer();
+  // ⚠️ startCommercialIndexWarmer a été SUPPRIMÉ ici le 07/12/2026 (phase 01
+  // audit perf inventaires) : son scan DBF périodique (~5 min/société toutes
+  // les 8 min) gelait l'event loop pour tous les collecteurs. Les index de
+  // l'espace commercial se reconstruisent à la demande. Ne pas le rebrancher.
   // Listes de réappro : import horaire des proformas dont l'observation
   // commence par « reappro » (CDC §2).
   startReapproProformaScheduler();

@@ -6,6 +6,52 @@ Guide de travail pour Claude Code (claude.ai/code) sur ce dépôt.
 à ce fichier est dans **`docs/AUDIT_APPLICATION.md`** — il détaille les dérives et
 le code mort seulement résumés ici.
 
+## ⛔ Directive impérative — préservation intégrale des fonctionnalités (07/12/2026)
+
+S'applique à **toutes** les interventions d'optimisation des performances du
+module Inventaire par zone — frontend web, application mobile (QcApp), backend
+et base de données (chantier `AUDIT_PERFORMANCES_INVENTAIRES.md`, phases
+`PHASE_XX_*.md`).
+
+**Principe** : optimisations techniques exclusivement, jamais de refonte
+fonctionnelle. Aucune fonctionnalité existante ne doit être supprimée,
+modifiée, simplifiée, désactivée ou dégradée. Pour les utilisateurs, la seule
+différence perceptible doit être la rapidité, la fluidité et la stabilité.
+**L'intégrité fonctionnelle prime toujours sur les performances.**
+
+**Contraintes non négociables** — préserver : les règles métier, les parcours
+utilisateurs, toutes les fonctionnalités (cas particuliers compris), les
+interfaces et comportements, les calculs/quantités/résultats, les phases
+d'inventaire, les mécanismes de validation et de dépôt, les **formats des
+fichiers générés** (`.dat`, PDF), les permissions et contrôles, le mode hors
+ligne, l'intégrité des données. **Rétrocompatibilité obligatoire avec les apps
+mobiles déjà installées** : un déploiement backend ne doit jamais exiger une
+mise à jour immédiate des collecteurs.
+
+**Méthodologie obligatoire avant chaque optimisation** : 1. identifier le
+fonctionnement actuel ; 2. recenser les fonctionnalités concernées (directes et
+indirectes) ; 3. identifier dépendances et effets de bord ; 4. établir des
+tests de non-régression AVANT modification ; 5. optimiser de façon ciblée ;
+6. comparer les résultats fonctionnels avant/après ; 7. exécuter les tests de
+non-régression ; 8. mesurer les gains ; 9. documenter modifications et risques
+résiduels.
+
+**Interdictions** : supprimer une fonctionnalité ou une validation métier pour
+accélérer ; modifier silencieusement un comportement ; casser un contrat API
+existant ; sacrifier l'intégrité des données ; masquer une erreur pour simuler
+la fluidité ; refonte fonctionnelle sans autorisation explicite du client ;
+considérer une compilation réussie comme preuve de non-régression ; déployer
+automatiquement en production.
+
+**Conduite** : si une optimisation nécessite une modification fonctionnelle →
+ARRÊTER, expliquer, attendre validation. Si un test de non-régression échoue →
+corriger avant de poursuivre. Si un comportement n'est pas testable → le
+signaler explicitement, ne jamais prétendre que la compatibilité est garantie.
+
+**Critères d'acceptation** : fonctionnalités intégralement opérationnelles,
+résultats métier identiques, aucune donnée perdue ou corrompue, aucune
+régression constatée, rétrocompatibilité assurée, gains mesurables.
+
 ## Vue d'ensemble
 
 Outil interne B2B multi-sociétés pour un groupe de quincailleries de
@@ -410,7 +456,7 @@ qu'« en attente ». « Client prévenu » est un suivi **personnel**
 postérieure au marquage remet le document « à prévenir ».
 
 L'index des réservations de `resaEntreesService` est lui aussi caché **par TTL
-seul** (mêmes raisons) et préchauffé par `startCommercialIndexWarmer()`.
+seul** (mêmes raisons).
 
 **L'espace commercial n'utilise ni `factureCacheService` ni `commerciauxService`**
 (tous deux chargent `detail.dbf`, 6,2 M lignes, dont il n'a aucun besoin : CA et
@@ -428,10 +474,16 @@ Les deux sont invalidés **par TTL seul (10 min), volontairement pas sur le mtim
 `facture.dbf` change à chaque facture émise, une invalidation sur fichier ferait
 repayer le scan à presque chaque requête.
 
-`startCommercialIndexWarmer()` (appelé dans `server.js`) reconstruit ces index
-toutes les 8 min en tâche de fond, pour les seules sociétés ayant un commercial
-actif — sinon c'est un utilisateur qui paie le scan (**188 s mesurées en
-production**, 35 s en local : le partage réseau du VPS est 5× plus lent).
+⚠️ **Le préchauffage périodique (`startCommercialIndexWarmer`) a été SUPPRIMÉ
+le 07/12/2026** (phase 01 de l'audit perf inventaires,
+`PHASE_01_SUPPRESSION_WARMER_COMMERCIAL.md`) : son scan DBF (~5 min par
+société toutes les 8 min, **dans le process de l'API**) gelait l'event loop
+pour tous les collecteurs d'inventaire, toutes sociétés confondues. Les index
+se reconstruisent donc **à la demande**, au premier appel après expiration du
+TTL — c'est l'utilisateur de l'espace commercial qui paie le scan (**188 s
+mesurées en production**, 35 s en local : le partage réseau du VPS est 5× plus
+lent). Assumé : le mode commercial est appelé à disparaître. **Ne pas
+réintroduire de préchauffage dans le process de l'API.**
 
 Mesures après refonte (local, index chaud) : dashboard **1,6 s**, factures **56 ms**,
 CA **31 ms** — contre 137 s pour le seul dashboard à l'origine.
@@ -1032,7 +1084,6 @@ Démarrées dans `server.js` :
 | `startMailingScheduler()` | Envoi des campagnes par lots (25/h). |
 | `startAiSnapshotScheduler()` | Snapshots de ventes pour l'assistant IA. |
 | `startMeteoScheduler()` | Contexte météo de l'écran Fréquentation. |
-| `startCommercialIndexWarmer()` | Préchauffe les index facture/proforma toutes les 8 min (sociétés à commercial actif uniquement). |
 | `startReapproProformaScheduler()` | Import horaire des proformas « reappro ». |
 | `startVeilleScheduler()` | Génération hebdomadaire des rapports de veille. |
 

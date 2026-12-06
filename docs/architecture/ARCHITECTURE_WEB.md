@@ -630,7 +630,6 @@ flowchart TB
         MS["startMailingScheduler — envoi par lots, 25/h"]
         AIS["startAiSnapshotScheduler — snapshots de ventes"]
         MET["startMeteoScheduler — contexte de l'ecran Frequentation"]
-        CIW["startCommercialIndexWarmer — toutes les 8 min,<br/>societes a commercial actif seulement<br/>188 s mesurees en prod si un utilisateur paie le scan"]
         RPS["startReapproProformaScheduler — import horaire<br/>des proformas dont TEXTE commence par reappro"]
         VS["startVeilleScheduler — rapports hebdomadaires"]
         RSS["startReapproSnapshotScheduler — photo quotidienne du rayon vide"]

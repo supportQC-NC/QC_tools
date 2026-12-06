@@ -98,94 +98,59 @@ class FactureCacheService {
       .filter((t) => t.length > 0);
   }
 
-  createCacheEntry(factureRecords, detailRecords, factureDbfInfo, detailDbfInfo, totalFacturesInFile, totalDetailsInFile) {
-    const indexByNumfact = new Map();
-    const indexByTiers = new Map();
-    const indexByRepres = new Map();
-    const indexByEtat = new Map();
-    const indexByTypfact = new Map();
-    const detailByNumfact = new Map();
-    const searchIndex = new Map();
+  /**
+   * Indexe UNE entête retenue (phase 05 TER, 07/12/2026) : règles champ par
+   * champ STRICTEMENT identiques à l'ancienne passe unique `createCacheEntry`
+   * — mêmes index, mêmes clés, même ordre d'insertion (ordre du fichier).
+   * `idx` = position de l'entête dans `factureRecords`.
+   */
+  indexerEntete(ix, record, idx) {
+    const numfact = this.safeTrim(record.NUMFACT);
 
-    // Set des NUMFACT valides (ceux qu'on a gardé)
-    const validNumfacts = new Set();
+    if (numfact) {
+      ix.indexByNumfact.set(numfact, idx);
+      ix.validNumfacts.add(numfact);
+    }
 
-    factureRecords.forEach((record, idx) => {
-      const numfact = this.safeTrim(record.NUMFACT);
+    const tiers = record.TIERS;
+    if (tiers !== undefined && tiers !== null) {
+      const tiersKey = tiers.toString();
+      if (!ix.indexByTiers.has(tiersKey)) ix.indexByTiers.set(tiersKey, []);
+      ix.indexByTiers.get(tiersKey).push(idx);
+    }
 
-      if (numfact) {
-        indexByNumfact.set(numfact, idx);
-        validNumfacts.add(numfact);
-      }
+    const repres = record.REPRES;
+    if (repres !== undefined && repres !== null) {
+      const represKey = repres.toString();
+      if (!ix.indexByRepres.has(represKey)) ix.indexByRepres.set(represKey, []);
+      ix.indexByRepres.get(represKey).push(idx);
+    }
 
-      const tiers = record.TIERS;
-      if (tiers !== undefined && tiers !== null) {
-        const tiersKey = tiers.toString();
-        if (!indexByTiers.has(tiersKey)) indexByTiers.set(tiersKey, []);
-        indexByTiers.get(tiersKey).push(idx);
-      }
+    const etat = record.ETAT;
+    if (etat !== undefined && etat !== null) {
+      const etatKey = etat.toString();
+      if (!ix.indexByEtat.has(etatKey)) ix.indexByEtat.set(etatKey, []);
+      ix.indexByEtat.get(etatKey).push(idx);
+    }
 
-      const repres = record.REPRES;
-      if (repres !== undefined && repres !== null) {
-        const represKey = repres.toString();
-        if (!indexByRepres.has(represKey)) indexByRepres.set(represKey, []);
-        indexByRepres.get(represKey).push(idx);
-      }
+    const typfact = this.safeTrim(record.TYPFACT).toUpperCase();
+    if (typfact) {
+      if (!ix.indexByTypfact.has(typfact)) ix.indexByTypfact.set(typfact, []);
+      ix.indexByTypfact.get(typfact).push(idx);
+    }
 
-      const etat = record.ETAT;
-      if (etat !== undefined && etat !== null) {
-        const etatKey = etat.toString();
-        if (!indexByEtat.has(etatKey)) indexByEtat.set(etatKey, []);
-        indexByEtat.get(etatKey).push(idx);
-      }
-
-      const typfact = this.safeTrim(record.TYPFACT).toUpperCase();
-      if (typfact) {
-        if (!indexByTypfact.has(typfact)) indexByTypfact.set(typfact, []);
-        indexByTypfact.get(typfact).push(idx);
-      }
-
-      const fieldsToIndex = [record.NUMFACT, record.NOM, record.TEXTE, record.BONCDE];
-      fieldsToIndex.forEach((field) => {
-        if (field) {
-          const tokens = this.tokenize(field.toString());
-          tokens.forEach((token) => {
-            if (token.length >= 2) {
-              if (!searchIndex.has(token)) searchIndex.set(token, new Set());
-              searchIndex.get(token).add(idx);
-            }
-          });
-        }
-      });
-    });
-
-    // Index detail par NUMFACT — ne garder QUE les details liés aux factures filtrées
-    detailRecords.forEach((record) => {
-      const numfact = this.safeTrim(record.NUMFACT);
-      if (numfact && validNumfacts.has(numfact)) {
-        if (!detailByNumfact.has(numfact)) detailByNumfact.set(numfact, []);
-        detailByNumfact.get(numfact).push(record);
+    const fieldsToIndex = [record.NUMFACT, record.NOM, record.TEXTE, record.BONCDE];
+    fieldsToIndex.forEach((field) => {
+      if (field) {
+        const tokens = this.tokenize(field.toString());
+        tokens.forEach((token) => {
+          if (token.length >= 2) {
+            if (!ix.searchIndex.has(token)) ix.searchIndex.set(token, new Set());
+            ix.searchIndex.get(token).add(idx);
+          }
+        });
       }
     });
-
-    return {
-      factureRecords,
-      factureDbfInfo,
-      detailDbfInfo,
-      indexByNumfact,
-      indexByTiers,
-      indexByRepres,
-      indexByEtat,
-      indexByTypfact,
-      detailByNumfact,
-      searchIndex,
-      loadedAt: Date.now(),
-      lastModifiedFacture: factureDbfInfo.lastModified,
-      lastModifiedDetail: detailDbfInfo.lastModified,
-      totalFacturesInFile,
-      totalDetailsInFile,
-      filteredFactureCount: factureRecords.length,
-    };
   }
 
   isCacheValid(cacheEntry, factureDbfPath, detailDbfPath) {
@@ -242,55 +207,109 @@ class FactureCacheService {
 
       console.log(`[FactureCache] Filtrage : années ${minYear} à ${currentYear}`);
 
-      // ========== PHASE 1 : Charger et filtrer les entêtes facture.dbf ==========
+      // ════════ PHASE 05 TER (07/12/2026) — LECTURE PAR LOTS ════════
+      // L'ancien code faisait `readRecords()` SANS argument : les 1,76 M
+      // entêtes puis les 6,45 M lignes de détail étaient matérialisées en
+      // objets JS AVANT tout filtrage — pic RSS mesuré à 5,8 Go pour UNE
+      // société, la plus grosse allocation du backend (audit phase 05 BIS).
+      // Désormais : lecture séquentielle par lots (usage prévu par dbffile —
+      // son itérateur async fait pareil), filtrage AU FIL DE L'EAU, indexation
+      // au fil de l'eau (mêmes règles, voir indexerEntete), et l'event loop
+      // est CÉDÉ entre les lots. Rien d'autre ne change : mêmes filtres
+      // (année ≥ N−1, sans borne haute), même ordre (celui du fichier), mêmes
+      // index, même entrée de cache, publication toujours ATOMIQUE en fin de
+      // chargement (un échec en cours de route ne publie rien — l'ancienne
+      // entrée, si elle existe, reste servie). `recordCount` est capturé à
+      // l'OUVERTURE du fichier, comme avant : la fenêtre d'exposition à une
+      // écriture Stock XL pendant la lecture est inchangée (la lecture
+      // complète durait déjà plusieurs minutes en un seul appel).
+      //
+      // Tailles de lots — choisies au banc (QC, 1,76 M + 6,45 M records,
+      // fichiers locaux) parmi 5000/5000, 10000/20000, 25000/30000,
+      // 50000/100000 : 10000/20000 donne le meilleur compromis — pic RSS
+      // 1,83 Go (contre 5,8 Go avant cette phase), gel d'event loop max
+      // 63 ms, durée inchangée, et ~500 ouvertures de fichier par chargement
+      // QC (chaque readRecords() rouvre le fichier : sur le SSHFS de
+      // production, multiplier les petits lots multiplierait les
+      // allers-retours). Surcharge possible par variable d'environnement pour
+      // l'ajustement en production, sans redéploiement.
+      const LOT_ENTETES = Number(process.env.FACTURE_CACHE_LOT_ENTETES) || 10000;
+      const LOT_DETAILS = Number(process.env.FACTURE_CACHE_LOT_DETAILS) || 20000;
+
+      const ix = {
+        indexByNumfact: new Map(),
+        indexByTiers: new Map(),
+        indexByRepres: new Map(),
+        indexByEtat: new Map(),
+        indexByTypfact: new Map(),
+        detailByNumfact: new Map(),
+        searchIndex: new Map(),
+        // Set des NUMFACT valides (ceux qu'on a gardés)
+        validNumfacts: new Set(),
+      };
+      const filteredFactures = [];
+      let tLectureEntetes = 0;
+      let tLectureDetails = 0;
+      let tIndexation = 0;
+
+      // ========== PHASE 1 : entêtes facture.dbf, filtrées et indexées par lots ==========
       // readMode:"loose" : tolère les entêtes DBF non conformes (ex. noms de
       // champs dupliqués comme chez WEL/PB — sinon dbffile lève une exception).
       const factureDbf = await DBFFile.open(factureDbfPath, { readMode: "loose" });
       const totalFacturesInFile = factureDbf.recordCount;
       console.log(`[FactureCache] facture.dbf : ${totalFacturesInFile} records total, lecture...`);
 
-      const allFactureRecords = await factureDbf.readRecords();
-      
-      // Filtrer : ne garder que les factures de l'année en cours et précédente
-      const filteredFactures = [];
-      const validNumfacts = new Set();
-
-      for (const record of allFactureRecords) {
-        const year = this.getYearFromDate(record.DATFACT);
-        if (year !== null && year >= minYear) {
-          filteredFactures.push(record);
-          const numfact = this.safeTrim(record.NUMFACT);
-          if (numfact) validNumfacts.add(numfact);
+      for (;;) {
+        const t0 = Date.now();
+        const lot = await factureDbf.readRecords(LOT_ENTETES);
+        tLectureEntetes += Date.now() - t0;
+        if (!lot.length) break;
+        const t1 = Date.now();
+        for (const record of lot) {
+          // Filtre inchangé : année en cours et précédente (et postérieures).
+          const year = this.getYearFromDate(record.DATFACT);
+          if (year !== null && year >= minYear) {
+            const idx = filteredFactures.length;
+            filteredFactures.push(record);
+            this.indexerEntete(ix, record, idx);
+          }
         }
+        tIndexation += Date.now() - t1;
+        // Céder la main : les requêtes en attente passent entre deux lots.
+        await new Promise((resolve) => setImmediate(resolve));
       }
 
       console.log(`[FactureCache] Factures filtrées : ${filteredFactures.length} / ${totalFacturesInFile} (années ${minYear}-${currentYear})`);
 
-      // Libérer la mémoire des records bruts
-      allFactureRecords.length = 0;
-
-      // ========== PHASE 2 : Charger et filtrer les détails detail.dbf ==========
+      // ========== PHASE 2 : détails detail.dbf, filtrés et groupés par lots ==========
       const detailDbf = await DBFFile.open(detailDbfPath, { readMode: "loose" });
       const totalDetailsInFile = detailDbf.recordCount;
       console.log(`[FactureCache] detail.dbf : ${totalDetailsInFile} records total, lecture...`);
 
-      const allDetailRecords = await detailDbf.readRecords();
-
-      // Filtrer : ne garder que les détails dont le NUMFACT est dans nos factures filtrées
-      const filteredDetails = [];
-      for (const record of allDetailRecords) {
-        const numfact = this.safeTrim(record.NUMFACT);
-        if (numfact && validNumfacts.has(numfact)) {
-          filteredDetails.push(record);
+      let filteredDetailCount = 0;
+      for (;;) {
+        const t0 = Date.now();
+        const lot = await detailDbf.readRecords(LOT_DETAILS);
+        tLectureDetails += Date.now() - t0;
+        if (!lot.length) break;
+        const t1 = Date.now();
+        for (const record of lot) {
+          // Ne garder que les détails dont le NUMFACT est dans nos factures
+          // filtrées — même règle, même ordre (celui du fichier) qu'avant.
+          const numfact = this.safeTrim(record.NUMFACT);
+          if (numfact && ix.validNumfacts.has(numfact)) {
+            if (!ix.detailByNumfact.has(numfact)) ix.detailByNumfact.set(numfact, []);
+            ix.detailByNumfact.get(numfact).push(record);
+            filteredDetailCount += 1;
+          }
         }
+        tIndexation += Date.now() - t1;
+        await new Promise((resolve) => setImmediate(resolve));
       }
 
-      console.log(`[FactureCache] Détails filtrés : ${filteredDetails.length} / ${totalDetailsInFile}`);
+      console.log(`[FactureCache] Détails filtrés : ${filteredDetailCount} / ${totalDetailsInFile}`);
 
-      // Libérer la mémoire des records bruts
-      allDetailRecords.length = 0;
-
-      // ========== PHASE 3 : Stats et indexation ==========
+      // ========== PHASE 3 : stats fichiers et publication ATOMIQUE ==========
       const [statsFacture, statsDetail] = await Promise.all([
         fs.promises.stat(factureDbfPath),
         fs.promises.stat(detailDbfPath),
@@ -312,19 +331,27 @@ class FactureCacheService {
         fields: detailDbf.fields,
       };
 
-      const cacheEntry = this.createCacheEntry(
-        filteredFactures,
-        filteredDetails,
+      // Même forme d'entrée qu'avant, champ pour champ (le Set de travail
+      // `validNumfacts` n'en a jamais fait partie — il reste local).
+      const { validNumfacts, ...indexes } = ix;
+      const cacheEntry = {
+        factureRecords: filteredFactures,
         factureDbfInfo,
         detailDbfInfo,
+        ...indexes,
+        loadedAt: Date.now(),
+        lastModifiedFacture: factureDbfInfo.lastModified,
+        lastModifiedDetail: detailDbfInfo.lastModified,
         totalFacturesInFile,
         totalDetailsInFile,
-      );
+        filteredFactureCount: filteredFactures.length,
+      };
       this.cache.set(cacheKey, cacheEntry);
 
       const loadTime = Date.now() - startTime;
       console.log(
-        `[FactureCache] Cache chargé pour ${entreprise.nomDossierDBF}: ${filteredFactures.length} factures (sur ${totalFacturesInFile}), ${filteredDetails.length} lignes détail (sur ${totalDetailsInFile}) en ${loadTime}ms`,
+        `[FactureCache] Cache chargé pour ${entreprise.nomDossierDBF}: ${filteredFactures.length} factures (sur ${totalFacturesInFile}), ${filteredDetailCount} lignes détail (sur ${totalDetailsInFile}) en ${loadTime}ms ` +
+          `(lecture entêtes ${tLectureEntetes}ms, lecture détails ${tLectureDetails}ms, filtrage+indexation ${tIndexation}ms — par lots de ${LOT_ENTETES}/${LOT_DETAILS}, event loop cédé entre les lots)`,
       );
 
       return cacheEntry;

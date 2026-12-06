@@ -3,13 +3,26 @@ import { apiSlice } from "./apiSlice";
 
 const BASE = "/api/inventaires-collecte";
 
+// Phase 05 (07/12/2026) — tags SCOPÉS PAR SOCIÉTÉ (même motif que
+// bipageApiSlice) : une action sur la société A ne fait plus refetcher les
+// écrans montés sur la société B. Les invalidations « type seul » émises par
+// d'autres slices (zoneApiSlice, localisation…) atteignent toujours ces tags
+// scopés — c'est la sémantique RTK Query. Fraîcheur et comportements pour UNE
+// société : inchangés.
+const tagZone = (entrepriseId) => [
+  { type: "InventaireZone", id: entrepriseId || "?" },
+];
+const tagSuivi = (entrepriseId) => [
+  { type: "SuiviBipage", id: entrepriseId || "?" },
+];
+
 export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     // Récap de la session ACTIVE, regroupé par zone, avec écarts
     // (quantité bipée − stock théorique S1+S2+S3+S4+S5).
     getRecapZones: builder.query({
       query: (entrepriseId) => `${BASE}/recap-zones/${entrepriseId}`,
-      providesTags: ["InventaireZone"],
+      providesTags: (r, e, entrepriseId) => tagZone(entrepriseId),
     }),
 
     // Résumé des écarts PAR ZONE, sans le détail des lignes. Endpoint séparé
@@ -19,7 +32,7 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
     getRecapZonesResume: builder.query({
       query: (entrepriseId) =>
         `${BASE}/recap-zones/${entrepriseId}?resume=1`,
-      providesTags: ["InventaireZone"],
+      providesTags: (r, e, entrepriseId) => tagZone(entrepriseId),
     }),
 
     // ─── Suivi bipage ────────────────────────────────────────────────────
@@ -34,7 +47,7 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
           ...(search && { search }),
         },
       }),
-      providesTags: ["SuiviBipage"],
+      providesTags: (r, e, arg) => tagSuivi(arg?.entrepriseId),
     }),
 
     // ─── Agents de l'inventaire ──────────────────────────────────────────
@@ -45,7 +58,7 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
         url: `${BASE}/agents-inventaire/${entrepriseId}`,
         params: { ...(session && { session }) },
       }),
-      providesTags: ["SuiviBipage"],
+      providesTags: (r, e, arg) => tagSuivi(arg?.entrepriseId),
     }),
 
     updateObservationBipage: builder.mutation({
@@ -54,7 +67,7 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
         method: "PATCH",
         body: { observation },
       }),
-      invalidatesTags: ["SuiviBipage"],
+      invalidatesTags: (r, e, arg) => tagSuivi(arg?.entrepriseId),
     }),
 
     // ─── Actions sur UN bipage (inventaire actif seulement, 01/12/2026) ───
@@ -68,14 +81,24 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
         method: "PATCH",
         body: { actif },
       }),
-      invalidatesTags: ["SuiviBipage", "InventaireZone", "Bipage"],
+      // « Bipage » reste type entier : ses fournisseurs (bipageApiSlice) ont
+      // leur propre scoping et une invalidation de type les atteint tous.
+      invalidatesTags: (r, e, arg) => [
+        ...tagSuivi(arg?.entrepriseId),
+        ...tagZone(arg?.entrepriseId),
+        "Bipage",
+      ],
     }),
     supprimerBipage: builder.mutation({
       query: ({ entrepriseId, id }) => ({
         url: `${BASE}/suivi-bipage/${entrepriseId}/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["SuiviBipage", "InventaireZone", "Bipage"],
+      invalidatesTags: (r, e, arg) => [
+        ...tagSuivi(arg?.entrepriseId),
+        ...tagZone(arg?.entrepriseId),
+        "Bipage",
+      ],
     }),
   }),
 });
