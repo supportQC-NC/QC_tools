@@ -41,6 +41,65 @@ let intervalHandle = null;
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// ─── INSTRUMENTATION DU CYCLE (phase 05 QUATER, 07/12/2026) ─────────────────
+// Agrégats par passage, remis à zéro à chaque tickOnce. Quatre chronomètres
+// (réseau fs / Mongo / PDF / impression) alimentés par `chrono()`, posé
+// autour des opérations EXISTANTES sans en changer l'ordre ni la sémantique.
+// Journalisation anti-saturation : une ligne par cycle seulement s'il a eu de
+// l'activité ou duré plus de SEUIL_CYCLE_LOG_MS ; sinon un résumé toutes les
+// RESUME_CYCLE_MS. Les cycles SAUTÉS (un passage encore en cours) sont
+// comptés — c'est le signal « le cycle déborde de son intervalle ».
+const SEUIL_CYCLE_LOG_MS = 2000;
+const RESUME_CYCLE_MS = 10 * 60 * 1000;
+const statsCycle = {
+  sessions: 0,
+  dossiers: 0,
+  fichiersExamines: 0,
+  fichiersTraites: 0,
+  fsMs: 0,
+  mongoMs: 0,
+  pdfMs: 0,
+  impressionMs: 0,
+};
+let cyclesSautes = 0;
+let cyclesDepuisResume = 0;
+let dernierResumeAt = Date.now();
+const resetStatsCycle = () => {
+  statsCycle.sessions = 0;
+  statsCycle.dossiers = 0;
+  statsCycle.fichiersExamines = 0;
+  statsCycle.fichiersTraites = 0;
+  statsCycle.fsMs = 0;
+  statsCycle.mongoMs = 0;
+  statsCycle.pdfMs = 0;
+  statsCycle.impressionMs = 0;
+};
+const chrono = async (poste, fn) => {
+  const t0 = Date.now();
+  try {
+    return await fn();
+  } finally {
+    statsCycle[poste] += Date.now() - t0;
+  }
+};
+const loguerCycle = (dureeMs) => {
+  cyclesDepuisResume += 1;
+  const actif = statsCycle.fichiersTraites > 0 || dureeMs > SEUIL_CYCLE_LOG_MS;
+  const ligne =
+    `[WatchInv] cycle ${dureeMs}ms: sessions=${statsCycle.sessions} ` +
+    `dossiers=${statsCycle.dossiers} examines=${statsCycle.fichiersExamines} ` +
+    `traites=${statsCycle.fichiersTraites} | fs=${statsCycle.fsMs}ms ` +
+    `mongo=${statsCycle.mongoMs}ms pdf=${statsCycle.pdfMs}ms ` +
+    `impression=${statsCycle.impressionMs}ms | sautes=${cyclesSautes}`;
+  if (actif) {
+    console.log(ligne);
+  } else if (Date.now() - dernierResumeAt > RESUME_CYCLE_MS) {
+    console.log(`${ligne} (résumé de ${cyclesDepuisResume} cycles calmes)`);
+    dernierResumeAt = Date.now();
+    cyclesDepuisResume = 0;
+  }
+};
+
 /**
  * Impression silencieuse via pdf-to-printer.
  * On copie d'abord le PDF vers un fichier local temporaire SANS espaces :
@@ -58,17 +117,17 @@ export const imprimerPdf = async (filePath) => {
     os.tmpdir(),
     `fiche_${Date.now()}_${Math.random().toString(36).slice(2)}.pdf`,
   );
-  fs.copyFileSync(filePath, tmp);
+  // Phase 05 QUATER : fs.promises — la copie depuis le partage réseau (SSHFS
+  // en prod) bloquait l'event loop pour toute sa latence.
+  await fs.promises.copyFile(filePath, tmp);
   try {
     const options = {};
     if (config.printerName) options.printer = config.printerName;
     await ptp.print(tmp, options);
   } finally {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
+    await fs.promises.unlink(tmp).catch(() => {
       /* ignore */
-    }
+    });
   }
 };
 
@@ -76,9 +135,14 @@ export const imprimerPdf = async (filePath) => {
  * Déplace un fichier vers un dossier (copie + suppression).
  * Plus robuste que rename sur un partage réseau SMB.
  * Les erreurs NE SONT PAS avalées : elles remontent à l'appelant.
+ * Phase 05 QUATER : asynchrone (fs.promises) — chaque étape traversait le
+ * partage réseau en bloquant l'event loop. Mêmes étapes, même ordre, mêmes
+ * erreurs remontées ; le `unlink(dest)` préalable garde son « échec ignoré »
+ * (l'écrasement est retenté par la copie, comme avant). Consommée uniquement
+ * dans ce fichier (vérifié) : le passage en async ne casse aucun appelant.
  */
-export const deplacerVers = (srcPath, destDir, nouveauNom = "") => {
-  fs.mkdirSync(destDir, { recursive: true });
+export const deplacerVers = async (srcPath, destDir, nouveauNom = "") => {
+  await fs.promises.mkdir(destDir, { recursive: true });
   const dest = path.join(destDir, nouveauNom || path.basename(srcPath));
   // Déplacement "sur lui-même" (même fichier, éventuellement à la casse près sous
   // Windows) → NO-OP. Sinon le unlink(dest) ci-dessous effacerait la source.
@@ -89,17 +153,13 @@ export const deplacerVers = (srcPath, destDir, nouveauNom = "") => {
   if (norm(dest) === norm(srcPath)) {
     return srcPath;
   }
-  if (fs.existsSync(dest)) {
-    try {
-      fs.unlinkSync(dest);
-    } catch {
-      /* on tentera l'écrasement par la copie */
-    }
-  }
-  fs.copyFileSync(srcPath, dest);
+  // « Supprimer si présent, ignorer l'échec » : équivalent exact de l'ancien
+  // existsSync + unlinkSync en try vide — on tentera l'écrasement par la copie.
+  await fs.promises.unlink(dest).catch(() => {});
+  await fs.promises.copyFile(srcPath, dest);
   // Copie réussie : on supprime la source. Si la source est verrouillée,
   // la copie existe déjà dans le dossier cible.
-  fs.unlinkSync(srcPath);
+  await fs.promises.unlink(srcPath);
   return dest;
 };
 
@@ -183,7 +243,7 @@ const traiterFichier = async (
   if (!zone) {
     const zoneInconnue = path.join(base, config.zoneInconnueDirName);
     try {
-      deplacerVers(filePath, zoneInconnue);
+      await chrono("fsMs", () => deplacerVers(filePath, zoneInconnue));
       return {
         status: "zone_inconnue",
         message: `zone "${zoneCode || "?"}"${
@@ -215,7 +275,9 @@ const traiterFichier = async (
     fileName !== nomFinal
   ) {
     try {
-      workFilePath = deplacerVers(filePath, targetDir, nomFinal);
+      workFilePath = await chrono("fsMs", () =>
+        deplacerVers(filePath, targetDir, nomFinal),
+      );
     } catch (err) {
       return {
         status: "erreur",
@@ -230,17 +292,21 @@ const traiterFichier = async (
   // sa taille SUR PLACE. Sans ça, la copie changeant la date, le contrôle
   // « déjà traité » plus bas échouerait à chaque passage et le fichier serait
   // retraité en boucle (il n'est plus archivé après impression).
-  const statFinal = fs.statSync(workFilePath);
+  // (Phase 05 QUATER : fs.promises — le statSync traversait le SSHFS en
+  // bloquant l'event loop à chaque fichier examiné, toutes les 5 s.)
+  const statFinal = await chrono("fsMs", () => fs.promises.stat(workFilePath));
 
   // Clé LOGIQUE en BDD, préfixée par l'emplacement → 2 fiches distinctes pour un
   // même code présent à 2 emplacements, sans changer les index uniques.
   const logicalName = `${dossierEmplacement}/${nomFinal}`;
 
   // Déjà traité et inchangé ?
-  const existing = await FicheControle.findOne({
-    session: session._id,
-    datFileName: logicalName,
-  });
+  const existing = await chrono("mongoMs", () =>
+    FicheControle.findOne({
+      session: session._id,
+      datFileName: logicalName,
+    }),
+  );
   if (
     existing &&
     existing.datMtimeMs === statFinal.mtimeMs &&
@@ -376,7 +442,9 @@ const traiterFichier = async (
       });
     }
   } else {
-    const content = fs.readFileSync(workFilePath, "utf8");
+    const content = await chrono("fsMs", () =>
+      fs.promises.readFile(workFilePath, "utf8"),
+    );
     lignesDat = parseDat(content);
   }
   const { rows, stats } = await construireLignes(entreprise, lignesDat);
@@ -452,7 +520,7 @@ const traiterFichier = async (
   // se pose à côté de lui, dans le dossier de l'emplacement.
   const pdfFileName = `${nomFinal.replace(/\.dat$/i, "")}.pdf`;
   const workPath = path.join(dirs.base, pdfFileName);
-  await ecrirePDF({ header, rows, outPath: workPath });
+  await chrono("pdfMs", () => ecrirePDF({ header, rows, outPath: workPath }));
 
   let printed = false;
   let printError = "";
@@ -470,7 +538,7 @@ const traiterFichier = async (
   // → traiterReimpressions), où TOUTES les fiches d'ajout restent visibles.
   if (config.autoprint && !dejaEditee) {
     try {
-      await imprimerPdf(workPath);
+      await chrono("impressionMs", () => imprimerPdf(workPath));
       printed = true;
     } catch (err) {
       printError = `Impression échouée : ${err.message}`;
@@ -612,7 +680,9 @@ const traiterReimpressions = async (report) => {
   report.reimpressions = [];
   if (!config.autoprint) return; // machine sans imprimante (ex. VPS) : on ignore
 
-  const fiches = await FicheControle.find({ reprintRequested: true });
+  const fiches = await chrono("mongoMs", () =>
+    FicheControle.find({ reprintRequested: true }),
+  );
   const entreprises = new Map(); // cache par id, le temps du passage
   for (const fiche of fiches) {
     const rr = { fiche: fiche.datFileName, ok: false, message: "" };
@@ -679,7 +749,7 @@ const traiterReimpressions = async (report) => {
     }
     try {
       // eslint-disable-next-line no-await-in-loop
-      await imprimerPdf(pdfPath);
+      await chrono("impressionMs", () => imprimerPdf(pdfPath));
       fiche.reprintRequested = false;
       fiche.reprintRequestedAt = null;
       fiche.reprintAjoutsSeuls = false;
@@ -697,11 +767,10 @@ const traiterReimpressions = async (report) => {
       rr.message = fiche.printError;
     } finally {
       if (temporaire && pdfPath) {
-        try {
-          fs.rmSync(pdfPath, { force: true });
-        } catch {
+        // eslint-disable-next-line no-await-in-loop
+        await fs.promises.rm(pdfPath, { force: true }).catch(() => {
           /* fichier temporaire : tant pis */
-        }
+        });
       }
     }
     report.reimpressions.push(rr);
@@ -712,8 +781,13 @@ const traiterReimpressions = async (report) => {
  *  puis exécute les réimpressions demandées depuis le web.
  *  Renvoie un rapport de diagnostic. */
 export const tickOnce = async () => {
+  const debutCycle = Date.now();
+  resetStatsCycle();
   const report = { sessions: [] };
-  const sessions = await InventaireZoneSession.find({ statut: "actif" });
+  const sessions = await chrono("mongoMs", () =>
+    InventaireZoneSession.find({ statut: "actif" }),
+  );
+  statsCycle.sessions = sessions.length;
 
   for (const session of sessions) {
     const sr = {
@@ -777,6 +851,7 @@ export const tickOnce = async () => {
         });
         return;
       }
+      statsCycle.fichiersExamines += 1;
       try {
         const r = await traiterFichier(
           session,
@@ -786,6 +861,7 @@ export const tickOnce = async () => {
           name,
           folderName,
         );
+        if (r.status === "traite") statsCycle.fichiersTraites += 1;
         sr.files.push({ name: label, ...r });
       } catch (err) {
         sr.files.push({ name: label, status: "erreur", message: err.message });
@@ -796,9 +872,16 @@ export const tickOnce = async () => {
     // déposé, ou dossier supprimé à la main après une annulation), il n'y a rien
     // à traiter : il sera recréé À LA DEMANDE lors du prochain dépôt d'un .DAT.
     // → un dossier supprimé ne "revient" plus tout seul à chaque passage.
+    // (Phase 05 QUATER : fs.promises — ce readdirSync traversait le SSHFS en
+    // bloquant l'event loop à CHAQUE cycle de 5 s, même à vide. Les codes
+    // d'erreur et leur traitement sont inchangés : ENOENT = dossier absent =
+    // normal ; le reste = erreur de session.)
     let rootEntries = [];
     try {
-      rootEntries = fs.readdirSync(base, { withFileTypes: true });
+      rootEntries = await chrono("fsMs", () =>
+        fs.promises.readdir(base, { withFileTypes: true }),
+      );
+      statsCycle.dossiers += 1;
     } catch (err) {
       if (err.code === "ENOENT") {
         sr.ok = true; // dossier absent = normal (aucun dépôt) → rien à faire
@@ -825,7 +908,10 @@ export const tickOnce = async () => {
       let subEntries = [];
       try {
         // eslint-disable-next-line no-await-in-loop
-        subEntries = fs.readdirSync(scanDir, { withFileTypes: true });
+        subEntries = await chrono("fsMs", () =>
+          fs.promises.readdir(scanDir, { withFileTypes: true }),
+        );
+        statsCycle.dossiers += 1;
       } catch (err) {
         sr.files.push({
           name: `${d.name}/`,
@@ -851,11 +937,16 @@ export const tickOnce = async () => {
     report.reimpressionsError = err.message;
   }
 
+  loguerCycle(Date.now() - debutCycle);
   return report;
 };
 
 const tick = async () => {
-  if (isRunning) return;
+  if (isRunning) {
+    // Le passage précédent déborde de l'intervalle : compté, jamais empilé.
+    cyclesSautes += 1;
+    return;
+  }
   isRunning = true;
   try {
     await tickOnce();
