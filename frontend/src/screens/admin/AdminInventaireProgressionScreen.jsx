@@ -12,8 +12,6 @@ import {
   HiCheckCircle,
   HiExclamationCircle,
   HiDownload,
-  HiEye,
-  HiEyeOff,
   HiExclamation,
 } from "react-icons/hi";
 import {
@@ -21,7 +19,6 @@ import {
   useInitInventaireZoneMutation,
   useBiperZoneMutation,
   useSetPhaseManuelleMutation,
-  useSetZoneNeutraliseeMutation,
   useGetZoneHistoriqueQuery,
   useGetAgentsPossiblesQuery,
 } from "../../slices/inventaireZoneApiSlice";
@@ -235,12 +232,9 @@ const AdminInventaireProgressionScreen = () => {
   // l'annulation exige la saisie du trigramme de la société — un clic de trop
   // ne doit jamais suffire à perdre le travail des agents.
   const [initConfirmCoche, setInitConfirmCoche] = useState(false);
-  // (états d'annulation retirés : l'annulation vit sur l'écran « Danger »)
+  // (états d'annulation, de réinitialisation et de neutralisation retirés :
+  // ces actions vivent sur l'écran « Danger »)
   const [showHistorique, setShowHistorique] = useState(false);
-  // Confirmation de neutralisation d'une zone qui porte DÉJÀ du travail
-  // (phases faites, lignes bipées) : le serveur refuse d'écrire tant que la
-  // confirmation n'est pas explicite. { zone, travail }
-  const [confirmNeutralisation, setConfirmNeutralisation] = useState(null);
 
   const bipInputRef = useRef(null);
 
@@ -291,8 +285,6 @@ const AdminInventaireProgressionScreen = () => {
     useInitInventaireZoneMutation();
   const [biperZone, { isLoading: biping }] = useBiperZoneMutation();
   const [setPhaseManuelle] = useSetPhaseManuelleMutation();
-  const [setZoneNeutralisee, { isLoading: neutralisant }] =
-    useSetZoneNeutraliseeMutation();
 
   const session = activeData?.active || null;
   const progress = activeData?.progress || null;
@@ -663,43 +655,9 @@ const AdminInventaireProgressionScreen = () => {
     }
   };
 
-  // Neutraliser / réactiver une zone. Premier appel SANS confirmation : si la
-  // zone porte déjà du travail (phase faite, lignes bipées), le serveur répond
-  // `confirmation_requise` sans rien écrire et on ouvre la fenêtre de
-  // confirmation ; la validation rappelle avec `confirmer: true`.
-  const handleToggleNeutralisee = async (zone, { confirmer = false } = {}) => {
-    if (neutralisant) return;
-    const versNeutralisee = !zone.neutralisee;
-    try {
-      const res = await setZoneNeutralisee({
-        entrepriseId: selectedEntreprise,
-        code: zone.code,
-        emplacement: zone.type || "",
-        neutralisee: versNeutralisee,
-        ...(confirmer && { confirmer: true }),
-      }).unwrap();
-
-      if (res.action === "confirmation_requise") {
-        setConfirmNeutralisation({ zone: res.zone, travail: res.travail });
-        return;
-      }
-
-      setConfirmNeutralisation(null);
-      setBipFeedback({
-        tone: res.action === "neutralisee" ? "warning" : "success",
-        message:
-          res.action === "neutralisee"
-            ? `Zone ${res.zone.code} neutralisée : elle ne compte plus dans l'avancement.`
-            : `Zone ${res.zone.code} réactivée : elle compte de nouveau dans l'avancement.`,
-      });
-    } catch (err) {
-      setConfirmNeutralisation(null);
-      setBipFeedback({
-        tone: "error",
-        message: err?.data?.message || "Neutralisation impossible",
-      });
-    }
-  };
+  // La NEUTRALISATION / réactivation d'une zone est DÉPLACÉE vers l'écran
+  // « Danger » (08/12/2026, demande client) : l'état « Neutralisée » reste
+  // affiché ici (tag, filtre, avancement), seule l'ACTION a déménagé.
 
   // La SUPPRESSION d'un inventaire archivé est DÉPLACÉE vers l'écran
   // « Danger » (/admin/danger, super-admin seulement, 07/12/2026).
@@ -858,10 +816,10 @@ const AdminInventaireProgressionScreen = () => {
               >
                 <HiArchive /> Historique
               </button>
-              {/* Réinitialiser et Annuler ne vivent plus ici : ces actions
-                  détruisent ou archivent l'inventaire EN COURS, elles sont
-                  reléguées dans la zone de danger en bas d'écran, loin des
-                  gestes du quotidien. */}
+              {/* Réinitialiser, Annuler et Neutraliser ne vivent plus ici :
+                  ces actions détruisent, archivent ou sortent des zones de
+                  l'inventaire EN COURS — elles sont sur l'écran « Danger »
+                  (/admin/danger, super-admin), loin des gestes du quotidien. */}
             </div>
           </div>
 
@@ -1133,13 +1091,14 @@ const AdminInventaireProgressionScreen = () => {
                   >
                     Vérif contrôle
                   </th>
-                  <th className="neutraliser-col"></th>
+                  {/* (la colonne « neutraliser » a déménagé sur l'écran
+                      Danger — l'état reste visible via le tag Neutralisée) */}
                 </tr>
               </thead>
               <tbody>
                 {filteredZones.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="no-data">
+                    <td colSpan={7} className="no-data">
                       Aucune zone.
                     </td>
                   </tr>
@@ -1234,20 +1193,6 @@ const AdminInventaireProgressionScreen = () => {
                           </td>
                         );
                       })()}
-                      <td className="neutraliser-col">
-                        <button
-                          className="btn-icon"
-                          disabled={neutralisant}
-                          onClick={() => handleToggleNeutralisee(z)}
-                          title={
-                            neutralisee
-                              ? "Réactiver la zone (elle comptera de nouveau dans l'avancement)"
-                              : "Neutraliser la zone (rayon qui n'existe plus) : elle sort de l'avancement et ses coupons sont refusés"
-                          }
-                        >
-                          {neutralisee ? <HiEye /> : <HiEyeOff />}
-                        </button>
-                      </td>
                     </tr>
                     );
                   })
@@ -1256,61 +1201,11 @@ const AdminInventaireProgressionScreen = () => {
             </table>
           </div>
 
-          {/* ZONE DE DANGER — réinitialisation et annulation de l'inventaire
-              EN COURS. Volontairement isolée en bas d'écran, cerclée de rouge
-              et doublée de confirmations renforcées : ni l'une ni l'autre ne
-              doit pouvoir être déclenchée par erreur pendant un inventaire.
-              ADMIN SEULEMENT : le cycle de vie n'est pas ouvert aux
-              responsables (le serveur refuse de toute façon). */}
-          {isAdmin && (
-          <div className="danger-zone">
-            <div className="danger-zone-head">
-              <h2>
-                <HiExclamation /> Zone de danger
-              </h2>
-              <p>
-                Ces actions touchent l'inventaire <strong>en cours</strong> de{" "}
-                <strong>{entrepriseObj?.trigramme}</strong>. Elles sont
-                irréversibles ou font perdre le fil du travail des agents : ne
-                les utilisez qu'en connaissance de cause.
-              </p>
-            </div>
-            <div className="danger-zone-row">
-              <div className="danger-zone-texte">
-                <strong>Réinitialiser l'inventaire</strong>
-                <small>
-                  Archive l'inventaire en cours et en recrée un nouveau à
-                  partir des zones actuelles. L'avancement repart de zéro ;
-                  l'inventaire archivé reste consultable dans l'historique.
-                </small>
-              </div>
-              <button
-                className="btn-danger-outline"
-                onClick={() => {
-                  setInitConfirmCoche(false);
-                  setShowInitConfirm(true);
-                }}
-                disabled={initializing}
-              >
-                <HiRefresh /> Réinitialiser…
-              </button>
-            </div>
-            <div className="danger-zone-row">
-              <div className="danger-zone-texte">
-                <strong>Annuler l'inventaire / supprimer des données</strong>
-                <small>
-                  Toutes les SUPPRESSIONS (annuler l'inventaire, recommencer
-                  une zone, supprimer un bipage, une fiche, un bilan, un
-                  inventaire archivé) sont réunies sur l'écran « Danger »,
-                  réservé aux super-administrateurs (07/12/2026).
-                </small>
-              </div>
-              <a className="btn-danger-outline" href="/admin/danger">
-                <HiExclamation /> Ouvrir l'écran Danger
-              </a>
-            </div>
-          </div>
-          )}
+          {/* PLUS DE ZONE DE DANGER ICI (08/12/2026, demande client) : la
+              réinitialisation, l'annulation, la neutralisation de zone et
+              toutes les suppressions vivent EXCLUSIVEMENT sur l'écran
+              « Danger » (/admin/danger, super-admin). Cet écran ne porte plus
+              que le pilotage du quotidien. */}
         </>
       )}
 
@@ -1678,106 +1573,8 @@ const AdminInventaireProgressionScreen = () => {
         </div>
       )}
 
-      {/* Confirmation de neutralisation d'une zone qui porte déjà du travail
-          (phases faites, lignes bipées) : demandée par le serveur, qui n'écrit
-          rien tant que `confirmer` n'est pas renvoyé. */}
-      {confirmNeutralisation && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setConfirmNeutralisation(null)}
-        >
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>
-                <HiEyeOff /> Neutraliser la zone{" "}
-                {confirmNeutralisation.zone.code}
-              </h2>
-              <button
-                className="btn-close-modal"
-                onClick={() => setConfirmNeutralisation(null)}
-              >
-                <HiX />
-              </button>
-            </div>
-            <div className="modal-content">
-              <p>
-                La zone{" "}
-                <strong>
-                  {confirmNeutralisation.zone.code}
-                  {confirmNeutralisation.zone.type
-                    ? ` (${confirmNeutralisation.zone.type})`
-                    : ""}
-                </strong>
-                {confirmNeutralisation.zone.libelle
-                  ? ` — ${confirmNeutralisation.zone.libelle} —`
-                  : ""}{" "}
-                porte <strong>déjà du travail</strong> :
-              </p>
-              <ul>
-                {(confirmNeutralisation.travail?.phasesFaites || []).map(
-                  (ph) => (
-                    <li key={ph}>
-                      phase <strong>{PHASE_META[ph]?.label || ph}</strong>{" "}
-                      validée ;
-                    </li>
-                  ),
-                )}
-                {confirmNeutralisation.travail?.nbLignesBipage > 0 && (
-                  <li>
-                    <strong>
-                      {confirmNeutralisation.travail.nbLignesBipage} ligne
-                      {confirmNeutralisation.travail.nbLignesBipage > 1
-                        ? "s"
-                        : ""}{" "}
-                      de bipage
-                    </strong>{" "}
-                    collectée
-                    {confirmNeutralisation.travail.nbLignesBipage > 1
-                      ? "s"
-                      : ""}{" "}
-                    ;
-                  </li>
-                )}
-                {confirmNeutralisation.travail?.nbCollectes > 0 && (
-                  <li>
-                    <strong>
-                      {confirmNeutralisation.travail.nbCollectes} collecte
-                      {confirmNeutralisation.travail.nbCollectes > 1 ? "s" : ""}
-                    </strong>{" "}
-                    au collecteur (en cours ou déposée
-                    {confirmNeutralisation.travail.nbCollectes > 1 ? "s" : ""}) ;
-                  </li>
-                )}
-              </ul>
-              <p>
-                La neutraliser la sort de l'avancement global et refuse ses
-                coupons au scan. <strong>Rien n'est supprimé</strong> : les
-                phases et les bipages restent enregistrés, et la réactiver
-                rend tout tel quel.
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button
-                className="btn-danger"
-                disabled={neutralisant}
-                onClick={() =>
-                  handleToggleNeutralisee(confirmNeutralisation.zone, {
-                    confirmer: true,
-                  })
-                }
-              >
-                {neutralisant ? "Neutralisation…" : "Oui, neutraliser"}
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setConfirmNeutralisation(null)}
-              >
-                Annuler
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* La confirmation de neutralisation (zone qui porte déjà du travail)
+          vit désormais sur l'écran « Danger », avec l'action elle-même. */}
 
       {/* L'annulation de l'inventaire (modale + saisie du trigramme) vit
           désormais sur l'écran « Danger » (/admin/danger, super-admin

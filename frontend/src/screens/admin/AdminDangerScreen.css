@@ -1,10 +1,49 @@
 /* Zone de danger — écran super-admin réunissant les suppressions d'inventaire.
-   Variables --admin-* définies globalement dans index.css. */
+   Variables --admin-* définies globalement dans index.css.
+   PLEINE LARGEUR depuis le 08/12/2026 (demande client) : les tableaux de
+   comptages sont denses, la colonne centrée à 1100 px les étouffait. */
 .dz-screen {
-  padding: 24px;
-  max-width: 1100px;
-  margin: 0 auto;
+  padding: 24px 28px 48px;
   color: var(--admin-text, #e5e7eb);
+}
+
+/* Sommaire : chips d'ancrage vers chaque section (l'écran est long). */
+.dz-sommaire {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.dz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--admin-card-bg, #111827);
+  color: var(--admin-text, #e5e7eb);
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.dz-chip:hover {
+  border-color: #f87171;
+  color: #fecaca;
+}
+.dz-chip-nb {
+  background: rgba(248, 113, 113, 0.15);
+  color: #fca5a5;
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 0.75rem;
+}
+
+/* Fiches / Bilans / Archivés : sections courtes en colonnes sur grand écran. */
+.dz-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 0 24px;
+  align-items: start;
 }
 
 .dz-entete h1 {
@@ -120,6 +159,30 @@
   color: var(--admin-text-muted, #9ca3af);
   font-weight: 600;
 }
+/* Survol : on agit ligne à ligne, l'œil doit savoir laquelle. Le bloc de
+   détail déroulé (dz-tr-lignes) garde son propre fond. */
+.dz-table > tbody > tr:hover > td {
+  background: rgba(148, 163, 184, 0.06);
+}
+.dz-table > tbody > tr.dz-tr-lignes:hover > td {
+  background: rgba(96, 165, 250, 0.04);
+}
+/* Grand tableau des comptages : hauteur bornée, en-tête collant — les zones
+   du bas restent atteignables sans perdre les intitulés de colonnes.
+   ⚠️ Sélecteur en enfants DIRECTS : le tableau de lignes déroulé porte aussi
+   la classe .dz-table, son en-tête ne doit PAS devenir collant. */
+.dz-table-wrap {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 8px;
+}
+.dz-table-wrap > .dz-table > thead th {
+  position: sticky;
+  top: 0;
+  background: var(--admin-card-bg, #111827);
+  z-index: 2;
+}
 .dz-fichier {
   font-family: monospace;
   font-size: 0.85rem;
@@ -194,6 +257,26 @@
   background: #d97706;
 }
 .dz-btn-warn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* Bouton « Réactiver » (neutralisation annulée) : vert, l'action répare. */
+.dz-btn-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #047857;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dz-btn-ok:hover:not(:disabled) {
+  background: #059669;
+}
+.dz-btn-ok:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -380,5 +463,11 @@
   .dz-table {
     display: block;
     overflow-x: auto;
+  }
+  .dz-grille {
+    grid-template-columns: 1fr;
+  }
+  .dz-table-wrap {
+    max-height: none;
   }
 }

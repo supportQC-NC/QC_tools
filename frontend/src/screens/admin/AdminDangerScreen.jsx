@@ -27,11 +27,17 @@
 // (`quantiteOrigine` conservée sur la ligne, action « Rétablir ») — ce n'est
 // pas une suppression, la modale le dit et le mot à retaper reste exigé.
 //
-// Restent sur leurs écrans (ce ne sont PAS des suppressions) : la
-// neutralisation de zone (réversible), la purge d'AFFICHAGE des corrections
-// d'écarts (trace conservée), la correction/suppression d'une ligne d'ajout
-// contrôle (correction immédiate de SA saisie, même logique que la suppression
-// de ligne sur le collecteur).
+// Depuis le 08/12/2026 (2e demande client du jour), le CYCLE DE VIE vit aussi
+// EXCLUSIVEMENT ici : RÉINITIALISER l'inventaire (archive + recréation avec
+// les réglages de la session active — le formulaire complet d'init reste sur
+// la Progression pour le PREMIER inventaire) et NEUTRALISER / réactiver une
+// zone (réversible, l'état reste affiché sur la Progression). La Progression
+// n'a plus aucune zone de danger.
+//
+// Restent sur leurs écrans (ce ne sont PAS des suppressions) : la purge
+// d'AFFICHAGE des corrections d'écarts (trace conservée), la correction/
+// suppression d'une ligne d'ajout contrôle (correction immédiate de SA
+// saisie, même logique que la suppression de ligne sur le collecteur).
 //
 // Chaque action exige de RETAPER un mot (trigramme, code de zone…) — pas de
 // window.confirm cliquable à l'aveugle.
@@ -48,6 +54,8 @@ import {
   HiDocumentText,
   HiChevronDown,
   HiChevronRight,
+  HiEye,
+  HiEyeOff,
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
@@ -59,6 +67,8 @@ import {
   useAnnulerInventaireZoneMutation,
   useDeleteZoneSessionMutation,
   useDeleteBilanInventaireMutation,
+  useInitInventaireZoneMutation,
+  useSetZoneNeutraliseeMutation,
 } from "../../slices/inventaireZoneApiSlice";
 import {
   useGetSuiviBipageQuery,
@@ -343,6 +353,13 @@ const AdminDangerScreen = () => {
     useSupprimerImportsBipageMutation();
   const [lignesAction, { isLoading: actionLignesEnCours }] =
     useLignesActionBipageMutation();
+  // Réinitialisation : archive l'inventaire en cours et en recrée un avec
+  // les MÊMES réglages (zones, dossier, sélection de proformas, date cible) —
+  // repris de la session active, le formulaire d'init reste sur Progression.
+  const [initInventaire, { isLoading: reinitialisation }] =
+    useInitInventaireZoneMutation();
+  const [setZoneNeutralisee, { isLoading: neutralisation }] =
+    useSetZoneNeutraliseeMutation();
   const occupe =
     annulation ||
     recommencement ||
@@ -350,6 +367,8 @@ const AdminDangerScreen = () => {
     miseAZeroEnCours ||
     suppressionImports ||
     actionLignesEnCours ||
+    reinitialisation ||
+    neutralisation ||
     suppressionFiche ||
     suppressionBilan ||
     suppressionSession;
@@ -362,6 +381,8 @@ const AdminDangerScreen = () => {
   const [rechercheComptage, setRechercheComptage] = useState("");
   const [rechercheFiche, setRechercheFiche] = useState("");
   const [zoneARecommencer, setZoneARecommencer] = useState("");
+  // Zone à neutraliser / réactiver (clé « code||type »).
+  const [zoneANeutraliser, setZoneANeutraliser] = useState("");
   // Bipage DÉROULÉ (détail de ses lignes) + lignes cochées pour une action
   // partielle (supprimer / mettre à 0 / rétablir). Un seul déroulé à la fois.
   const [bipageDeroule, setBipageDeroule] = useState(null);
@@ -407,13 +428,21 @@ const AdminDangerScreen = () => {
   const trigramme = (entrepriseObj?.trigramme || "SUPPRIMER").toUpperCase();
   const sessionActive = activeData?.active || null;
 
-  // Zones de la session active (pour « Recommencer une zone »)
+  // Zones de la session active (pour « Recommencer une zone » et la
+  // neutralisation)
   const zonesActives = useMemo(() => {
     const zones = sessionActive?.zones || [];
     return [...zones].sort((a, b) =>
       String(a.code).localeCompare(String(b.code)),
     );
   }, [sessionActive]);
+  const zoneNeutra = useMemo(
+    () =>
+      zonesActives.find(
+        (z) => `${z.code}||${z.type || ""}` === zoneANeutraliser,
+      ) || null,
+    [zonesActives, zoneANeutraliser],
+  );
 
   const fichesFiltrees = useMemo(() => {
     const liste = fichesData?.fiches || [];
@@ -542,17 +571,132 @@ const AdminDangerScreen = () => {
             {message.texte}
           </p>
         )}
+        {/* Sommaire : un clic amène à la section — l'écran est long, et
+            chercher la bonne table au scroll faisait perdre le fil. */}
+        {entrepriseId && (
+          <nav className="dz-sommaire" aria-label="Sections de l'écran">
+            {[
+              ["dz-sec-actif", "Inventaire actif", null],
+              ["dz-sec-comptages", "Comptages par zone", totalComptages],
+              ["dz-sec-fiches", "Fiches", (fichesData?.fiches || []).length],
+              ["dz-sec-bilans", "Bilans", bilans.length],
+              ["dz-sec-archives", "Archivés", historiqueArchives.length],
+            ].map(([id, libelle, nb]) => (
+              <button
+                key={id}
+                type="button"
+                className="dz-chip"
+                onClick={() =>
+                  document
+                    .getElementById(id)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+              >
+                {libelle}
+                {nb !== null && <span className="dz-chip-nb">{nb}</span>}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
       {entrepriseId && (
         <>
           {/* ── 1 · Inventaire actif ─────────────────────────────────── */}
-          <section className="dz-section">
+          <section className="dz-section" id="dz-sec-actif">
             <h2>Inventaire actif</h2>
             {!sessionActive ? (
               <p className="dz-vide">Aucun inventaire en cours.</p>
             ) : (
               <>
+                {/* Neutraliser / réactiver une zone — RÉVERSIBLE (rien n'est
+                    supprimé), déplacée ici depuis la Progression le
+                    08/12/2026 : l'état « Neutralisée » reste affiché là-bas,
+                    seule l'action vit ici. `confirmer: true` d'office — la
+                    modale à mot retapé remplace la confirmation en deux temps
+                    de l'ancien écran. */}
+                <div className="dz-ligne-action">
+                  <div>
+                    <h3>Neutraliser / réactiver une zone</h3>
+                    <p>
+                      Une zone neutralisée (rayon qui n'existe plus
+                      physiquement) sort de l'avancement, du récap et des
+                      écarts, et ses coupons sont refusés au scan.{" "}
+                      <strong>Rien n'est supprimé</strong> — réversible à tout
+                      moment.
+                    </p>
+                    <select
+                      className="dz-select"
+                      value={zoneANeutraliser}
+                      onChange={(e) => setZoneANeutraliser(e.target.value)}
+                      aria-label="Zone à neutraliser ou réactiver"
+                    >
+                      <option value="">— Choisir la zone —</option>
+                      {zonesActives.map((z) => (
+                        <option
+                          key={`${z.code}||${z.type || ""}`}
+                          value={`${z.code}||${z.type || ""}`}
+                        >
+                          {z.code}
+                          {z.type ? ` · ${z.type}` : ""}
+                          {z.libelle ? ` — ${z.libelle}` : ""}
+                          {z.neutralisee ? " (neutralisée)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className={zoneNeutra?.neutralisee ? "dz-btn-ok" : "dz-btn-warn"}
+                    disabled={!zoneNeutra || occupe}
+                    onClick={() =>
+                      zoneNeutra &&
+                      demander({
+                        titre: zoneNeutra.neutralisee
+                          ? `Réactiver la zone « ${zoneNeutra.code} »`
+                          : `Neutraliser la zone « ${zoneNeutra.code} »`,
+                        intro: "Action RÉVERSIBLE — elle va :",
+                        pertes: zoneNeutra.neutralisee
+                          ? [
+                              "réintégrer la zone dans l'avancement, le récap et les écarts",
+                              "réaccepter ses coupons au scan",
+                              "ses phases et bipages ressortent tels quels",
+                            ]
+                          : [
+                              "sortir la zone de l'avancement, du récap et des écarts",
+                              "refuser ses coupons au scan",
+                              "conserver intégralement ses phases et bipages (réactivable à tout moment)",
+                            ],
+                        mot: zoneNeutra.code,
+                        verbe: zoneNeutra.neutralisee
+                          ? "Réactiver"
+                          : "Neutraliser",
+                        reversible: true,
+                        action: async () => {
+                          await setZoneNeutralisee({
+                            entrepriseId,
+                            code: zoneNeutra.code,
+                            emplacement: zoneNeutra.type || "",
+                            neutralisee: !zoneNeutra.neutralisee,
+                            confirmer: true,
+                          }).unwrap();
+                          setZoneANeutraliser("");
+                        },
+                      })
+                    }
+                  >
+                    {zoneNeutra?.neutralisee ? (
+                      <>
+                        <HiEye aria-hidden="true" /> Réactiver…
+                      </>
+                    ) : (
+                      <>
+                        <HiEyeOff aria-hidden="true" /> Neutraliser…
+                      </>
+                    )}
+                  </button>
+                </div>
+
                 <div className="dz-ligne-action">
                   <div>
                     <h3>Recommencer une zone</h3>
@@ -607,6 +751,63 @@ const AdminDangerScreen = () => {
                   </button>
                 </div>
 
+                {/* Réinitialiser — déplacé ici depuis la Progression le
+                    08/12/2026. Le nouvel inventaire reprend les RÉGLAGES de
+                    l'actuel (dossier, sélection de proformas, date cible) :
+                    le formulaire complet d'initialisation reste sur la
+                    Progression, pour le PREMIER inventaire. */}
+                <div className="dz-ligne-action">
+                  <div>
+                    <h3>Réinitialiser l'inventaire « {sessionActive.nom} »</h3>
+                    <p>
+                      Archive l'inventaire en cours (consultable dans
+                      l'historique) et en recrée un nouveau à partir des zones
+                      actuelles, avec les mêmes réglages — dossier{" "}
+                      {sessionActive.destination === "collect_sec"
+                        ? "collect_sec"
+                        : "partage STOCK"}
+                      , sélection de proformas et date cible. L'avancement
+                      repart de zéro.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="dz-btn-danger"
+                    disabled={occupe}
+                    onClick={() =>
+                      demander({
+                        titre: `Réinitialiser l'inventaire « ${sessionActive.nom} »`,
+                        intro: "Cette action va :",
+                        pertes: [
+                          "archiver l'inventaire en cours (bilan de clôture conservé, consultable dans l'historique)",
+                          "faire repartir de zéro l'avancement, le scan des coupons et les dépôts des collecteurs",
+                          "recréer un inventaire avec les mêmes zones et les mêmes réglages (dossier, proformas, date cible)",
+                        ],
+                        mot: trigramme,
+                        verbe: "Réinitialiser",
+                        action: async () => {
+                          await initInventaire({
+                            entrepriseId,
+                            filtreProformas: {
+                              dateDebut:
+                                sessionActive.filtreProformas?.dateDebut || "",
+                              dateFin:
+                                sessionActive.filtreProformas?.dateFin || "",
+                              clients:
+                                sessionActive.filtreProformas?.clients || "",
+                            },
+                            destination:
+                              sessionActive.destination || "rcommun",
+                            dateCible: sessionActive.dateCible || null,
+                          }).unwrap();
+                        },
+                      })
+                    }
+                  >
+                    <HiRefresh aria-hidden="true" /> Réinitialiser…
+                  </button>
+                </div>
+
                 <div className="dz-ligne-action">
                   <div>
                     <h3>Annuler l'inventaire « {sessionActive.nom} »</h3>
@@ -643,7 +844,7 @@ const AdminDangerScreen = () => {
           </section>
 
           {/* ── 2 · Comptages par zone (bipages collecteur + imports) ── */}
-          <section className="dz-section">
+          <section className="dz-section" id="dz-sec-comptages">
             <h2>Comptages de l'inventaire actif — par zone</h2>
             <p>
               Tout ce qui compose le comptage de chaque zone, avec sa
@@ -668,6 +869,7 @@ const AdminDangerScreen = () => {
                   : "Aucun comptage sur l'inventaire actif."}
               </p>
             ) : (
+              <div className="dz-table-wrap">
               <table className="dz-table">
                 <thead>
                   <tr>
@@ -967,11 +1169,15 @@ const AdminDangerScreen = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </section>
 
+          {/* ── 3-4-5 · Fiches / Bilans / Archivés : sections COURTES, en
+              colonnes sur grand écran plutôt qu'empilées pleine largeur. */}
+          <div className="dz-grille">
           {/* ── 3 · Fiches de contrôle ───────────────────────────────── */}
-          <section className="dz-section">
+          <section className="dz-section" id="dz-sec-fiches">
             <h2>Fiches de contrôle</h2>
             <p>Supprime la fiche ET son PDF sur le partage.</p>
             <input
@@ -1034,7 +1240,7 @@ const AdminDangerScreen = () => {
           </section>
 
           {/* ── 4 · Bilans de clôture ────────────────────────────────── */}
-          <section className="dz-section">
+          <section className="dz-section" id="dz-sec-bilans">
             <h2>Bilans de clôture</h2>
             <p>
               Un bilan supprimé ne peut pas être recalculé si l'inventaire a été
@@ -1089,7 +1295,7 @@ const AdminDangerScreen = () => {
           </section>
 
           {/* ── 5 · Inventaires archivés ─────────────────────────────── */}
-          <section className="dz-section">
+          <section className="dz-section" id="dz-sec-archives">
             <h2>Inventaires archivés</h2>
             <p>
               Cascade complète : collectes, lignes bipées, fiches et bilan
@@ -1145,6 +1351,7 @@ const AdminDangerScreen = () => {
               </table>
             )}
           </section>
+          </div>
         </>
       )}
 
