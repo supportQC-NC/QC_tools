@@ -192,6 +192,22 @@ const inventaireCollecteSchema = new mongoose.Schema(
       default: [],
     },
 
+    // COMPTEUR DE RÉVISION (07/12/2026, phase 06 BIS) : incrémenté par TOUTE
+    // écriture des lignes (bip, correction PUT, suppression DELETE). C'est le
+    // détecteur de divergence du mode « réponse compacte » de l'app : deux
+    // corrections qui se COMPENSENT laissent totalArticles/totalQuantite
+    // inchangés — seuls indicateurs dont dispose l'app — alors que les lignes
+    // ont changé (démontré au banc, rapport PHASE_06 BIS §1). ⚠️ `__v` ne peut
+    // pas jouer ce rôle : Mongoose ne le bumpe que sur les écritures de
+    // TABLEAU ($push/$pull), pas sur `ligne.quantite = …` + save(). Aucune
+    // migration : les documents antérieurs n'ont pas le champ ($inc le crée),
+    // et l'app retombe sur le contrôle par totaux tant qu'elle n'a pas reçu
+    // une première valeur.
+    revision: {
+      type: Number,
+      default: 0,
+    },
+
     lignes: [ligneCollecteSchema],
 
     totalArticles: {
