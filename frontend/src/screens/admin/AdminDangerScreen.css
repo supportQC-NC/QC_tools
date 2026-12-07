@@ -1,0 +1,230 @@
+/* Zone de danger — écran super-admin réunissant les suppressions d'inventaire.
+   Variables --admin-* définies globalement dans index.css. */
+.dz-screen {
+  padding: 24px;
+  max-width: 1100px;
+  margin: 0 auto;
+  color: var(--admin-text, #e5e7eb);
+}
+
+.dz-entete h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.5rem;
+  color: #f87171;
+}
+.dz-sous-titre {
+  color: var(--admin-text-muted, #9ca3af);
+  max-width: 70ch;
+}
+.dz-bandeau-actif {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px 16px;
+  border: 1px solid #f87171;
+  border-left-width: 6px;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecaca;
+}
+.dz-message {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.dz-message-ok {
+  background: rgba(52, 211, 153, 0.12);
+  color: #a7f3d0;
+}
+.dz-message-err {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecaca;
+}
+.dz-interdit,
+.dz-vide {
+  color: var(--admin-text-muted, #9ca3af);
+  font-style: italic;
+}
+
+.dz-section {
+  margin-top: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 10px;
+  background: var(--admin-card-bg, #111827);
+}
+.dz-section > h2 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+  color: #fca5a5;
+}
+.dz-section > p {
+  color: var(--admin-text-muted, #9ca3af);
+  margin: 0 0 12px;
+  max-width: 80ch;
+}
+
+.dz-ligne-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--admin-border, #374151);
+}
+.dz-ligne-action:first-of-type {
+  border-top: 0;
+}
+.dz-ligne-action h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.dz-ligne-action p {
+  margin: 0 0 8px;
+  color: var(--admin-text-muted, #9ca3af);
+  max-width: 62ch;
+}
+
+.dz-select,
+.dz-recherche,
+.dz-modale-input {
+  background: var(--admin-input-bg, #1f2937);
+  color: inherit;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-width: 260px;
+}
+.dz-recherche {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin-bottom: 10px;
+}
+
+.dz-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+.dz-table th,
+.dz-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--admin-border, #374151);
+}
+.dz-table th {
+  color: var(--admin-text-muted, #9ca3af);
+  font-weight: 600;
+}
+.dz-fichier {
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.dz-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #b91c1c;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dz-btn-danger:hover:not(:disabled) {
+  background: #dc2626;
+}
+.dz-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dz-btn-mini {
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  color: #f87171;
+  border: 1px solid #7f1d1d;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.dz-btn-mini:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.15);
+}
+.dz-btn-mini:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dz-btn-retour {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+/* Modale */
+.dz-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+.dz-modale {
+  background: var(--admin-card-bg, #111827);
+  border: 1px solid #7f1d1d;
+  border-radius: 12px;
+  padding: 22px 24px;
+  max-width: 540px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.dz-modale-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: #f87171;
+}
+.dz-modale ul {
+  margin: 8px 0 14px;
+  padding-left: 20px;
+  color: var(--admin-text-muted, #9ca3af);
+}
+.dz-modale-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.dz-modale-input {
+  width: 100%;
+  margin-bottom: 16px;
+}
+.dz-modale-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .dz-screen {
+    padding: 14px;
+  }
+  .dz-ligne-action {
+    flex-direction: column;
+  }
+  .dz-table {
+    display: block;
+    overflow-x: auto;
+  }
+}

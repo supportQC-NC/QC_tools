@@ -27,7 +27,6 @@ import {
   useGetBipagesQuery,
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,
-  useRecommencerZoneMutation,
   useSetVerificationZoneMutation,
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
@@ -526,8 +525,6 @@ const AdminBipagesScreen = () => {
   const [updateBipage] = useUpdateBipageMutation();
   const [ajouterLigne, { isLoading: ajoutEnCours }] =
     useAjouterLigneBipageMutation();
-  const [recommencerZone, { isLoading: recommencing }] =
-    useRecommencerZoneMutation();
   const [setVerificationZone, { isLoading: verifEnCours }] =
     useSetVerificationZoneMutation();
   const [setStockFige, { isLoading: figeEnCours }] = useSetStockFigeMutation();
@@ -1000,35 +997,9 @@ const AdminBipagesScreen = () => {
     }
   };
 
-  const handleRecommencer = async () => {
-    if (!zone) return;
-    const ok = window.confirm(
-      `Recommencer la zone « ${zone} » ?\n\n` +
-        `TOUT le comptage de cette zone sera supprimé : lignes bipées au ` +
-        `collecteur, comptages importés (proformas / Excel, ajouts ET ` +
-        `déductions), statut imprimé, et fichiers .DAT/PDF archivés sur le ` +
-        `partage réseau. Le calcul des écarts et l'historique d'import de la ` +
-        `zone repartent de zéro. La zone pourra ensuite être re-bipée.\n\n` +
-        `Action irréversible.`,
-    );
-    if (!ok) return;
-    try {
-      const r = await recommencerZone({
-        entrepriseId: selectedEntreprise,
-        zoneCode: zone,
-      }).unwrap();
-      setMsg(r?.message || "Zone réinitialisée.");
-      if (r?.avertissements?.length) {
-        setMsg(
-          `${r.message} (⚠ ${r.avertissements.length} fichier(s) non supprimé(s))`,
-        );
-      }
-      setZone("");
-      refetch();
-    } catch (e) {
-      alert(e?.data?.message || "Échec du recommencement de la zone");
-    }
-  };
+  // « Recommencer la zone » (table rase du comptage d'une zone) : DÉPLACÉ vers
+  // l'écran « Danger » (/admin/danger, super-admin seulement, 07/12/2026) —
+  // la route serveur est gardée par le middleware superAdmin.
 
   return (
     <div className="admin-bipages" ref={racineRef}>
@@ -1493,18 +1464,8 @@ const AdminBipagesScreen = () => {
                   : "Marquer vérifiée"}
             </button>
 
-            <button
-              className="btn-danger"
-              onClick={handleRecommencer}
-              disabled={!zone || recommencing}
-              title={
-                zone
-                  ? `Recommencer la zone ${zone}`
-                  : "Sélectionnez une zone pour la recommencer"
-              }
-            >
-              <HiTrash /> {recommencing ? "…" : "Recommencer la zone"}
-            </button>
+            {/* « Recommencer la zone » vit désormais sur l'écran « Danger »
+                (super-admin seulement). */}
 
             <button
               className="btn-primary"

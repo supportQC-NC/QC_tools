@@ -17,6 +17,7 @@ import ModuleRoute from "./components/Utils/ModuleRoute";
 import TeamRoute from "./components/Utils/TeamRoute";
 import CommercialRoute from "./components/Utils/CommercialRoute";
 import AccueilRoute from "./components/Utils/AccueilRoute";
+import SuperAdminRoute from "./components/Utils/SuperAdminRoute";
 
 // L'écran de CONNEXION reste dans le bundle principal : il doit s'afficher
 // sans attendre le téléchargement d'un chunk.
@@ -46,6 +47,7 @@ const AdminRelevesScreen = React.lazy(() => import("./screens/admin/AdminReleves
 const AdminInventairesScreen = React.lazy(() => import("./screens/admin/AdminInventairesScreen"));
 const AdminZonesScreen = React.lazy(() => import("./screens/admin/AdminZonesScreen"));
 const AdminInventaireProgressionScreen = React.lazy(() => import("./screens/admin/AdminInventaireProgressionScreen"));
+const AdminDangerScreen = React.lazy(() => import("./screens/admin/AdminDangerScreen"));
 const AdminFichesControleScreen = React.lazy(() => import("./screens/admin/AdminFichesControleScreen"));
 const AdminBipagesScreen = React.lazy(() => import("./screens/admin/AdminBipagesScreen"));
 const AdminAjoutControleInventaireScreen = React.lazy(() => import("./screens/admin/AdminAjoutControleInventaireScreen"));
@@ -505,6 +507,14 @@ const router = createBrowserRouter(
           path="/admin/agents-inventaire"
           element={<AdminAgentsInventaireScreen />}
         />
+      </Route>
+
+      {/* Zone de danger : TOUTES les suppressions d'inventaire réunies
+          (07/12/2026). SUPER-admin exclusivement — pas un module accordable :
+          l'écran répond à « éviter toute suppression accidentelle », les
+          routes serveur sont gardées par le middleware superAdmin. */}
+      <Route element={<SuperAdminRoute />}>
+        <Route path="/admin/danger" element={<AdminDangerScreen />} />
       </Route>
 
       {/* Terrain · Localisation inventaire -> module "localisation_inventaire"

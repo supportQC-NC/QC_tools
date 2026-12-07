@@ -32,6 +32,7 @@ import {
   importExcelBipage,
 } from "../controllers/bipageController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { superAdmin } from "../middleware/accessControl.js";
 import {
   checkEntrepriseAccess,
   checkModuleAccess,
@@ -89,7 +90,11 @@ router.put("/:entrepriseId/ecarts/qte", protect, canWrite, checkEntrepriseAccess
 // normaux. La trace de correction (modifie, valeurs d'origine) est conservée.
 router.post("/:entrepriseId/ecarts/purger-corrections", protect, canWrite, checkEntrepriseAccess, purgerCorrectionsEcarts);
 
-router.post("/:entrepriseId/recommencer", protect, canWrite, checkEntrepriseAccess, recommencerZone);
+// « Recommencer la zone » = TABLE RASE d'une zone (lignes bipées, imports,
+// statut imprimé, .DAT/PDF archivés) : SUPER-admin seulement depuis le
+// 07/12/2026 (écran « Danger » — aucune suppression accidentelle ne doit
+// pouvoir compromettre un inventaire en cours).
+router.post("/:entrepriseId/recommencer", protect, superAdmin, checkEntrepriseAccess, recommencerZone);
 
 // VÉRIFICATION CONTRÔLE : marquer/démarquer une zone « vérifiée » (étape
 // manuelle après le contrôle, sans code-barres). Double droit comme le stock

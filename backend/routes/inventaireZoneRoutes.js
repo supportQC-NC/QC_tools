@@ -28,18 +28,24 @@ import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
+import { superAdmin } from "../middleware/accessControl.js";
 
 const router = express.Router();
 
-// Trois niveaux de garde (décision client du 24/11/2026 : les responsables —
-// et tout utilisateur à qui l'admin accorde le module « inventaire » — suivent
-// et pilotent l'inventaire ; seul le CYCLE DE VIE reste admin) :
-//   read      — consultation (récap, progression, historique, bilans) ;
-//   write     — actions de terrain (coupon, phase manuelle, neutralisation…) ;
-//   adminOnly — créer / annuler / supprimer un inventaire, générer ou
-//               supprimer un bilan de clôture.
+// Quatre niveaux de garde (décision client du 24/11/2026, durcie le
+// 07/12/2026 : les SUPPRESSIONS sont réservées au SUPER-admin — écran
+// « Danger » — pour qu'aucune suppression accidentelle ne compromette un
+// inventaire en cours) :
+//   read           — consultation (récap, progression, historique, bilans) ;
+//   write          — actions de terrain (coupon, phase manuelle,
+//                    neutralisation…) ;
+//   adminOnly      — créer un inventaire, générer un bilan (cycle de vie
+//                    NON destructif) ;
+//   superAdminOnly — annuler un inventaire, supprimer une session archivée,
+//                    supprimer un bilan (tout ce qui DÉTRUIT des données).
 // Les admins court-circuitent checkModuleAccess (règle globale) : rien ne
-// change pour eux. Même motif que les routes web d'inventaireCollecteRoutes.
+// change pour eux sur read/write. Même motif que les routes web
+// d'inventaireCollecteRoutes.
 const read = [
   protect,
   checkEntrepriseAccess,
@@ -51,12 +57,13 @@ const write = [
   checkModuleAccess("inventaire", "write"),
 ];
 const adminOnly = [protect, admin, checkEntrepriseAccess];
+const superAdminOnly = [protect, superAdmin, checkEntrepriseAccess];
 
 // Initialisation (archive l'actif puis crée)
 router.post("/init/:entrepriseId", adminOnly, initInventaireZone);
 
 // Annulation de l'inventaire actif (table rase : supprime dossier + session)
-router.post("/:entrepriseId/annuler", adminOnly, annulerInventaireZone);
+router.post("/:entrepriseId/annuler", superAdminOnly, annulerInventaireZone);
 
 // Sélection des proformas du « comptage sans collecteur » : définie une fois
 // pour tout l'inventaire, modifiable ensuite.
@@ -92,7 +99,7 @@ router.get("/:entrepriseId/bilans", read, getBilans);
 router.get("/:entrepriseId/bilans/:id", read, getBilan);
 router.get("/:entrepriseId/bilans/:id/excel", read, getBilanExcel);
 router.get("/:entrepriseId/bilans/:id/pdf", read, getBilanPdf);
-router.delete("/:entrepriseId/bilans/:id", adminOnly, deleteBilan);
+router.delete("/:entrepriseId/bilans/:id", superAdminOnly, deleteBilan);
 
 // Neutraliser / réactiver une zone (rayon qui n'existe plus physiquement).
 // ⚠️ DÉCLARÉE AVANT la route de phase : "/zone/:code/:phase" matcherait aussi
@@ -103,6 +110,6 @@ router.put("/:entrepriseId/zone/:code/neutraliser", write, setZoneNeutralisee);
 router.put("/:entrepriseId/zone/:code/:phase", write, setPhaseManuelle);
 
 // Suppression d'une session archivée
-router.delete("/:entrepriseId/:id", adminOnly, deleteSession);
+router.delete("/:entrepriseId/:id", superAdminOnly, deleteSession);
 
 export default router;

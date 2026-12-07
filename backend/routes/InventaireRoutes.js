@@ -14,6 +14,7 @@ import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
+import { superAdmin } from "../middleware/accessControl.js";
 
 const router = express.Router();
 
@@ -44,7 +45,8 @@ router.get("/:entrepriseId/historique", protect, canRead, checkEntrepriseAccess,
 // Correction manuelle d'une phase
 router.put("/:entrepriseId/zone/:code/:phase", protect, canWrite, checkEntrepriseAccess, setPhaseManuelle);
 
-// Suppression d'une session archivée
-router.delete("/:entrepriseId/:id", protect, admin, checkEntrepriseAccess, deleteSession);
+// Suppression d'une session archivée — SUPER-admin seulement (07/12/2026,
+// écran « Danger ») : aligné sur /api/inventaires-zones.
+router.delete("/:entrepriseId/:id", protect, superAdmin, checkEntrepriseAccess, deleteSession);
 
 export default router;

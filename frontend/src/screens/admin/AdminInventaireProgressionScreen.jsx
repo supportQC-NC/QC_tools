@@ -11,7 +11,6 @@ import {
   HiX,
   HiCheckCircle,
   HiExclamationCircle,
-  HiTrash,
   HiDownload,
   HiEye,
   HiEyeOff,
@@ -20,12 +19,10 @@ import {
 import {
   useGetActiveSessionQuery,
   useInitInventaireZoneMutation,
-  useAnnulerInventaireZoneMutation,
   useBiperZoneMutation,
   useSetPhaseManuelleMutation,
   useSetZoneNeutraliseeMutation,
   useGetZoneHistoriqueQuery,
-  useDeleteZoneSessionMutation,
   useGetAgentsPossiblesQuery,
 } from "../../slices/inventaireZoneApiSlice";
 import { useGetZonesEmplacementsQuery } from "../../slices/zoneApiSlice";
@@ -238,8 +235,7 @@ const AdminInventaireProgressionScreen = () => {
   // l'annulation exige la saisie du trigramme de la société — un clic de trop
   // ne doit jamais suffire à perdre le travail des agents.
   const [initConfirmCoche, setInitConfirmCoche] = useState(false);
-  const [annulerConfirmTexte, setAnnulerConfirmTexte] = useState("");
-  const [showAnnulerConfirm, setShowAnnulerConfirm] = useState(false);
+  // (états d'annulation retirés : l'annulation vit sur l'écran « Danger »)
   const [showHistorique, setShowHistorique] = useState(false);
   // Confirmation de neutralisation d'une zone qui porte DÉJÀ du travail
   // (phases faites, lignes bipées) : le serveur refuse d'écrire tant que la
@@ -293,14 +289,10 @@ const AdminInventaireProgressionScreen = () => {
 
   const [initInventaire, { isLoading: initializing }] =
     useInitInventaireZoneMutation();
-  const [annulerInventaire, { isLoading: annulating }] =
-    useAnnulerInventaireZoneMutation();
   const [biperZone, { isLoading: biping }] = useBiperZoneMutation();
   const [setPhaseManuelle] = useSetPhaseManuelleMutation();
   const [setZoneNeutralisee, { isLoading: neutralisant }] =
     useSetZoneNeutraliseeMutation();
-  const [deleteZoneSession, { isLoading: deletingSession }] =
-    useDeleteZoneSessionMutation();
 
   const session = activeData?.active || null;
   const progress = activeData?.progress || null;
@@ -414,12 +406,8 @@ const AdminInventaireProgressionScreen = () => {
 
   const entrepriseObj = entreprises?.find((e) => e._id === selectedEntreprise);
 
-  // Mot exigé pour confirmer l'ANNULATION : le trigramme de la société — le
-  // taper force à relire QUELLE société va perdre son inventaire. Repli
-  // générique tant que la liste des sociétés n'est pas chargée.
-  const motAnnulation = (entrepriseObj?.trigramme || "SUPPRIMER").toUpperCase();
-  const annulationConfirmee =
-    annulerConfirmTexte.trim().toUpperCase() === motAnnulation;
+  // (le mot de confirmation d'annulation — trigramme à retaper — vit
+  // désormais sur l'écran « Danger », qui reprend le même garde-fou)
 
   // Auto-focus du champ bip dès qu'une session active est présente
   useEffect(() => {
@@ -441,9 +429,7 @@ const AdminInventaireProgressionScreen = () => {
     setDerniersAgentIds([]);
     setInitDestination("rcommun");
     setShowInitConfirm(false);
-    setShowAnnulerConfirm(false);
     setInitConfirmCoche(false);
-    setAnnulerConfirmTexte("");
   }, [selectedEntreprise]);
 
   const handleConfirmInit = async () => {
@@ -468,30 +454,9 @@ const AdminInventaireProgressionScreen = () => {
     }
   };
 
-  const handleConfirmAnnuler = async () => {
-    // L'annulation supprime tout : elle n'est jouée que si le trigramme a
-    // bien été saisi (le bouton est désactivé, garde-fou de cohérence).
-    if (!annulationConfirmee) return;
-    setShowAnnulerConfirm(false);
-    setAnnulerConfirmTexte("");
-    setBipFeedback(null);
-    try {
-      const res = await annulerInventaire(selectedEntreprise).unwrap();
-      if (res?.dossierSupprime === false) {
-        setBipFeedback({
-          tone: "warning",
-          message: `Inventaire annulé, mais le dossier réseau n'a pas pu être supprimé${
-            res.dossierErreur ? ` : ${res.dossierErreur}` : ""
-          }. Supprimez-le manuellement si besoin.`,
-        });
-      }
-    } catch (err) {
-      setBipFeedback({
-        tone: "error",
-        message: err?.data?.message || "Erreur lors de l'annulation",
-      });
-    }
-  };
+  // L'ANNULATION de l'inventaire est DÉPLACÉE vers l'écran « Danger »
+  // (/admin/danger, super-admin seulement, 07/12/2026) — la route serveur est
+  // gardée par le middleware superAdmin.
 
   // Message de retour homogène : "<zone> · <phase> — <message serveur>".
   const messageBip = (res) =>
@@ -736,27 +701,8 @@ const AdminInventaireProgressionScreen = () => {
     }
   };
 
-  const handleDeleteHisto = async (id) => {
-    // ⚠️ Depuis la conservation des bipages (24/11/2026), supprimer une
-    // session archivée emporte TOUTES ses données : lignes bipées, collectes,
-    // fiches, bilan — l'inventaire disparaît de la Localisation inventaire.
-    const s = (historiqueData?.sessions || []).find((x) => x._id === id);
-    if (
-      !window.confirm(
-        `Supprimer définitivement l'inventaire « ${s?.nom || "?"} » ?\n\n` +
-          "Toutes ses données partent avec : lignes bipées, collectes, fiches " +
-          "de contrôle et bilan. Il disparaîtra de la Localisation inventaire. " +
-          "Irréversible.",
-      )
-    ) {
-      return;
-    }
-    try {
-      await deleteZoneSession({ entrepriseId: selectedEntreprise, id }).unwrap();
-    } catch {
-      /* ignore */
-    }
-  };
+  // La SUPPRESSION d'un inventaire archivé est DÉPLACÉE vers l'écran
+  // « Danger » (/admin/danger, super-admin seulement, 07/12/2026).
 
   const formatDate = (d) =>
     d
@@ -1351,23 +1297,17 @@ const AdminInventaireProgressionScreen = () => {
             </div>
             <div className="danger-zone-row">
               <div className="danger-zone-texte">
-                <strong>Annuler l'inventaire</strong>
+                <strong>Annuler l'inventaire / supprimer des données</strong>
                 <small>
-                  Supprime <strong>définitivement</strong> l'inventaire actif :
-                  dossier réseau (.dat et fiches PDF), collectes, bipages et
-                  fiches de contrôle. Aucun historique n'est conservé.
+                  Toutes les SUPPRESSIONS (annuler l'inventaire, recommencer
+                  une zone, supprimer un bipage, une fiche, un bilan, un
+                  inventaire archivé) sont réunies sur l'écran « Danger »,
+                  réservé aux super-administrateurs (07/12/2026).
                 </small>
               </div>
-              <button
-                className="btn-danger-outline"
-                onClick={() => {
-                  setAnnulerConfirmTexte("");
-                  setShowAnnulerConfirm(true);
-                }}
-                disabled={annulating}
-              >
-                <HiTrash /> Annuler l'inventaire…
-              </button>
+              <a className="btn-danger-outline" href="/admin/danger">
+                <HiExclamation /> Ouvrir l'écran Danger
+              </a>
             </div>
           </div>
           )}
@@ -1839,93 +1779,9 @@ const AdminInventaireProgressionScreen = () => {
         </div>
       )}
 
-      {/* Modal confirmation annulation */}
-      {showAnnulerConfirm && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setShowAnnulerConfirm(false)}
-        >
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header modal-header-danger">
-              <h2>
-                <HiExclamation /> Annuler l'inventaire
-              </h2>
-              <button
-                className="btn-close-modal"
-                onClick={() => setShowAnnulerConfirm(false)}
-              >
-                <HiX />
-              </button>
-            </div>
-            <div className="modal-content">
-              <p>
-                L'inventaire actif{" "}
-                {session?.nom && <strong>{session.nom} </strong>}de{" "}
-                <strong>{entrepriseObj?.trigramme}</strong>
-                {progress
-                  ? ` (avancé à ${progress.pct} %, ${progress.faites}/${progress.totalPhases} phases)`
-                  : ""}{" "}
-                sera <strong>définitivement supprimé</strong> :
-              </p>
-              <ul>
-                <li>
-                  le dossier de dépôt réseau et son contenu (fichiers .DAT et
-                  fiches PDF) seront <strong>effacés</strong> ;
-                </li>
-                <li>
-                  les collectes, bipages et fiches de contrôle liés seront
-                  purgés ;
-                </li>
-                <li>aucun historique ne sera conservé.</li>
-              </ul>
-              <p>
-                Cette action est <strong>irréversible</strong>. Pour archiver
-                l'inventaire en gardant sa trace dans l'historique, utilisez
-                plutôt « Réinitialiser ».
-              </p>
-              {/* Confirmation par saisie du trigramme : un clic réflexe sur
-                  « Oui » ne doit pas pouvoir détruire un inventaire en cours. */}
-              <div className="danger-encart">
-                <label className="danger-saisie">
-                  <span>
-                    Tapez <strong>{motAnnulation}</strong> pour confirmer la
-                    suppression :
-                  </span>
-                  <input
-                    type="text"
-                    value={annulerConfirmTexte}
-                    onChange={(e) => setAnnulerConfirmTexte(e.target.value)}
-                    placeholder={motAnnulation}
-                    autoFocus
-                  />
-                </label>
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button
-                className="btn-danger"
-                onClick={handleConfirmAnnuler}
-                disabled={annulating || !annulationConfirmee}
-                title={
-                  !annulationConfirmee
-                    ? `Tapez ${motAnnulation} pour activer ce bouton`
-                    : undefined
-                }
-              >
-                {annulating
-                  ? "Annulation…"
-                  : "Supprimer définitivement l'inventaire"}
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setShowAnnulerConfirm(false)}
-              >
-                Retour
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* L'annulation de l'inventaire (modale + saisie du trigramme) vit
+          désormais sur l'écran « Danger » (/admin/danger, super-admin
+          seulement, 07/12/2026). */}
 
       {/* Modal historique */}
       {showHistorique && (
@@ -1982,16 +1838,9 @@ const AdminInventaireProgressionScreen = () => {
                           >
                             <HiDownload />
                           </button>
-                          {isAdmin && (
-                            <button
-                              className="btn-icon danger"
-                              onClick={() => handleDeleteHisto(s._id)}
-                              disabled={deletingSession}
-                              title="Supprimer cet inventaire et toutes ses données (bipages, fiches, bilan)"
-                            >
-                              <HiTrash />
-                            </button>
-                          )}
+                          {/* La suppression d'un inventaire archivé vit
+                              désormais sur l'écran « Danger » (super-admin
+                              seulement). */}
                         </td>
                       </tr>
                     ))}

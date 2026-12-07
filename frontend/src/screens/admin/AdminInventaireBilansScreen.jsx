@@ -27,7 +27,6 @@ import {
   HiExclamation,
   HiLockClosed,
   HiRefresh,
-  HiTrash,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
@@ -35,7 +34,6 @@ import {
   useGenererBilanInventaireMutation,
   useGetBilansInventaireQuery,
   useGetComparaisonBilansQuery,
-  useDeleteBilanInventaireMutation,
 } from "../../slices/inventaireZoneApiSlice";
 import "./AdminInventaireBilansScreen.css";
 
@@ -84,7 +82,6 @@ const AdminInventaireBilansScreen = () => {
   const compQ = useGetComparaisonBilansQuery(entrepriseId, skip);
   const [genererBilan, { isLoading: generation }] =
     useGenererBilanInventaireMutation();
-  const [deleteBilan] = useDeleteBilanInventaireMutation();
 
   // Par défaut on ne montre que les zones chroniques (c'est la question de
   // l'écran) ; la case ouvre le tableau à toutes les zones comparées.
@@ -123,24 +120,9 @@ const AdminInventaireBilansScreen = () => {
     }
   };
 
-  const supprimerBilan = async (b) => {
-    if (
-      !window.confirm(
-        `Supprimer le bilan « ${b.sessionNom} » du ${fmtDate(b.genereAt)} ?\n\nCette synthèse archivée ne pourra pas être recalculée si l'inventaire a été purgé.`,
-      )
-    ) {
-      return;
-    }
-    try {
-      await deleteBilan({ entrepriseId, id: b._id }).unwrap();
-      setFeedback({ tone: "ok", texte: "Bilan supprimé." });
-    } catch (err) {
-      setFeedback({
-        tone: "err",
-        texte: err?.data?.message || "Échec de la suppression.",
-      });
-    }
-  };
+  // Suppression d'un bilan : DÉPLACÉE vers l'écran « Danger » (/admin/danger,
+  // super-admin seulement, 07/12/2026) — la route serveur est désormais gardée
+  // par le middleware superAdmin.
 
   if (!entrepriseId) {
     return (
@@ -336,15 +318,9 @@ const AdminInventaireBilansScreen = () => {
                       >
                         <HiDocumentText /> PDF
                       </button>
-                      {isAdmin && (
-                      <button
-                        className="invb-mini-btn invb-mini-danger"
-                        title="Supprimer ce bilan"
-                        onClick={() => supprimerBilan(b)}
-                      >
-                        <HiTrash />
-                      </button>
-                      )}
+                      {/* Suppression DÉPLACÉE vers l'écran « Danger »
+                          (/admin/danger, super-admin seulement, 07/12/2026) :
+                          plus aucune suppression accidentelle possible ici. */}
                     </td>
                   </tr>
                 ))}

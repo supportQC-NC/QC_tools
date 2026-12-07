@@ -37,7 +37,8 @@ import {
   HiArchive,
   HiLocationMarker,
   HiBadgeCheck,
-  HiDuplicate
+  HiDuplicate,
+  HiShieldExclamation,
 } from "react-icons/hi";
 import { moduleForPath, estCommercial } from "./adminModules";
 
@@ -64,6 +65,15 @@ export const adminMenuStructure = [
       { label: "Paramètres Email (SMTP)", path: "/admin/smtp", icon: HiMail },
       { label: "Concurrents", path: "/admin/concurrents", icon: HiUserGroup },
       { label: "Installation app", path: "/install", icon: HiQrcode },
+      // Zone de danger : TOUTES les suppressions d'inventaire réunies
+      // (07/12/2026). `superAdminOnly` : seul un admin « toutes entreprises »
+      // voit l'onglet — les routes serveur sont gardées de la même façon.
+      {
+        label: "Danger",
+        path: "/admin/danger",
+        icon: HiShieldExclamation,
+        superAdminOnly: true,
+      },
     ],
   },
   {
@@ -604,6 +614,10 @@ const RESPONSABLE_ADMIN_PATHS = [
 // - entrée sans module (ex. /install) -> réservée aux admins.
 const canSeeAdminItem = (userInfo, item) => {
   if (!item?.path) return isAdmin(userInfo);
+  // Entrée réservée au super-admin (écran Danger) — même règle que
+  // catalogItemVisible.
+  if (item.superAdminOnly)
+    return isAdmin(userInfo) && hasAllEntreprisesAccess(userInfo);
   if (
     userInfo?.role === "responsable" &&
     RESPONSABLE_ADMIN_PATHS.includes(item.path)
@@ -751,6 +765,8 @@ export const DEFAULT_MENU_HINTS = {
   "/admin/smtp": "Paramètres d'envoi d'emails (SMTP) global et par module.",
   "/admin/concurrents": "Relevés et suivi des prix concurrents.",
   "/install": "Installer l'application mobile (QR code).",
+  "/admin/danger":
+    "Zone de danger : toutes les suppressions d'inventaire (réservé super-admin).",
   // Données
   "/admin/articles": "Rechercher et consulter les articles.",
   "/admin/fournisseurs": "Consulter les fournisseurs.",
@@ -968,6 +984,9 @@ export const getMenuCatalog = () => {
       label: item.label,
       icon: item.icon || null,
       permKey: item.moduleKey || moduleForPath(item.path) || null,
+      // Onglet réservé au super-admin (écran Danger) : testé par
+      // catalogItemVisible AVANT la règle de module.
+      superAdminOnly: !!item.superAdminOnly,
     });
   };
   const walk = (nodes) =>
@@ -1097,6 +1116,11 @@ const RESP_PATHS = ["/admin/users", "/admin/equipes", "/admin/taches"];
 // Un utilisateur voit-il un onglet du catalogue ? (mêmes règles que canSeeAdminItem)
 export const catalogItemVisible = (userInfo, cat) => {
   if (!userInfo) return false;
+  // Onglet réservé au super-admin (écran Danger) : un admin « scopé » ne le
+  // voit pas — la règle sert l'intention (éviter la suppression accidentelle),
+  // la vraie garde est côté serveur (middleware superAdmin).
+  if (cat.superAdminOnly)
+    return isAdmin(userInfo) && hasAllEntreprisesAccess(userInfo);
   if (userInfo.role === "responsable" && RESP_PATHS.includes(cat.path)) return true;
   if (cat.permKey) return hasModulePermission(userInfo, cat.permKey, "read");
   return isAdmin(userInfo); // onglet sans permission -> admin uniquement

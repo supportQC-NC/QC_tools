@@ -5,7 +5,6 @@ import {
   HiRefresh,
   HiDownload,
   HiEye,
-  HiTrash,
   HiCheckCircle,
   HiExclamationCircle,
   HiClock,
@@ -18,7 +17,6 @@ import { useSelector } from "react-redux";
 import {
   useGetFichesQuery,
   useScanFichesMutation,
-  useDeleteFicheMutation,
   useReprintFicheMutation,
   useMarquerImprimeesMutation,
   useGetWatchStatusQuery,
@@ -83,7 +81,6 @@ const AdminFichesControleScreen = () => {
   useInventaireMaj(selectedEntreprise, refetch);
 
   const [scanFiches, { isLoading: scanning }] = useScanFichesMutation();
-  const [deleteFiche] = useDeleteFicheMutation();
   // Impression AU MAGASIN à la demande : pose `reprintRequested`, exécuté par
   // l'agent local (poste imprimante) à son prochain passage. C'est la voie
   // d'impression des rééditions, qui ne sortent plus automatiquement.
@@ -250,14 +247,9 @@ const AdminFichesControleScreen = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm("Supprimer cette fiche (et son PDF) ?")) return;
-    try {
-      await deleteFiche({ entrepriseId: selectedEntreprise, id }).unwrap();
-    } catch {
-      /* ignore */
-    }
-  };
+  // Suppression d'une fiche : DÉPLACÉE vers l'écran « Danger » (/admin/danger,
+  // super-admin seulement, 07/12/2026) — la route serveur est gardée par le
+  // middleware superAdmin.
 
   const openPdf = (id, ajouts = false) => {
     setPdfErreur("");
@@ -692,13 +684,8 @@ const AdminFichesControleScreen = () => {
                               </button>
                             </>
                           )}
-                          <button
-                            className="btn-icon danger"
-                            onClick={() => handleDelete(f._id)}
-                            title="Supprimer"
-                          >
-                            <HiTrash />
-                          </button>
+                          {/* La suppression d'une fiche vit désormais sur
+                              l'écran « Danger » (super-admin seulement). */}
                         </div>
                       </td>
                     </tr>

@@ -27,6 +27,7 @@ import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
+import { superAdmin } from "../middleware/accessControl.js";
 
 const router = express.Router();
 
@@ -76,9 +77,13 @@ router
 router
   .route("/suivi-bipage/:entrepriseId/:id")
   .delete(
+    // SUPER-admin seulement (07/12/2026, écran « Danger ») : supprimer un
+    // bipage retire ses lignes du détail et des écarts et recompose la zone —
+    // une suppression accidentelle fausserait l'inventaire en cours. La mise
+    // à 0 (réversible) reste en write.
     protect,
+    superAdmin,
     checkEntrepriseAccess,
-    checkModuleAccess("inventaire", "write"),
     supprimerBipageCollecte,
   );
 router

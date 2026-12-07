@@ -32,7 +32,6 @@ import {
   HiPencil,
   HiCheck,
   HiX,
-  HiTrash,
   HiExclamationCircle,
   HiMap,
   HiViewList,
@@ -50,7 +49,6 @@ import {
   useGetPlanLocalisationQuery,
   useRenommerInventaireLocalisationMutation,
 } from "../../slices/localisationInventaireApiSlice";
-import { useDeleteZoneSessionMutation } from "../../slices/inventaireZoneApiSlice";
 import {
   getPlanEmplacement,
   codeBaseRayon,
@@ -119,10 +117,6 @@ const AdminLocalisationInventaireScreen = () => {
   const entrepriseId = useSelector(selectGlobalEntrepriseId) || "";
   const { data: entreprises } = useGetMyEntreprisesQuery();
   const entrepriseObj = entreprises?.find((e) => e._id === entrepriseId);
-  // Suppression d'un inventaire archivé (ménage des tests) : ADMIN seulement,
-  // le serveur refuse de toute façon (route adminOnly + cascade complète).
-  const { userInfo } = useSelector((state) => state.auth);
-  const isAdmin = userInfo?.role === "admin";
 
   const [sessionId, setSessionId] = useState("");
   const [code, setCode] = useState("");
@@ -170,8 +164,6 @@ const AdminLocalisationInventaireScreen = () => {
     useLazyRechercherLocalisationQuery();
   const [renommer, { isLoading: renommageEnCours }] =
     useRenommerInventaireLocalisationMutation();
-  const [supprimerSession, { isLoading: suppressionEnCours }] =
-    useDeleteZoneSessionMutation();
 
   // Un nouveau résultat remet l'écran dans son état d'arrivée : le PLAN
   // (« c'est où ? ») et des ancres de scroll propres — les refs des zones de
@@ -279,28 +271,9 @@ const AdminLocalisationInventaireScreen = () => {
     }
   };
 
-  const supprimerInventaire = async () => {
-    if (!inventaire || inventaire.statut === "actif") return;
-    if (
-      !window.confirm(
-        `Supprimer définitivement l'inventaire « ${
-          inventaire.nom || "?"
-        } — ${inventaire.annee} » ?\n\n` +
-          "Toutes ses données partent avec : lignes bipées, collectes, fiches " +
-          "de contrôle et bilan. Il ne sera plus localisable. Irréversible.",
-      )
-    ) {
-      return;
-    }
-    setErreur("");
-    try {
-      await supprimerSession({ entrepriseId, id: sessionId }).unwrap();
-      // Retour à la sélection par défaut (l'actif, ou le plus récent restant).
-      setSessionId("");
-    } catch (err) {
-      setErreur(err?.data?.message || "Suppression refusée.");
-    }
-  };
+  // Suppression d'un inventaire archivé : DÉPLACÉE vers l'écran « Danger »
+  // (/admin/danger, super-admin seulement, 07/12/2026) — la route serveur est
+  // gardée par le middleware superAdmin.
 
   const validerRenommage = async () => {
     const nom = (renommage || "").trim();
@@ -507,16 +480,8 @@ const AdminLocalisationInventaireScreen = () => {
                     <HiPencil />
                   </button>
                 )}
-                {isAdmin && inventaire && inventaire.statut !== "actif" && (
-                  <button
-                    className="li-btn-ico li-danger"
-                    title="Supprimer cet inventaire archivé et toutes ses données (bipages, fiches, bilan) — irréversible"
-                    disabled={suppressionEnCours}
-                    onClick={supprimerInventaire}
-                  >
-                    <HiTrash />
-                  </button>
-                )}
+                {/* La suppression d'un inventaire archivé vit désormais sur
+                    l'écran « Danger » (super-admin seulement). */}
               </>
             ) : (
               <>

@@ -22,7 +22,6 @@ import {
   HiCheckCircle,
   HiPencilAlt,
   HiArrowUp,
-  HiTrash,
   HiMinusCircle,
   HiReply,
 } from "react-icons/hi";
@@ -32,7 +31,6 @@ import {
   useGetSuiviBipageQuery,
   useUpdateObservationBipageMutation,
   useSetMiseAZeroBipageMutation,
-  useSupprimerBipageMutation,
 } from "../../slices/inventaireCollecteApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
 import "./AdminSuiviBipageScreen.css";
@@ -135,8 +133,6 @@ const AdminSuiviBipageScreen = () => {
   const [updateObservation] = useUpdateObservationBipageMutation();
   const [setMiseAZero, { isLoading: miseAZeroEnCours }] =
     useSetMiseAZeroBipageMutation();
-  const [supprimerBipage, { isLoading: suppressionEnCours }] =
-    useSupprimerBipageMutation();
 
   // Actions par bipage (mise à 0, suppression) : INVENTAIRE ACTIF seulement —
   // le serveur refuse de toucher une session archivée, on ne montre donc les
@@ -173,34 +169,9 @@ const AdminSuiviBipageScreen = () => {
     }
   };
 
-  // SUPPRESSION : la zone est recomposée sans ce comptage — ses lignes
-  // disparaissent du détail et des écarts (un AJOUT ne retire que ses
-  // propres lignes).
-  const supprimerUnBipage = async (b) => {
-    const ok = window.confirm(
-      `Supprimer le bipage de la zone « ${b.zoneCode} »${
-        b.agent?.nom ? ` (${b.agent.nom})` : ""
-      } ?\n\n${
-        b.estComplement
-          ? "C'est un bipage d'AJOUT : seules ses propres lignes sont retirées, " +
-            "le comptage initial de la zone est conservé."
-          : "Toutes les lignes de CE bipage sont retirées du Détail des bipages " +
-            "et du calcul des écarts. Les autres bipages et les imports de la " +
-            "zone sont conservés."
-      }\n\nLa fiche de contrôle de la zone est régénérée. Action irréversible ` +
-        `(la ligne reste visible ici, marquée « annulé »).`,
-    );
-    if (!ok) return;
-    try {
-      const r = await supprimerBipage({
-        entrepriseId: selectedEntreprise,
-        id: b._id,
-      }).unwrap();
-      setMsg(r?.message || "Bipage supprimé.");
-    } catch (e) {
-      setMsg(e?.data?.message || "Échec de la suppression du bipage.");
-    }
-  };
+  // SUPPRESSION d'un bipage : DÉPLACÉE vers l'écran « Danger » (/admin/danger,
+  // super-admin seulement, 07/12/2026) — la route serveur est gardée par le
+  // middleware superAdmin. Seule la mise à 0 (réversible) reste ici.
 
   const bipages = useMemo(() => data?.bipages || [], [data]);
   const agents = data?.agents || [];
@@ -541,7 +512,7 @@ const AdminSuiviBipageScreen = () => {
                                 <button
                                   className={`sb-act${b.miseAZero ? " sb-act-retablir" : ""}`}
                                   onClick={() => basculerMiseAZero(b)}
-                                  disabled={miseAZeroEnCours || suppressionEnCours}
+                                  disabled={miseAZeroEnCours}
                                   title={
                                     b.miseAZero
                                       ? "Rétablir : restaurer les quantités d'origine de ce bipage"
@@ -556,15 +527,8 @@ const AdminSuiviBipageScreen = () => {
                                   {b.miseAZero ? <HiReply /> : <HiMinusCircle />}
                                 </button>
                               )}
-                              <button
-                                className="sb-act sb-act-danger"
-                                onClick={() => supprimerUnBipage(b)}
-                                disabled={miseAZeroEnCours || suppressionEnCours}
-                                title="Supprimer ce bipage : ses lignes sont retirées du Détail des bipages et du calcul des écarts (un ajout ne retire que ses propres lignes)"
-                                aria-label={`Supprimer le bipage de la zone ${b.zoneCode}`}
-                              >
-                                <HiTrash />
-                              </button>
+                              {/* La SUPPRESSION d'un bipage vit désormais sur
+                                  l'écran « Danger » (super-admin seulement). */}
                             </>
                           )}
                         </td>
