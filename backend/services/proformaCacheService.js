@@ -102,117 +102,78 @@ class ProformaCacheService {
   }
 
   /**
-   * Structure d'une entrée de cache
+   * Indexe UNE entête de proforma (phase 05 QUINQUIES, 07/12/2026) : règles
+   * champ par champ STRICTEMENT identiques à l'ancienne passe unique
+   * `createCacheEntry` — mêmes index, mêmes clés, même ordre d'insertion
+   * (celui du fichier). `idx` = position dans `proformaRecords`.
    */
-  createCacheEntry(proformaRecords, prodetRecords, proformaDbfInfo, prodetDbfInfo) {
-    // Index proformas par NUMFACT - accès O(1)
-    const indexByNumfact = new Map();
-    // Index par TIERS
-    const indexByTiers = new Map();
-    // Index par REPRES
-    const indexByRepres = new Map();
-    // Index par ETAT
-    const indexByEtat = new Map();
+  indexerEntete(ix, record, idx) {
+    const numfact = this.safeTrim(record.NUMFACT);
 
-    // Index des lignes prodet par NUMFACT - accès O(1)
-    const prodetByNumfact = new Map();
+    // Index NUMFACT
+    if (numfact) {
+      ix.indexByNumfact.set(numfact, idx);
+    }
 
-    // Index de recherche textuelle pour proformas
-    const searchIndex = new Map();
-
-    // Construction des index proformas en une seule passe O(n)
-    proformaRecords.forEach((record, idx) => {
-      const numfact = this.safeTrim(record.NUMFACT);
-
-      // Index NUMFACT
-      if (numfact) {
-        indexByNumfact.set(numfact, idx);
+    // Index TIERS
+    const tiers = record.TIERS;
+    if (tiers !== undefined && tiers !== null) {
+      const tiersKey = tiers.toString();
+      if (!ix.indexByTiers.has(tiersKey)) {
+        ix.indexByTiers.set(tiersKey, []);
       }
+      ix.indexByTiers.get(tiersKey).push(idx);
+    }
 
-      // Index TIERS
-      const tiers = record.TIERS;
-      if (tiers !== undefined && tiers !== null) {
-        const tiersKey = tiers.toString();
-        if (!indexByTiers.has(tiersKey)) {
-          indexByTiers.set(tiersKey, []);
-        }
-        indexByTiers.get(tiersKey).push(idx);
+    // Index REPRES
+    const repres = record.REPRES;
+    if (repres !== undefined && repres !== null) {
+      const represKey = repres.toString();
+      if (!ix.indexByRepres.has(represKey)) {
+        ix.indexByRepres.set(represKey, []);
       }
+      ix.indexByRepres.get(represKey).push(idx);
+    }
 
-      // Index REPRES
-      const repres = record.REPRES;
-      if (repres !== undefined && repres !== null) {
-        const represKey = repres.toString();
-        if (!indexByRepres.has(represKey)) {
-          indexByRepres.set(represKey, []);
-        }
-        indexByRepres.get(represKey).push(idx);
+    // Index ETAT
+    const etat = record.ETAT;
+    if (etat !== undefined && etat !== null) {
+      const etatKey = etat.toString();
+      if (!ix.indexByEtat.has(etatKey)) {
+        ix.indexByEtat.set(etatKey, []);
       }
+      ix.indexByEtat.get(etatKey).push(idx);
+    }
 
-      // Index ETAT
-      const etat = record.ETAT;
-      if (etat !== undefined && etat !== null) {
-        const etatKey = etat.toString();
-        if (!indexByEtat.has(etatKey)) {
-          indexByEtat.set(etatKey, []);
-        }
-        indexByEtat.get(etatKey).push(idx);
-      }
-
-      // Index de recherche textuelle
-      const fieldsToIndex = [
-        record.NUMFACT,
-        record.NOM,
-        record.TEXTE,
-      ];
-
-      fieldsToIndex.forEach((field) => {
-        if (field) {
-          const tokens = this.tokenize(field.toString());
-          tokens.forEach((token) => {
-            if (token.length >= 2) {
-              if (!searchIndex.has(token)) {
-                searchIndex.set(token, new Set());
-              }
-              searchIndex.get(token).add(idx);
+    // Index de recherche textuelle
+    const fieldsToIndex = [record.NUMFACT, record.NOM, record.TEXTE];
+    fieldsToIndex.forEach((field) => {
+      if (field) {
+        const tokens = this.tokenize(field.toString());
+        tokens.forEach((token) => {
+          if (token.length >= 2) {
+            if (!ix.searchIndex.has(token)) {
+              ix.searchIndex.set(token, new Set());
             }
-          });
-        }
-      });
-    });
-
-    // Construction de l'index prodet par NUMFACT en une seule passe O(n)
-    prodetRecords.forEach((record) => {
-      const numfact = this.safeTrim(record.NUMFACT);
-      if (numfact) {
-        if (!prodetByNumfact.has(numfact)) {
-          prodetByNumfact.set(numfact, []);
-        }
-        prodetByNumfact.get(numfact).push(record);
+            ix.searchIndex.get(token).add(idx);
+          }
+        });
       }
     });
-
-    return {
-      proformaRecords,
-      prodetRecords,
-      proformaDbfInfo,
-      prodetDbfInfo,
-      indexByNumfact,
-      indexByTiers,
-      indexByRepres,
-      indexByEtat,
-      prodetByNumfact,
-      searchIndex,
-      loadedAt: Date.now(),
-      lastModifiedProforma: proformaDbfInfo.lastModified,
-      lastModifiedProdet: prodetDbfInfo.lastModified,
-    };
   }
 
   /**
-   * Vérifie si le cache est valide (vérifie les deux fichiers DBF)
+   * Vérifie si le cache est valide (vérifie les deux fichiers DBF).
+   * Phase 05 QUINQUIES : asynchrone (fs.promises) — les deux `statSync`
+   * traversaient le partage réseau en bloquant l'event loop À CHAQUE accès au
+   * cache, sur le chemin chaud de tous les consommateurs. Mêmes règles de
+   * fraîcheur (TTL inchangé puis mtime des deux fichiers, fichier illisible =
+   * invalide) ; appelée uniquement par getProformas — et le verrou
+   * single-flight y est posé SANS await entre sa vérification et sa pose,
+   * donc aucune nouvelle course (deux appels concurrents voyant le cache
+   * invalide : le premier pose le verrou, le second attend, comme avant).
    */
-  isCacheValid(cacheEntry, proformaDbfPath, prodetDbfPath) {
+  async isCacheValid(cacheEntry, proformaDbfPath, prodetDbfPath) {
     if (!cacheEntry) return false;
 
     // Vérifier le TTL
@@ -220,20 +181,22 @@ class ProformaCacheService {
       return false;
     }
 
-    // Vérifier si proforma.dbf a été modifié
+    // Vérifier si proforma.dbf ou prodet.dbf a été modifié (deux stats en
+    // parallèle : deux fichiers distincts, comme les deux statSync d'avant).
     try {
-      const statsProforma = fs.statSync(proformaDbfPath);
-      if (statsProforma.mtime.getTime() !== cacheEntry.lastModifiedProforma.getTime()) {
+      const [statsProforma, statsProdet] = await Promise.all([
+        fs.promises.stat(proformaDbfPath),
+        fs.promises.stat(prodetDbfPath),
+      ]);
+      if (
+        statsProforma.mtime.getTime() !==
+        cacheEntry.lastModifiedProforma.getTime()
+      ) {
         return false;
       }
-    } catch {
-      return false;
-    }
-
-    // Vérifier si prodet.dbf a été modifié
-    try {
-      const statsProdet = fs.statSync(prodetDbfPath);
-      if (statsProdet.mtime.getTime() !== cacheEntry.lastModifiedProdet.getTime()) {
+      if (
+        statsProdet.mtime.getTime() !== cacheEntry.lastModifiedProdet.getTime()
+      ) {
         return false;
       }
     } catch {
@@ -254,11 +217,13 @@ class ProformaCacheService {
 
     // Vérifier le cache
     const cached = this.cache.get(cacheKey);
-    if (this.isCacheValid(cached, proformaDbfPath, prodetDbfPath)) {
+    if (await this.isCacheValid(cached, proformaDbfPath, prodetDbfPath)) {
       return cached;
     }
 
-    // Éviter les chargements multiples simultanés
+    // Éviter les chargements multiples simultanés.
+    // ⚠️ Aucun `await` entre le `has()` ci-dessous et le `set()` du verrou :
+    // la pose reste atomique vis-à-vis de l'event loop (single-flight intact).
     if (this.loadingLocks.has(cacheKey)) {
       await this.loadingLocks.get(cacheKey);
       return this.cache.get(cacheKey);
@@ -275,26 +240,85 @@ class ProformaCacheService {
       console.log(`[ProformaCache] Chargement du cache pour ${cacheKey}...`);
       const startTime = Date.now();
 
-      if (!fs.existsSync(proformaDbfPath)) {
+      // Contrôles d'existence asynchrones (phase 05 QUINQUIES — les
+      // existsSync traversaient le partage en bloquant) : mêmes messages
+      // d'erreur qu'avant.
+      await fs.promises.stat(proformaDbfPath).catch(() => {
         throw new Error(`Fichier proforma.dbf non trouvé: ${proformaDbfPath}`);
-      }
-      if (!fs.existsSync(prodetDbfPath)) {
+      });
+      await fs.promises.stat(prodetDbfPath).catch(() => {
         throw new Error(`Fichier prodet.dbf non trouvé: ${prodetDbfPath}`);
+      });
+
+      // ════════ PHASE 05 QUINQUIES (07/12/2026) — LECTURE PAR LOTS ════════
+      // L'ancien code faisait DEUX readRecords() SANS argument en parallèle :
+      // 84 000 entêtes + 1 180 000 lignes de détail matérialisées d'un coup
+      // (double tableau brut + indexation en un bloc synchrone de 1,26 M
+      // itérations — audit 05 BIS). Désormais : lecture séquentielle par lots
+      // (usage prévu par dbffile), indexation des entêtes AU FIL DE L'EAU
+      // (indexerEntete : mêmes règles, mêmes index, même ordre), lignes de
+      // détail groupées DIRECTEMENT dans prodetByNumfact (même règle : les
+      // lignes sans NUMFACT sont comptées mais non groupées, comme avant), et
+      // l'event loop est CÉDÉ entre les lots. Le tableau global
+      // `prodetRecords` n'est PLUS conservé : aucun consommateur ne le lisait
+      // (vérifié sur tout le backend — seule getStats affichait sa longueur,
+      // remplacée par le compteur `prodetCount`, valeur identique). La
+      // publication reste ATOMIQUE (un seul cache.set final ; un échec en
+      // cours de route laisse l'ancienne entrée servie) et le single-flight
+      // est inchangé. readMode:"loose" : tolère les entêtes DBF non conformes
+      // (ex. noms de champs dupliqués comme « NOM » chez certaines sociétés —
+      // bricowell — sinon dbffile lève « Duplicate field name: 'NOM' »).
+      // Tailles héritées du banc 05 TER (même compromis pic/gels/nb
+      // d'ouvertures), surchargeables sans redéploiement.
+      const LOT_ENTETES =
+        Number(process.env.PROFORMA_CACHE_LOT_ENTETES) || 10000;
+      const LOT_DETAILS =
+        Number(process.env.PROFORMA_CACHE_LOT_DETAILS) || 20000;
+
+      const ix = {
+        indexByNumfact: new Map(),
+        indexByTiers: new Map(),
+        indexByRepres: new Map(),
+        indexByEtat: new Map(),
+        searchIndex: new Map(),
+      };
+      const proformaRecords = [];
+      const prodetByNumfact = new Map();
+      let prodetCount = 0;
+
+      const proformaDbf = await DBFFile.open(proformaDbfPath, {
+        readMode: "loose",
+      });
+      for (;;) {
+        const lot = await proformaDbf.readRecords(LOT_ENTETES);
+        if (!lot.length) break;
+        for (const record of lot) {
+          const idx = proformaRecords.length;
+          proformaRecords.push(record);
+          this.indexerEntete(ix, record, idx);
+        }
+        // Céder la main : les requêtes en attente passent entre deux lots.
+        await new Promise((resolve) => setImmediate(resolve));
       }
 
-      // Charger les deux fichiers DBF en parallèle.
-      // readMode:"loose" : tolère les entêtes DBF non conformes (ex. noms de
-      // champs dupliqués comme « NOM » chez certaines sociétés — bricowell —
-      // sinon dbffile lève « Duplicate field name: 'NOM' »).
-      const [proformaDbf, prodetDbf] = await Promise.all([
-        DBFFile.open(proformaDbfPath, { readMode: "loose" }),
-        DBFFile.open(prodetDbfPath, { readMode: "loose" }),
-      ]);
-
-      const [proformaRecords, prodetRecords] = await Promise.all([
-        proformaDbf.readRecords(),
-        prodetDbf.readRecords(),
-      ]);
+      const prodetDbf = await DBFFile.open(prodetDbfPath, {
+        readMode: "loose",
+      });
+      for (;;) {
+        const lot = await prodetDbf.readRecords(LOT_DETAILS);
+        if (!lot.length) break;
+        for (const record of lot) {
+          prodetCount += 1;
+          const numfact = this.safeTrim(record.NUMFACT);
+          if (numfact) {
+            if (!prodetByNumfact.has(numfact)) {
+              prodetByNumfact.set(numfact, []);
+            }
+            prodetByNumfact.get(numfact).push(record);
+          }
+        }
+        await new Promise((resolve) => setImmediate(resolve));
+      }
 
       const [statsProforma, statsProdet] = await Promise.all([
         fs.promises.stat(proformaDbfPath),
@@ -317,17 +341,22 @@ class ProformaCacheService {
         fields: prodetDbf.fields,
       };
 
-      const cacheEntry = this.createCacheEntry(
+      const cacheEntry = {
         proformaRecords,
-        prodetRecords,
+        prodetCount,
         proformaDbfInfo,
         prodetDbfInfo,
-      );
+        ...ix,
+        prodetByNumfact,
+        loadedAt: Date.now(),
+        lastModifiedProforma: proformaDbfInfo.lastModified,
+        lastModifiedProdet: prodetDbfInfo.lastModified,
+      };
       this.cache.set(cacheKey, cacheEntry);
 
       const loadTime = Date.now() - startTime;
       console.log(
-        `[ProformaCache] Cache chargé pour ${cacheKey}: ${proformaRecords.length} proformas, ${prodetRecords.length} lignes détail en ${loadTime}ms`,
+        `[ProformaCache] Cache chargé pour ${cacheKey}: ${proformaRecords.length} proformas, ${prodetCount} lignes détail en ${loadTime}ms (par lots de ${LOT_ENTETES}/${LOT_DETAILS}, event loop cédé entre les lots)`,
       );
 
       return cacheEntry;
@@ -661,7 +690,9 @@ class ProformaCacheService {
     for (const [key, entry] of this.cache) {
       stats[key] = {
         proformaCount: entry.proformaRecords.length,
-        prodetCount: entry.prodetRecords.length,
+        // Compteur conservé à l'identique : total des lignes LUES de
+        // prodet.dbf (NUMFACT vide compris), ex-`prodetRecords.length`.
+        prodetCount: entry.prodetCount,
         loadedAt: new Date(entry.loadedAt).toISOString(),
         indexedTokens: entry.searchIndex.size,
         representants: entry.indexByRepres.size,
