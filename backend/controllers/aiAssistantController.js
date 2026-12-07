@@ -152,6 +152,13 @@ const chat = asyncHandler(async (req, res) => {
       /* connexion fermée */
     }
   }, 15000);
+  // Phase 05 SEXIES (07/12/2026) : une connexion ABANDONNÉE par le client
+  // (onglet fermé, réseau coupé) pendant un appel OpenAI qui pend laissait le
+  // timer — et sa closure (conversation, réponse partielle) — en vie
+  // indéfiniment : fuite démontrée à l'audit 05 BIS. Le timer meurt désormais
+  // avec la connexion ; le flux normal (clearInterval après runAssistant)
+  // est inchangé, clearInterval étant idempotent.
+  res.on("close", () => clearInterval(heartbeat));
 
   let answer = "";
   try {

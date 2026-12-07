@@ -486,11 +486,21 @@ const analyserVentes = (entreprise, debut, fin) => {
   const key = `${entreprise.nomDossierDBF}|${debut}|${fin}`;
   const hit = _analyseCache.get(key);
   if (hit && Date.now() - hit.at < ANALYSE_TTL) return hit.promise;
+  // Phase 05 SEXIES (07/12/2026) : balayage opportuniste des entrées
+  // EXPIRÉES avant d'en poser une nouvelle. Une entrée au TTL dépassé est de
+  // toute façon rejetée par le test ci-dessus — la supprimer ne change aucun
+  // résultat — mais sa PROMESSE (qui retient l'agrégation complète : totaux,
+  // tops) restait en heap pour toujours, une clé par couple de dates demandé
+  // (audit 05 BIS). Coût : O(taille de la Map), au plus une fois par calcul.
+  const now = Date.now();
+  for (const [k, v] of _analyseCache) {
+    if (now - v.at >= ANALYSE_TTL) _analyseCache.delete(k);
+  }
   const promise = topArticlesService.analyser(entreprise, debut, fin).catch((e) => {
     _analyseCache.delete(key); // ne pas mettre une erreur en cache
     throw e;
   });
-  _analyseCache.set(key, { at: Date.now(), promise });
+  _analyseCache.set(key, { at: now, promise });
   return promise;
 };
 

@@ -25,6 +25,12 @@ const TTL_MS = 10 * 60 * 1000;
 const NART_EXCLUS = new Set(["000099", "000203", "000201", "000200"]);
 
 const cache = new Map(); // `${dossier}::${year}-${month}` -> { data, loadedAt, sig }
+// Phase 05 SEXIES (07/12/2026) : single-flight — SEUL cache du backend sans
+// verrou (audit 05 BIS §5.3) : N requêtes simultanées du même mois lançaient
+// N scans parallèles de facture.dbf + detail.dbf. Les appels concurrents
+// partagent désormais la même promesse (même motif que les 13 autres caches) ;
+// résultat et comportement d'erreur inchangés pour chaque appelant.
+const calculsEnCours = new Map(); // key -> Promise
 
 // ─────────────────────────── Helpers ────────────────────────────────────────
 const safeTrim = (v) => (v == null ? "" : String(v)).trim();
@@ -91,6 +97,24 @@ export const getRapportTgc = async (entreprise, { year, month }) => {
     return cached.data;
   }
 
+  // Single-flight (phase 05 SEXIES) : un calcul déjà en cours pour ce mois
+  // est partagé au lieu d'être relancé en parallèle.
+  const enCours = calculsEnCours.get(key);
+  if (enCours) return enCours;
+  const promesse = calculerRapportTgc(entreprise, { year, month }, { key, sig })
+    .finally(() => calculsEnCours.delete(key));
+  calculsEnCours.set(key, promesse);
+  return promesse;
+};
+
+// Corps du calcul, extrait tel quel de getRapportTgc (phase 05 SEXIES) —
+// seules les premières lignes (stats/cache, restées dans l'enveloppe) ont
+// bougé ; le scan, les règles et le résultat sont inchangés.
+const calculerRapportTgc = async (entreprise, { year, month }, { key, sig }) => {
+  const dossier = entreprise.nomDossierDBF;
+  const base = path.join(entreprise.cheminBase, dossier);
+  const factPath = path.join(base, "facture.dbf");
+  const detPath = path.join(base, "detail.dbf");
   const t0 = Date.now();
 
   // ── Phase 1 : factures du mois (TYPFACT F/A, TIERS<9905). ──
