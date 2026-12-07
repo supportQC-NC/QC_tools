@@ -573,6 +573,10 @@ const ProformasModal = ({
   // propre onglet (demande client du 30/10/2026) : la liste de travail ne
   // montre que ce qui reste à importer, sans risque de double intégration.
   const [onglet, setOnglet] = useState("a_importer"); // a_importer | importees
+  // Filtre INSTANTANÉ sur la liste affichée (demande client du 08/12/2026) :
+  // n° de client, nom, n° de proforma ou observation — sans relancer la
+  // recherche DBF, la sélection de l'inventaire reste inchangée.
+  const [filtreTexte, setFiltreTexte] = useState("");
   // Aperçu d'impact : rien n'est écrit tant qu'il n'est pas confirmé.
   const [apercu, setApercu] = useState(null);
 
@@ -585,10 +589,35 @@ const ProformasModal = ({
   const proformas = data?.proformas || [];
   const nonImportees = proformas.filter((p) => !p.dejaImportee);
   // Liste serveur COMPLÈTE des proformas intégrées sur l'inventaire — y compris
-  // celles sorties du filtre dates/clients courant.
-  const dejaImportees = data?.proformasImportees || [];
-  const affichees = onglet === "importees" ? dejaImportees : nonImportees;
+  // celles sorties du filtre dates/clients courant. Mémoïsée : elle nourrit le
+  // useMemo `importeesSurZone` (bandeau de la zone de destination).
+  const dejaImportees = useMemo(
+    () => data?.proformasImportees || [],
+    [data],
+  );
+  const ongletListe = onglet === "importees" ? dejaImportees : nonImportees;
+  const qFiltre = filtreTexte.trim().toLowerCase();
+  const affichees = qFiltre
+    ? ongletListe.filter((p) =>
+        `${p.numfact} ${p.tiers ?? ""} ${p.nomClient || ""} ${p.observation || ""}`
+          .toLowerCase()
+          .includes(qFiltre),
+      )
+    : ongletListe;
   const integrables = affichees.filter((p) => p.eligible);
+  // Proformas déjà intégrées sur LA zone de destination (comptage et
+  // déduction confondus) : la réponse directe à « qu'est-ce qui est déjà
+  // dedans ? » avant d'en ajouter.
+  const importeesSurZone = useMemo(
+    () =>
+      dejaImportees.filter((p) =>
+        (p.dejaImportee?.zones || []).some(
+          (z) =>
+            z.code === zone.code && (z.type || "") === (zone.type || ""),
+        ),
+      ),
+    [dejaImportees, zone],
+  );
   const deduction = mode === "deduction";
   const filtreOk = filtreRenseigne(filtre);
   const toutCoche =
@@ -691,6 +720,40 @@ const ProformasModal = ({
           .
         </div>
 
+        {/* Ce que la zone contient DÉJÀ : les proformas intégrées dessus
+            (comptage et déduction), avant d'en ajouter d'autres. */}
+        {importeesSurZone.length > 0 && (
+          <div className="icz-zone-importees">
+            <span className="icz-zone-importees-titre">
+              Déjà intégrée{importeesSurZone.length > 1 ? "s" : ""} sur cette
+              zone ({importeesSurZone.length}) :
+            </span>
+            {importeesSurZone.map((p) => {
+              const modes = (p.dejaImportee?.zones || []).filter(
+                (z) =>
+                  z.code === zone.code &&
+                  (z.type || "") === (zone.type || ""),
+              );
+              const enDeduction = modes.some((z) => z.mode === "deduction");
+              const enComptage = modes.some((z) => z.mode !== "deduction");
+              return (
+                <span
+                  key={p.numfact}
+                  className="icz-badge-zone"
+                  title={`${p.tiers ?? ""} ${p.nomClient || ""}`.trim() || undefined}
+                >
+                  {p.numfact}
+                  {enComptage && enDeduction
+                    ? " ±"
+                    : enDeduction
+                      ? " −"
+                      : ""}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         <div className="icz-bandeau-filtre">
           <span>
             {filtreOk ? (
@@ -741,9 +804,28 @@ const ProformasModal = ({
             >
               Déjà importées ({dejaImportees.length})
             </button>
+            {/* Filtre INSTANTANÉ sur la liste affichée (n° client, nom, n° de
+                proforma, observation) — ne relance pas la recherche DBF et ne
+                touche pas à la sélection de l'inventaire. */}
+            <input
+              type="search"
+              className="icz-filtre-rapide"
+              placeholder="Filtrer : n° client (ex. 9900), nom, n° proforma…"
+              value={filtreTexte}
+              onChange={(e) => setFiltreTexte(e.target.value)}
+            />
             <span className="icz-resultats-inline">
-              {data.total} proforma(s) trouvée(s), dont{" "}
-              <b>{data.nbEligibles}</b> intégrable(s).
+              {qFiltre ? (
+                <>
+                  <b>{affichees.length}</b> / {ongletListe.length} proforma(s)
+                  après filtre.
+                </>
+              ) : (
+                <>
+                  {data.total} proforma(s) trouvée(s), dont{" "}
+                  <b>{data.nbEligibles}</b> intégrable(s).
+                </>
+              )}
             </span>
           </div>
         )}
@@ -805,11 +887,13 @@ const ProformasModal = ({
               ) : affichees.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="no-data">
-                    {onglet === "importees"
-                      ? "Aucune proforma importée sur cet inventaire pour cette sélection."
-                      : dejaImportees.length
-                        ? "Tout est importé : les proformas de cette sélection sont dans l'onglet « Déjà importées »."
-                        : "Aucune proforma sur cette sélection."}
+                    {qFiltre
+                      ? "Aucune proforma ne correspond au filtre saisi."
+                      : onglet === "importees"
+                        ? "Aucune proforma importée sur cet inventaire pour cette sélection."
+                        : dejaImportees.length
+                          ? "Tout est importé : les proformas de cette sélection sont dans l'onglet « Déjà importées »."
+                          : "Aucune proforma sur cette sélection."}
                   </td>
                 </tr>
               ) : (

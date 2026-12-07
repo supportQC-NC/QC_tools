@@ -43,6 +43,15 @@ const ligneCollecteSchema = new mongoose.Schema({
     required: true,
     min: 0,
   },
+  // MISE À 0 D'UNE LIGNE (écran Danger, 08/12/2026) : la quantité est ramenée
+  // à 0 et la valeur d'origine conservée ici — RÉVERSIBLE ligne à ligne,
+  // contrairement à la suppression. null = ligne jamais mise à 0. Distinct de
+  // `miseAZero` de la collecte (qui joue sur TOUTES ses lignes sans toucher
+  // aux quantités).
+  quantiteOrigine: {
+    type: Number,
+    default: null,
+  },
   isUnknown: {
     type: Boolean,
     default: false,

@@ -2904,6 +2904,173 @@ const setMiseAZeroCollecte = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    LIGNES d'un bipage du suivi (écran Danger : « dérouler » un bipage
+ *          avant d'en supprimer ou d'en mettre à 0 une partie). Lecture seule,
+ *          sans contrainte de session : consulter le contenu d'un bipage ne
+ *          modifie rien.
+ * @route   GET /api/inventaires-collecte/suivi-bipage/:entrepriseId/:id/lignes
+ * @access  Private (module inventaire, read)
+ */
+const getLignesBipageCollecte = asyncHandler(async (req, res) => {
+  const collecte = await InventaireCollecte.findById(req.params.id)
+    .select(
+      "entreprise zoneCode zoneType zoneLibelle status annulee miseAZero " +
+        "estComplement totalArticles totalQuantite lignes",
+    )
+    .lean();
+  if (
+    !collecte ||
+    String(collecte.entreprise) !== String(req.params.entrepriseId)
+  ) {
+    res.status(404);
+    throw new Error("Bipage introuvable");
+  }
+
+  res.json({
+    _id: collecte._id,
+    zoneCode: collecte.zoneCode,
+    zoneType: collecte.zoneType,
+    zoneLibelle: collecte.zoneLibelle,
+    status: collecte.status,
+    annulee: !!collecte.annulee,
+    miseAZero: !!collecte.miseAZero,
+    estComplement: !!collecte.estComplement,
+    totalArticles: collecte.totalArticles || 0,
+    totalQuantite: collecte.totalQuantite || 0,
+    lignes: (collecte.lignes || []).map((l, idx) => ({
+      _id: l._id,
+      n: idx + 1,
+      codeScanne: l.codeScanne || "",
+      nart: l.nart || "",
+      gencod: l.gencod || "",
+      designation: l.designation || "",
+      quantite: l.quantite,
+      // null = jamais mise à 0 ; sinon la quantité d'origine (réversible).
+      quantiteOrigine: l.quantiteOrigine ?? null,
+      isUnknown: !!l.isUnknown,
+      scannedAt: l.scannedAt || null,
+    })),
+  });
+});
+
+/**
+ * @desc    ACTION SUR UNE PARTIE des lignes d'un bipage (écran Danger,
+ *          08/12/2026) : `supprimer` (les lignes disparaissent du comptage),
+ *          `zero` (quantité ramenée à 0, valeur d'origine conservée —
+ *          réversible) ou `retablir` (annule la mise à 0 de lignes). La zone
+ *          est ensuite RECOMPOSÉE comme pour une suppression de bipage entier
+ *          (.dat réécrit, LigneBipage régénérées, fiche repassée « À
+ *          imprimer » sans impression automatique).
+ * @route   POST /api/inventaires-collecte/suivi-bipage/:entrepriseId/:id/lignes-action
+ * @body    { ligneIds: [...], action: "supprimer"|"zero"|"retablir" }
+ * @access  Private (SUPER-admin) — même verrou que la suppression de bipage.
+ */
+const lignesActionCollecte = asyncHandler(async (req, res) => {
+  const { entreprise, collecte, session } = await chargerCollectePourAction(
+    req,
+    res,
+  );
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error("Ce bipage est supprimé : ses lignes ne sont plus comptées.");
+  }
+  if (collecte.status !== "exporte") {
+    res.status(400);
+    throw new Error(
+      "Ce bipage est encore en cours sur le collecteur : attendez son dépôt avant de retoucher ses lignes.",
+    );
+  }
+
+  const action = String(req.body?.action || "").trim();
+  if (!["supprimer", "zero", "retablir"].includes(action)) {
+    res.status(400);
+    throw new Error("Action inconnue (attendu : supprimer, zero ou retablir).");
+  }
+  const ids = [
+    ...new Set(
+      (Array.isArray(req.body?.ligneIds) ? req.body.ligneIds : [])
+        .map((v) => String(v || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (!ids.length) {
+    res.status(400);
+    throw new Error("Aucune ligne sélectionnée.");
+  }
+
+  const voulues = new Set(ids);
+  const cibles = collecte.lignes.filter((l) => voulues.has(String(l._id)));
+  if (!cibles.length) {
+    res.status(404);
+    throw new Error(
+      "Lignes introuvables sur ce bipage (il a peut-être été recomposé entre-temps) : rouvrez le détail.",
+    );
+  }
+
+  let touchees = 0;
+  if (action === "supprimer") {
+    collecte.lignes = collecte.lignes.filter((l) => !voulues.has(String(l._id)));
+    touchees = cibles.length;
+  } else if (action === "zero") {
+    for (const l of cibles) {
+      if (!l.quantite && l.quantiteOrigine === null) continue; // déjà à 0 de naissance
+      if (l.quantiteOrigine === null) l.quantiteOrigine = l.quantite;
+      l.quantite = 0;
+      touchees += 1;
+    }
+  } else {
+    // retablir
+    for (const l of cibles) {
+      if (l.quantiteOrigine === null) continue; // jamais mise à 0
+      l.quantite = l.quantiteOrigine;
+      l.quantiteOrigine = null;
+      touchees += 1;
+    }
+  }
+  if (!touchees) {
+    res.status(400);
+    throw new Error(
+      action === "retablir"
+        ? "Aucune des lignes sélectionnées n'était mise à 0."
+        : "Les lignes sélectionnées sont déjà à 0.",
+    );
+  }
+
+  collecte.calculerTotaux();
+  // Compteur de révision : toute écriture des lignes le bumpe (phase 06 BIS).
+  if (Number.isFinite(collecte.revision)) collecte.$inc("revision", 1);
+  else collecte.revision = 1;
+  await collecte.save();
+
+  const recomposition = await recomposerZoneCollecteur(
+    entreprise,
+    session,
+    collecte.zoneCode,
+    collecte.zoneType,
+  );
+
+  emitInventaireMaj(entreprise._id, "depot");
+  const verbe =
+    action === "supprimer"
+      ? "supprimée(s)"
+      : action === "zero"
+        ? "mise(s) à 0"
+        : "rétablie(s)";
+  res.json({
+    message: recomposition.zoneVidee
+      ? `${touchees} ligne(s) ${verbe} — la zone ${collecte.zoneCode} n'a plus de comptage collecteur (fiche retirée, bipage à refaire).`
+      : `${touchees} ligne(s) ${verbe} — la zone ${collecte.zoneCode} a été recomposée (${recomposition.lignes} ligne(s), fiche régénérée — imprimable depuis l'écran Fiches de contrôle).`,
+    action,
+    touchees,
+    zoneCode: collecte.zoneCode,
+    zoneType: collecte.zoneType,
+    totalArticles: collecte.totalArticles,
+    totalQuantite: collecte.totalQuantite,
+    ...recomposition,
+  });
+});
+
 // @desc    Indique si un inventaire (session ZONE) est EN COURS pour l'entreprise.
 //          Sert de porte d'entrée à l'app mobile : on n'entre dans l'inventaire
 //          que s'il y a une session active (sinon le dépôt .dat ne serait pas
@@ -3828,6 +3995,8 @@ export {
   getSuiviBipage,
   supprimerBipageCollecte,
   setMiseAZeroCollecte,
+  getLignesBipageCollecte,
+  lignesActionCollecte,
   getAgentsInventaire,
   updateObservationCollecte,
   getCollectesEnCours,

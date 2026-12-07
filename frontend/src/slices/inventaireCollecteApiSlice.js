@@ -100,6 +100,35 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
         "Bipage",
       ],
     }),
+
+    // Lignes d'UN bipage (écran Danger : « dérouler » avant d'agir sur une
+    // partie seulement). Tag par collecte : l'action sur des lignes invalide
+    // exactement le détail déroulé.
+    getLignesBipage: builder.query({
+      query: ({ entrepriseId, id }) =>
+        `${BASE}/suivi-bipage/${entrepriseId}/${id}/lignes`,
+      providesTags: (r, e, arg) => [
+        { type: "SuiviBipage", id: `LIGNES-${arg?.id}` },
+      ],
+    }),
+
+    // Action sur une PARTIE des lignes d'un bipage : supprimer / zero (qté 0,
+    // origine conservée — réversible) / retablir. La zone est recomposée côté
+    // serveur → mêmes invalidations qu'une suppression de bipage, plus le
+    // détail déroulé.
+    lignesActionBipage: builder.mutation({
+      query: ({ entrepriseId, id, ligneIds, action }) => ({
+        url: `${BASE}/suivi-bipage/${entrepriseId}/${id}/lignes-action`,
+        method: "POST",
+        body: { ligneIds, action },
+      }),
+      invalidatesTags: (r, e, arg) => [
+        { type: "SuiviBipage", id: `LIGNES-${arg?.id}` },
+        ...tagSuivi(arg?.entrepriseId),
+        ...tagZone(arg?.entrepriseId),
+        "Bipage",
+      ],
+    }),
   }),
 });
 
@@ -111,4 +140,6 @@ export const {
   useUpdateObservationBipageMutation,
   useSetMiseAZeroBipageMutation,
   useSupprimerBipageMutation,
+  useGetLignesBipageQuery,
+  useLignesActionBipageMutation,
 } = inventaireCollecteApiSlice;

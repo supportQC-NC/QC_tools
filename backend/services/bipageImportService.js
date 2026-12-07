@@ -410,6 +410,135 @@ export const importsProformaParSession = async (sessionId) => {
 };
 
 /**
+ * TOUS les imports d'une session (proformas ET fichiers Excel), agrégés par
+ * référence (`datFileName`) : une entrée par document × zone × mode. C'est la
+ * liste de la section « Imports » de l'écran Danger (suppression d'un import)
+ * — même tolérance aux lignes historiques sans champ `source` que
+ * `importsProformaParSession`.
+ */
+export const importsSession = async (sessionId) => {
+  const rows = await LigneBipage.aggregate([
+    {
+      $match: {
+        session: sessionId,
+        $or: [
+          { source: { $in: ["proforma", "excel"] } },
+          {
+            source: { $in: [null, ""] },
+            datFileName: { $regex: /^(deduction )?(proforma|excel) / },
+          },
+        ],
+      },
+    },
+    {
+      $group: {
+        _id: {
+          ref: "$datFileName",
+          source: "$source",
+          sourceRef: "$sourceRef",
+          code: "$zoneCode",
+          type: "$zoneType",
+          mode: "$modeImport",
+        },
+        lignes: { $sum: 1 },
+        unites: { $sum: "$qteScan" },
+        at: { $max: "$createdAt" },
+        agentNom: { $first: "$agentNom" },
+      },
+    },
+  ]);
+
+  const imports = [];
+  for (const r of rows) {
+    const ref = trim(r._id.ref);
+    const estProforma =
+      r._id.source === "proforma" || /^(?:deduction )?proforma /.test(ref);
+    const sourceRef =
+      trim(r._id.sourceRef) ||
+      (estProforma ? (RE_REFERENCE_PROFORMA.exec(ref) || [])[1] || "" : "");
+    imports.push({
+      // Référence EXACTE portée par les lignes : c'est la clé de suppression.
+      reference: ref,
+      source: estProforma ? "proforma" : "excel",
+      sourceRef,
+      zoneCode: trim(r._id.code),
+      zoneType: trim(r._id.type),
+      mode:
+        r._id.mode || (/^deduction /.test(ref) ? "deduction" : "inventaire"),
+      lignes: r.lignes,
+      unites: Math.round((r.unites || 0) * 1000) / 1000,
+      at: r.at || null,
+      agentNom: trim(r.agentNom),
+    });
+  }
+  imports.sort(
+    (a, b) =>
+      a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }) ||
+      a.zoneType.localeCompare(b.zoneType) ||
+      new Date(b.at || 0) - new Date(a.at || 0),
+  );
+  return imports;
+};
+
+/**
+ * SUPPRIME des imports (proforma / Excel) de la session, par référence exacte
+ * (`datFileName`, la clé qui relie lignes et fiche — écran Danger). Après
+ * suppression, la fiche de contrôle GROUPÉE de chaque zone touchée est
+ * régénérée depuis le cumul restant (supprimée s'il ne reste rien) et repasse
+ * « À imprimer » SANS impression automatique — même règle que la recomposition
+ * d'une zone après suppression d'un bipage (demande client du 02/12/2026).
+ *
+ * ⚠️ Les phases papillonnage/bipage cochées automatiquement par un PREMIER
+ * import (`marquerPhasesImport`) ne sont PAS décochées : rien ne distingue ce
+ * marquage d'un passage réel de l'agent — « Recommencer la zone » reste la
+ * table rase. Aucune écriture DBF.
+ */
+export const supprimerImports = async ({ entreprise, session, references }) => {
+  const refs = [...new Set((references || []).map(trim).filter(Boolean))];
+  if (!refs.length) return { supprimees: 0, zones: [] };
+
+  // Zones touchées, photographiées AVANT la suppression : la régénération des
+  // fiches en a besoin, et les lignes n'existeront plus après.
+  const zonesTouchees = await LigneBipage.aggregate([
+    { $match: { session: session._id, datFileName: { $in: refs } } },
+    { $group: { _id: { code: "$zoneCode", type: "$zoneType" } } },
+  ]);
+
+  const { deletedCount } = await LigneBipage.deleteMany({
+    session: session._id,
+    datFileName: { $in: refs },
+  });
+
+  const zones = [];
+  for (const z of zonesTouchees) {
+    const zoneCode = trim(z._id.code);
+    const zoneType = trim(z._id.type);
+    zones.push({ zoneCode, zoneType });
+    await enregistrerFicheZoneImports({
+      entreprise,
+      session,
+      zoneCode,
+      zoneType,
+      reimprimer: false,
+    });
+    // La fiche groupée (si la zone a encore des imports) repasse « À
+    // imprimer » sur l'écran Fiches de contrôle, sans impression automatique.
+    await FicheControle.updateMany(
+      {
+        session: session._id,
+        datFileName: referenceImportsZone(zoneCode, zoneType),
+      },
+      { $set: { printed: false, printedAt: null, impressionAutoSautee: true } },
+    );
+  }
+
+  // Temps réel : le Détail des bipages, la progression et le mur voient la
+  // zone bouger sans attendre leur polling.
+  emitInventaireMaj(session.entreprise, "depot");
+  return { supprimees: deletedCount || 0, zones };
+};
+
+/**
  * En-tête ENRICHI de la fiche de contrôle d'un import de proforma (demande
  * client du 30/10/2026) : l'OBSERVATION du document après le nom de la zone,
  * le CLIENT (n° + nom) après le libellé — et plus de « (import) », qui mangeait

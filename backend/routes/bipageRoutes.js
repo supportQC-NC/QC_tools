@@ -24,6 +24,8 @@ import {
   setStockFige,
   genererDatIntegration,
   getGisementsEmplacement,
+  listImportsBipage,
+  supprimerImportsBipage,
   listProformasBipage,
   apercuImportProformas,
   importProformasBipage,
@@ -112,6 +114,14 @@ router.get("/:entrepriseId/integration-dat", protect, canReadImport, checkEntrep
 // Gisements d'un emplacement, lus dans la fiche article (zones proposées à
 // l'import de proformas — indépendantes du référentiel et du bipage).
 router.get("/:entrepriseId/gisements-emplacement", protect, canReadImport, checkEntrepriseAccess, getGisementsEmplacement);
+
+// TOUS les imports (proformas / Excel) de l'inventaire actif, par document ×
+// zone × mode — section « Imports » de l'écran Danger (la lecture reste en
+// double droit : c'est la vue « quelle zone a reçu quoi »).
+router.get("/:entrepriseId/imports", protect, canReadImport, checkEntrepriseAccess, listImportsBipage);
+// SUPPRESSION d'imports (un document précis ou toute une zone) : SUPER-admin
+// seulement, comme toutes les suppressions de l'écran Danger (07/12/2026).
+router.delete("/:entrepriseId/imports", protect, superAdmin, checkEntrepriseAccess, supprimerImportsBipage);
 
 // ─── Import depuis les proformas de l'ERP ─────────────────────────────────
 router.get("/:entrepriseId/proformas", protect, canReadImport, checkEntrepriseAccess, listProformasBipage);

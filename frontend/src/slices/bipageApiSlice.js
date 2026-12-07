@@ -83,6 +83,32 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
       ],
     }),
 
+    // TOUS les imports (proformas / Excel) de l'inventaire actif, par document
+    // × zone × mode — section « Imports » de l'écran Danger.
+    getImportsBipage: builder.query({
+      query: (entrepriseId) => `${BASE}/${entrepriseId}/imports`,
+      providesTags: (r, e, entrepriseId) => [
+        { type: "Bipage", id: `IMPORTS-${entrepriseId}` },
+      ],
+    }),
+
+    // SUPPRESSION d'imports (écran Danger, super-admin) : `references` pour
+    // des imports précis, ou { zoneCode, zoneType } pour toute la zone. Les
+    // fiches des zones touchées sont régénérées côté serveur → on invalide
+    // aussi FicheControle (liste de l'écran Fiches de contrôle et du Danger).
+    supprimerImportsBipage: builder.mutation({
+      query: ({ entrepriseId, references, zoneCode, zoneType }) => ({
+        url: `${BASE}/${entrepriseId}/imports`,
+        method: "DELETE",
+        body: { references, zoneCode, zoneType },
+      }),
+      invalidatesTags: (r, e, arg) => [
+        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "IMPORTS", "CONTEXTE"),
+        "InventaireZone",
+        "FicheControle",
+      ],
+    }),
+
     updateBipage: builder.mutation({
       query: ({ entrepriseId, id, body }) => ({
         url: `${BASE}/${entrepriseId}/${id}`,
@@ -168,8 +194,9 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         method: "POST",
         body: { zoneCode },
       }),
+      // La table rase emporte aussi les imports de la zone.
       invalidatesTags: (r, e, arg) =>
-        tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
+        tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "IMPORTS"),
     }),
 
     // VÉRIFICATION CONTRÔLE : marquer/démarquer une zone « vérifiée » (étape
@@ -326,7 +353,7 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
       }),
       // La session porte les phases : un import peut les cocher automatiquement.
       invalidatesTags: (r, e, arg) => [
-        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "CONTEXTE"),
+        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "IMPORTS", "CONTEXTE"),
         "InventaireZone",
       ],
     }),
@@ -351,7 +378,7 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         };
       },
       invalidatesTags: (r, e, arg) => [
-        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "CONTEXTE"),
+        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "IMPORTS", "CONTEXTE"),
         "InventaireZone",
       ],
     }),
@@ -367,6 +394,8 @@ export const {
   useGetStatsZonesRetoucheesQuery,
   useGetDoublonsBipageQuery,
   useGetStatsProformasZonesQuery,
+  useGetImportsBipageQuery,
+  useSupprimerImportsBipageMutation,
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,
   useGetContexteControleQuery,

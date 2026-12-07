@@ -161,6 +161,160 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+/* Mise à 0 (réversible) : ambre, pour la distinguer d'une suppression. */
+.dz-btn-mini-warn {
+  color: #fbbf24;
+  border-color: #92600a;
+}
+.dz-btn-mini-warn:hover:not(:disabled) {
+  background: rgba(251, 191, 36, 0.15);
+}
+/* Rétablir une mise à 0 : vert, l'action répare. */
+.dz-btn-mini-retablir {
+  color: #34d399;
+  border-color: #065f46;
+}
+.dz-btn-mini-retablir:hover:not(:disabled) {
+  background: rgba(52, 211, 153, 0.15);
+}
+/* Bouton de la modale pour les actions RÉVERSIBLES (mise à 0). */
+.dz-btn-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #b45309;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dz-btn-warn:hover:not(:disabled) {
+  background: #d97706;
+}
+.dz-btn-warn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dz-cell-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+.dz-badge-annule {
+  color: var(--admin-text-muted, #9ca3af);
+  font-style: italic;
+  font-size: 0.85rem;
+  margin-left: 6px;
+}
+.dz-txt-neg {
+  color: #f87171;
+}
+.dz-ico-doc {
+  vertical-align: -2px;
+  color: var(--admin-text-muted, #9ca3af);
+}
+
+/* ── Vue « Comptages par zone » (bipages + imports) ─────────────────────── */
+/* En-tête de zone : sépare visuellement chaque groupe. */
+.dz-zone-row td {
+  background: rgba(148, 163, 184, 0.08);
+  border-top: 2px solid var(--admin-border, #374151);
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.88rem;
+}
+.dz-zone-row b {
+  color: var(--admin-text, #e5e7eb);
+}
+/* Badge de provenance d'un comptage. */
+.dz-prov {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--admin-border, #374151);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.dz-prov-bipage {
+  background: rgba(96, 165, 250, 0.12);
+  color: #93c5fd;
+}
+.dz-prov-ajout {
+  background: rgba(192, 132, 252, 0.12);
+  color: #d8b4fe;
+}
+.dz-prov-import {
+  background: rgba(52, 211, 153, 0.1);
+  color: #6ee7b7;
+}
+/* Client d'un import proforma, sous le badge. */
+.dz-sous-ligne {
+  display: block;
+  margin-top: 2px;
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.8rem;
+}
+/* Bouton « dérouler » d'un bipage. */
+.dz-btn-derouler {
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 2px 4px;
+  margin-right: 4px;
+  cursor: pointer;
+  vertical-align: -2px;
+}
+.dz-tr-ouvert td {
+  background: rgba(96, 165, 250, 0.06);
+}
+/* Détail déroulé : les lignes du bipage. */
+.dz-tr-lignes > td {
+  padding: 0 10px 14px 34px;
+  background: rgba(96, 165, 250, 0.04);
+}
+.dz-lignes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+.dz-lignes-tout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.dz-lignes-compteur {
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.85rem;
+}
+.dz-table-lignes {
+  font-size: 0.85rem;
+}
+.dz-table-lignes th,
+.dz-table-lignes td {
+  padding: 5px 8px;
+}
+/* Ligne mise à 0 (réversible) : grisée, badge « origine n ». */
+.dz-ligne-zero td {
+  color: var(--admin-text-muted, #9ca3af);
+}
+.dz-badge-zero {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid #92600a;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 .dz-btn-retour {
   background: transparent;
   color: inherit;

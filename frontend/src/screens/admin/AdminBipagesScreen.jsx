@@ -22,6 +22,7 @@ import {
   HiPlus,
   HiX,
   HiArrowUp,
+  HiDocumentText,
 } from "react-icons/hi";
 import {
   useGetBipagesQuery,
@@ -632,6 +633,36 @@ const AdminBipagesScreen = () => {
   // React.memo des <LigneTableau>).
   const lignesRef = useRef([]);
   lignesRef.current = lignes;
+
+  // Imports (proformas / Excel) présents dans les lignes AFFICHÉES de la zone
+  // filtrée : répond à « quelles proformas ont été intégrées dans cette
+  // zone ? » sans requête de plus. ⚠️ Calculé sur les lignes chargées : une
+  // recherche texte active peut en masquer une partie — l'encart suit ce que
+  // le tableau montre.
+  const importsZoneFiltree = useMemo(() => {
+    if (!zone) return [];
+    const parCle = new Map();
+    for (const l of lignes) {
+      if (l.source !== "proforma" && l.source !== "excel") continue;
+      const cle = `${l.source}|${l.sourceRef || ""}|${l.modeImport || ""}`;
+      const e = parCle.get(cle) || {
+        cle,
+        source: l.source,
+        sourceRef: l.sourceRef || "?",
+        deduction: l.modeImport === "deduction",
+        nb: 0,
+      };
+      e.nb += 1;
+      parCle.set(cle, e);
+    }
+    return [...parCle.values()].sort(
+      (a, b) =>
+        a.source.localeCompare(b.source) ||
+        String(a.sourceRef).localeCompare(String(b.sourceRef), "fr", {
+          numeric: true,
+        }),
+    );
+  }, [zone, lignes]);
 
   // Total de lignes PAR ZONE, pour afficher le NL en « 3/13 ». On prend le
   // max(nb de lignes chargées, plus grand ordre) : identique quand la zone est
@@ -1481,6 +1512,33 @@ const AdminBipagesScreen = () => {
               choisit la zone AVANT d'importer, au lieu de la deviner dans le
               nom du fichier ou l'observation. Cet écran reste celui de la
               consultation et de la correction des lignes. */}
+
+          {/* Imports intégrés sur la zone filtrée (demande client du
+              08/12/2026) : les n° de proformas et fichiers Excel qui
+              composent son comptage, visibles sans ouvrir la fenêtre
+              d'import. */}
+          {!modeEcarts && zone && importsZoneFiltree.length > 0 && (
+            <div className="bipages-imports-zone">
+              <HiDocumentText aria-hidden="true" />
+              <span>
+                Intégré sur <b>{zone}</b>
+                {type ? ` (${nomEmplacement(type)})` : ""} :
+              </span>
+              {importsZoneFiltree.map((i) => (
+                <span
+                  key={i.cle}
+                  className={`bipages-import-badge${i.deduction ? " deduction" : ""}`}
+                  title={`${i.nb} ligne${i.nb > 1 ? "s" : ""}${
+                    i.deduction ? " — importé en déduction" : ""
+                  }`}
+                >
+                  {i.source === "proforma" ? "Proforma" : "Excel"}{" "}
+                  {i.sourceRef}
+                  {i.deduction ? " −" : ""}
+                </span>
+              ))}
+            </div>
+          )}
 
           {msg ? <div className="bipages-msg">{msg}</div> : null}
 

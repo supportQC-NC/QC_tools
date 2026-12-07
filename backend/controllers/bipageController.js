@@ -47,6 +47,8 @@ import {
   getProformasEligibles,
   detailsProformas,
   importsProformaParSession,
+  importsSession,
+  supprimerImports,
   lignesImportProforma,
   importerProformas,
   previsualiserImportProformas,
@@ -3159,6 +3161,109 @@ const getStatsProformasZones = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    TOUS les imports (proformas / Excel) de l'inventaire actif, une
+ *          entrée par document × zone × mode, avec le client des proformas.
+ *          Alimente la section « Imports » de l'écran Danger — et répond à
+ *          « quelles proformas ont été intégrées dans cette zone ? ».
+ * @route   GET /api/bipages/:entrepriseId/imports
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const listImportsBipage = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("_id nom");
+  if (!session) {
+    return res.json({ active: false, imports: [] });
+  }
+
+  const imports = await importsSession(session._id);
+
+  // Client (n° + nom) des proformas : lisible dans la liste sans ouvrir l'ERP.
+  const numfacts = [
+    ...new Set(
+      imports
+        .filter((i) => i.source === "proforma" && i.sourceRef)
+        .map((i) => i.sourceRef),
+    ),
+  ];
+  const details = await detailsProformas(req.entreprise, numfacts);
+  for (const imp of imports) {
+    const d = imp.source === "proforma" ? details.get(imp.sourceRef) : null;
+    imp.tiers = d?.tiers ?? null;
+    imp.nomClient = d?.nomClient || "";
+  }
+
+  res.json({
+    active: true,
+    session: { _id: session._id, nom: session.nom },
+    imports,
+  });
+});
+
+/**
+ * @desc    SUPPRESSION d'imports (proforma / Excel) — écran Danger.
+ *          Body : { references: ["proforma 1234567 A_1_MAGASIN", …] } pour des
+ *          imports précis, OU { zoneCode, zoneType } pour TOUS les imports de
+ *          la zone. Les lignes sont retirées du Détail des bipages et du
+ *          calcul des écarts ; la fiche groupée de chaque zone touchée est
+ *          régénérée (supprimée s'il ne reste plus d'import) et repasse « À
+ *          imprimer » sans impression automatique. Les bipages collecteur de
+ *          la zone ne sont jamais touchés.
+ * @route   DELETE /api/bipages/:entrepriseId/imports
+ * @access  Private (SUPER-admin)
+ */
+const supprimerImportsBipage = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  });
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif : rien à supprimer.");
+  }
+
+  let references = Array.isArray(req.body?.references)
+    ? req.body.references.map((r) => String(r || "").trim()).filter(Boolean)
+    : [];
+
+  // Mode « toute la zone » : les références sont retrouvées depuis la liste
+  // des imports — jamais par regex sur un code saisi.
+  const zoneCode = String(req.body?.zoneCode || "").trim();
+  if (!references.length && zoneCode) {
+    const zoneType = String(req.body?.zoneType || "").trim();
+    const imports = await importsSession(session._id);
+    references = imports
+      .filter((i) => i.zoneCode === zoneCode && i.zoneType === zoneType)
+      .map((i) => i.reference);
+  }
+  if (!references.length) {
+    res.status(400);
+    throw new Error(
+      "Aucun import à supprimer : précisez des références ou une zone qui en porte.",
+    );
+  }
+
+  const { supprimees, zones } = await supprimerImports({
+    entreprise: req.entreprise,
+    session,
+    references,
+  });
+
+  const nomsZones = zones
+    .map((z) => `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""}`)
+    .join(", ");
+  res.json({
+    message:
+      `${references.length} import(s) supprimé(s) — ${supprimees} ligne(s) retirée(s) du comptage` +
+      `${nomsZones ? ` sur ${nomsZones}` : ""}. ` +
+      "Les fiches de contrôle des zones touchées ont été régénérées (à réimprimer depuis l'écran Fiches de contrôle).",
+    supprimees,
+    zones,
+  });
+});
+
+/**
  * @desc    Fiche de contrôle PDF d'UNE proforma importée sur l'inventaire
  *          actif : mêmes colonnes et même rendu que les fiches de contrôle du
  *          watcher (construireLignes + ecrirePDF), mais les lignes viennent des
@@ -3236,6 +3341,8 @@ export {
   getBipages,
   getStatsZonesRetouchees,
   getStatsProformasZones,
+  listImportsBipage,
+  supprimerImportsBipage,
   ficheProformaImportee,
   exportEcartsBipage,
   getContexteControle,

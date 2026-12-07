@@ -528,6 +528,43 @@
   color: var(--admin-text-secondary);
 }
 
+/* Filtre instantané de la liste des proformas (n° client, nom, n° doc). */
+.icz-filtre-rapide {
+  margin-left: 0.6rem;
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 340px;
+  background: var(--admin-bg-tertiary);
+  color: var(--admin-text-primary);
+  border: 1px solid var(--admin-border);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+/* Proformas déjà intégrées sur LA zone de destination (badges). */
+.icz-zone-importees {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.45rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--admin-border);
+  border-radius: 8px;
+  background: var(--admin-bg-tertiary);
+  font-size: 0.8rem;
+  max-height: 96px;
+  overflow-y: auto;
+}
+.icz-zone-importees-titre {
+  color: var(--admin-text-secondary);
+  margin-right: 0.25rem;
+}
+.icz-zone-importees .icz-badge-zone {
+  margin-left: 0;
+}
+
 /* Badge zone/date d'une proforma déjà importée. */
 .icz-badge-zone {
   display: inline-block;

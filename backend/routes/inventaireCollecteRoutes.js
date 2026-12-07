@@ -19,6 +19,8 @@ import {
   updateObservationCollecte,
   supprimerBipageCollecte,
   setMiseAZeroCollecte,
+  getLignesBipageCollecte,
+  lignesActionCollecte,
   getCatalogueOffline,
   depotHorsLigne,
 } from "../controllers/inventaireCollecteController.js";
@@ -94,6 +96,20 @@ router
     checkModuleAccess("inventaire", "write"),
     setMiseAZeroCollecte,
   );
+// Lignes d'un bipage (écran Danger : « dérouler » avant d'agir) — lecture.
+router
+  .route("/suivi-bipage/:entrepriseId/:id/lignes")
+  .get(
+    protect,
+    checkEntrepriseAccess,
+    checkModuleAccess("inventaire", "read"),
+    getLignesBipageCollecte,
+  );
+// Action sur UNE PARTIE des lignes (supprimer / zero / retablir) : SUPER-admin
+// seulement, comme la suppression du bipage entier — la zone est recomposée.
+router
+  .route("/suivi-bipage/:entrepriseId/:id/lignes-action")
+  .post(protect, superAdmin, checkEntrepriseAccess, lignesActionCollecte);
 // ─── Mode HORS LIGNE du collecteur ─────────────────────────────────────────
 // Catalogue articles compact (image de la base, téléchargée avant de passer
 // hors ligne) + dépôt différé des zones bipées sans réseau.

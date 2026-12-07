@@ -9,27 +9,45 @@
 // Actions réunies ici (et nulle part ailleurs) :
 //   1. Annuler l'inventaire ACTIF (table rase de la session)        [Progression]
 //   2. Recommencer une zone (table rase du comptage d'UNE zone)     [Détail des bipages]
-//   3. Supprimer un bipage (lignes retirées du détail et des écarts)[Suivi bipage]
-//   4. Supprimer une fiche de contrôle (et son PDF)                 [Fiches de contrôle]
-//   5. Supprimer un bilan de clôture                                [Bilans]
-//   6. Supprimer un inventaire ARCHIVÉ (cascade complète)           [Progression + Localisation]
+//   3. Supprimer un bipage, ou UNE PARTIE de ses lignes (déroulé,
+//      cases à cocher — 08/12/2026)                                 [Suivi bipage]
+//   4. Supprimer un IMPORT proforma / Excel (un document précis sur une zone,
+//      ou tous les imports d'une zone) — ajouté le 08/12/2026
+//   5. Supprimer une fiche de contrôle (et son PDF)                 [Fiches de contrôle]
+//   6. Supprimer un bilan de clôture                                [Bilans]
+//   7. Supprimer un inventaire ARCHIVÉ (cascade complète)           [Progression + Localisation]
 //
-// Restent sur leurs écrans (ce ne sont PAS des suppressions) : la mise à 0
-// d'un bipage (réversible), la neutralisation de zone (réversible), la purge
-// d'AFFICHAGE des corrections d'écarts (trace conservée), la correction/
-// suppression d'une ligne d'ajout contrôle (correction immédiate de SA saisie,
-// même logique que la suppression de ligne sur le collecteur).
+// Bipages et imports sont présentés dans UNE vue « Comptages par zone »
+// (08/12/2026, demande client) : chaque zone liste tout ce qui compose son
+// comptage avec sa provenance — bipage collecteur normal, ajout (complément
+// d'un second passage), import proforma ou Excel (comptage / déduction).
+//
+// La MISE À 0 (réversible) vit sur l'écran Suivi bipage ET ici — par bipage
+// entier (flag `miseAZero` de la collecte) et, dans le déroulé, PAR LIGNE
+// (`quantiteOrigine` conservée sur la ligne, action « Rétablir ») — ce n'est
+// pas une suppression, la modale le dit et le mot à retaper reste exigé.
+//
+// Restent sur leurs écrans (ce ne sont PAS des suppressions) : la
+// neutralisation de zone (réversible), la purge d'AFFICHAGE des corrections
+// d'écarts (trace conservée), la correction/suppression d'une ligne d'ajout
+// contrôle (correction immédiate de SA saisie, même logique que la suppression
+// de ligne sur le collecteur).
 //
 // Chaque action exige de RETAPER un mot (trigramme, code de zone…) — pas de
 // window.confirm cliquable à l'aveugle.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   HiShieldExclamation,
   HiTrash,
   HiExclamation,
   HiRefresh,
+  HiMinusCircle,
+  HiReply,
+  HiDocumentText,
+  HiChevronDown,
+  HiChevronRight,
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
@@ -45,8 +63,15 @@ import {
 import {
   useGetSuiviBipageQuery,
   useSupprimerBipageMutation,
+  useSetMiseAZeroBipageMutation,
+  useGetLignesBipageQuery,
+  useLignesActionBipageMutation,
 } from "../../slices/inventaireCollecteApiSlice";
-import { useRecommencerZoneMutation } from "../../slices/bipageApiSlice";
+import {
+  useRecommencerZoneMutation,
+  useGetImportsBipageQuery,
+  useSupprimerImportsBipageMutation,
+} from "../../slices/bipageApiSlice";
 import {
   useGetFichesQuery,
   useDeleteFicheMutation,
@@ -63,6 +88,208 @@ const fmtDate = (d) => {
   } catch {
     return "—";
   }
+};
+
+// Quantités au mètre : 3 décimales max, zéros de fin supprimés.
+const fmtQte = (n) => {
+  const v = Number(n) || 0;
+  return v.toFixed(3).replace(/\.?0+$/, "") || "0";
+};
+
+// Libellé d'un import : « Proforma 1234567 » ou « Excel comptage.xlsx »,
+// suffixé du mode déduction.
+const libelleImport = (i) =>
+  `${i.source === "proforma" ? "Proforma" : "Excel"} ${i.sourceRef || "?"}${
+    i.mode === "deduction" ? " (déduction)" : ""
+  }`;
+
+// ── Détail DÉROULÉ d'un bipage : ses lignes, avec actions PARTIELLES ───────
+// Cases à cocher + trois actions (supprimer / mettre à 0 / rétablir) sur la
+// sélection seulement — le reste du bipage n'est pas touché, la zone est
+// recomposée côté serveur. Les actions passent par la MÊME modale de
+// confirmation que le reste de l'écran (mot = code de zone).
+const DetailLignesBipage = ({
+  bipage,
+  data,
+  enChargement,
+  cochees,
+  setCochees,
+  occupe,
+  demander,
+  lancerAction,
+}) => {
+  const lignes = data?.lignes || [];
+  // Actions possibles : bipage déposé et non supprimé (mêmes règles que le
+  // serveur — un bipage en cours n'a pas encore déposé ses lignes).
+  const actionsPossibles = !bipage.annulee && bipage.status === "exporte";
+  const toutesCochees =
+    lignes.length > 0 && lignes.every((l) => cochees.includes(l._id));
+  const nbRetablissables = lignes.filter(
+    (l) => cochees.includes(l._id) && l.quantiteOrigine !== null,
+  ).length;
+
+  const cocher = (id) =>
+    setCochees((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id],
+    );
+
+  const confirmerAction = (action) => {
+    const n = cochees.length;
+    const libelles = {
+      supprimer: {
+        titre: `Supprimer ${n} ligne(s) du bipage de « ${bipage.zoneCode} »`,
+        pertes: [
+          `${n} ligne(s) retirée(s) du comptage, du détail et des écarts`,
+          "le reste du bipage est conservé, la zone est recomposée",
+        ],
+      },
+      zero: {
+        titre: `Mettre à 0 ${n} ligne(s) du bipage de « ${bipage.zoneCode} »`,
+        intro:
+          "Action RÉVERSIBLE (les quantités d'origine sont conservées) — elle va :",
+        pertes: [
+          `garder ${n} ligne(s) visibles avec une quantité NULLE`,
+          "recomposer la zone et régénérer sa fiche (à réimprimer)",
+        ],
+        verbe: "Mettre à 0",
+        reversible: true,
+      },
+      retablir: {
+        titre: `Rétablir ${nbRetablissables} ligne(s) du bipage de « ${bipage.zoneCode} »`,
+        intro: "Action RÉVERSIBLE — elle va :",
+        pertes: [
+          "rétablir la quantité d'origine des lignes cochées mises à 0",
+          "recomposer la zone et régénérer sa fiche (à réimprimer)",
+        ],
+        verbe: "Rétablir les quantités",
+        reversible: true,
+      },
+    };
+    demander({
+      ...libelles[action],
+      mot: bipage.zoneCode,
+      action: () => lancerAction(action),
+    });
+  };
+
+  if (enChargement || !data) {
+    return <p className="dz-vide">Chargement des lignes…</p>;
+  }
+  if (!lignes.length) {
+    return <p className="dz-vide">Ce bipage n'a aucune ligne.</p>;
+  }
+
+  return (
+    <div className="dz-lignes">
+      {actionsPossibles ? (
+        <div className="dz-lignes-actions">
+          <label className="dz-lignes-tout">
+            <input
+              type="checkbox"
+              checked={toutesCochees}
+              onChange={() =>
+                setCochees(toutesCochees ? [] : lignes.map((l) => l._id))
+              }
+            />
+            Tout cocher
+          </label>
+          <span className="dz-lignes-compteur">
+            {cochees.length} ligne{cochees.length > 1 ? "s" : ""} cochée
+            {cochees.length > 1 ? "s" : ""}
+          </span>
+          <button
+            type="button"
+            className="dz-btn-mini dz-btn-mini-warn"
+            disabled={occupe || !cochees.length}
+            title="Mettre les lignes cochées à 0 (réversible : la quantité d'origine est conservée)"
+            onClick={() => confirmerAction("zero")}
+          >
+            <HiMinusCircle aria-hidden="true" /> Mettre à 0…
+          </button>
+          <button
+            type="button"
+            className="dz-btn-mini dz-btn-mini-retablir"
+            disabled={occupe || !nbRetablissables}
+            title="Rétablir la quantité d'origine des lignes cochées mises à 0"
+            onClick={() => confirmerAction("retablir")}
+          >
+            <HiReply aria-hidden="true" /> Rétablir…
+          </button>
+          <button
+            type="button"
+            className="dz-btn-mini"
+            disabled={occupe || !cochees.length}
+            title="Supprimer les lignes cochées (le reste du bipage est conservé)"
+            onClick={() => confirmerAction("supprimer")}
+          >
+            <HiTrash aria-hidden="true" /> Supprimer…
+          </button>
+        </div>
+      ) : (
+        <p className="dz-vide">
+          {bipage.annulee
+            ? "Bipage supprimé : lignes en lecture seule."
+            : "Bipage encore en cours sur le collecteur : lignes en lecture seule jusqu'au dépôt."}
+        </p>
+      )}
+      <table className="dz-table dz-table-lignes">
+        <thead>
+          <tr>
+            <th aria-label="Sélection" />
+            <th>NL</th>
+            <th>Code bipé</th>
+            <th>NART</th>
+            <th>Désignation</th>
+            <th>Qté</th>
+            <th>Heure</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lignes.map((l) => (
+            <tr
+              key={l._id}
+              className={l.quantiteOrigine !== null ? "dz-ligne-zero" : ""}
+            >
+              <td>
+                {actionsPossibles && (
+                  <input
+                    type="checkbox"
+                    checked={cochees.includes(l._id)}
+                    onChange={() => cocher(l._id)}
+                  />
+                )}
+              </td>
+              <td>{l.n}</td>
+              <td className="dz-fichier">{l.codeScanne || l.gencod || "—"}</td>
+              <td className="dz-fichier">{l.nart || "—"}</td>
+              <td>
+                {l.designation || (l.isUnknown ? "Article non trouvé" : "—")}
+              </td>
+              <td>
+                {fmtQte(l.quantite)}
+                {l.quantiteOrigine !== null && (
+                  <span
+                    className="dz-badge-zero"
+                    title="Ligne mise à 0 — réversible via « Rétablir »"
+                  >
+                    origine {fmtQte(l.quantiteOrigine)}
+                  </span>
+                )}
+              </td>
+              <td>
+                {l.scannedAt
+                  ? new Date(l.scannedAt).toLocaleTimeString("fr-FR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 };
 
 const AdminDangerScreen = () => {
@@ -91,6 +318,11 @@ const AdminDangerScreen = () => {
   const { data: fichesData } = useGetFichesQuery(entrepriseId, {
     skip: !entrepriseId,
   });
+  // Imports proformas / Excel de l'inventaire actif (un par document × zone ×
+  // mode) : { active, imports }.
+  const { data: importsData } = useGetImportsBipageQuery(entrepriseId, {
+    skip: !entrepriseId,
+  });
   const bilans = bilansData?.bilans || [];
 
   const [annulerInventaire, { isLoading: annulation }] =
@@ -105,10 +337,19 @@ const AdminDangerScreen = () => {
     useDeleteBilanInventaireMutation();
   const [deleteSession, { isLoading: suppressionSession }] =
     useDeleteZoneSessionMutation();
+  const [setMiseAZero, { isLoading: miseAZeroEnCours }] =
+    useSetMiseAZeroBipageMutation();
+  const [supprimerImports, { isLoading: suppressionImports }] =
+    useSupprimerImportsBipageMutation();
+  const [lignesAction, { isLoading: actionLignesEnCours }] =
+    useLignesActionBipageMutation();
   const occupe =
     annulation ||
     recommencement ||
     suppressionBipage ||
+    miseAZeroEnCours ||
+    suppressionImports ||
+    actionLignesEnCours ||
     suppressionFiche ||
     suppressionBilan ||
     suppressionSession;
@@ -118,9 +359,26 @@ const AdminDangerScreen = () => {
   const [confirmation, setConfirmation] = useState(null);
   const [saisie, setSaisie] = useState("");
   const [message, setMessage] = useState(null); // { type: "ok"|"err", texte }
-  const [rechercheBipage, setRechercheBipage] = useState("");
+  const [rechercheComptage, setRechercheComptage] = useState("");
   const [rechercheFiche, setRechercheFiche] = useState("");
   const [zoneARecommencer, setZoneARecommencer] = useState("");
+  // Bipage DÉROULÉ (détail de ses lignes) + lignes cochées pour une action
+  // partielle (supprimer / mettre à 0 / rétablir). Un seul déroulé à la fois.
+  const [bipageDeroule, setBipageDeroule] = useState(null);
+  const [lignesCochees, setLignesCochees] = useState([]);
+
+  // Lignes du bipage déroulé — chargées à la demande, invalidées par les
+  // actions (le détail reflète la recomposition sans re-clic).
+  const { data: lignesData, isFetching: lignesEnChargement } =
+    useGetLignesBipageQuery(
+      { entrepriseId, id: bipageDeroule },
+      { skip: !entrepriseId || !bipageDeroule },
+    );
+
+  const derouler = (id) => {
+    setBipageDeroule((cur) => (cur === id ? null : id));
+    setLignesCochees([]);
+  };
 
   const demander = (conf) => {
     setSaisie("");
@@ -157,17 +415,6 @@ const AdminDangerScreen = () => {
     );
   }, [sessionActive]);
 
-  const bipagesFiltres = useMemo(() => {
-    const liste = suiviData?.bipages || [];
-    const q = rechercheBipage.trim().toLowerCase();
-    if (!q) return liste;
-    return liste.filter((b) =>
-      `${b.zoneCode} ${b.zoneType} ${b.agent?.nom || ""} ${b.user?.name || ""}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [suiviData, rechercheBipage]);
-
   const fichesFiltrees = useMemo(() => {
     const liste = fichesData?.fiches || [];
     const q = rechercheFiche.trim().toLowerCase();
@@ -178,6 +425,75 @@ const AdminDangerScreen = () => {
         .includes(q),
     );
   }, [fichesData, rechercheFiche]);
+
+  // ── Comptages PAR ZONE : bipages collecteur + imports réunis ───────────
+  // La question du terrain est « qu'est-ce qui compose le comptage de CETTE
+  // zone, et d'où vient chaque partie ? » — bipage normal, ajout (complément)
+  // ou import proforma/Excel. Une seule vue, groupée par zone, entrées
+  // chronologiques.
+  const imports = useMemo(() => importsData?.imports || [], [importsData]);
+  const comptagesParZone = useMemo(() => {
+    const q = rechercheComptage.trim().toLowerCase();
+    const groupes = new Map();
+    const pousser = (entree) => {
+      if (q && !entree.texteRecherche.toLowerCase().includes(q)) return;
+      const cle = `${entree.zoneCode}||${entree.zoneType || ""}`;
+      let g = groupes.get(cle);
+      if (!g) {
+        g = {
+          cle,
+          zoneCode: entree.zoneCode,
+          zoneType: entree.zoneType || "",
+          entrees: [],
+          nbBipages: 0,
+          nbImports: 0,
+        };
+        groupes.set(cle, g);
+      }
+      g.entrees.push(entree);
+      if (entree.genre === "import") g.nbImports += 1;
+      else g.nbBipages += 1;
+    };
+    for (const b of suiviData?.bipages || []) {
+      pousser({
+        genre: "bipage",
+        id: b._id,
+        zoneCode: b.zoneCode,
+        zoneType: b.zoneType || "",
+        bipage: b,
+        // Le suivi mappe exportedAt → finAt et createdAt → debutAt.
+        date: b.finAt || b.debutAt,
+        texteRecherche: `${b.zoneCode} ${b.zoneType || ""} ${b.agent?.nom || ""}`,
+      });
+    }
+    for (const i of imports) {
+      pousser({
+        genre: "import",
+        id: `${i.reference}|${i.zoneCode}|${i.zoneType}|${i.mode}`,
+        zoneCode: i.zoneCode,
+        zoneType: i.zoneType || "",
+        imp: i,
+        date: i.at,
+        texteRecherche: `${i.zoneCode} ${i.zoneType || ""} ${i.sourceRef} ${
+          i.tiers ?? ""
+        } ${i.nomClient || ""} ${i.agentNom || ""} proforma excel`,
+      });
+    }
+    const liste = [...groupes.values()];
+    for (const g of liste) {
+      g.entrees.sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+    }
+    liste.sort(
+      (a, b) =>
+        a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }) ||
+        a.zoneType.localeCompare(b.zoneType),
+    );
+    return liste;
+  }, [suiviData, imports, rechercheComptage]);
+  const totalComptages = comptagesParZone.reduce(
+    (s, g) => s + g.entrees.length,
+    0,
+  );
 
   const historiqueArchives = useMemo(
     () =>
@@ -326,76 +642,328 @@ const AdminDangerScreen = () => {
             )}
           </section>
 
-          {/* ── 2 · Bipages ──────────────────────────────────────────── */}
+          {/* ── 2 · Comptages par zone (bipages collecteur + imports) ── */}
           <section className="dz-section">
-            <h2>Bipages de l'inventaire actif</h2>
+            <h2>Comptages de l'inventaire actif — par zone</h2>
             <p>
-              Supprimer un bipage retire ses lignes du Détail des bipages et du
-              calcul des écarts, puis recompose la zone. (La mise à 0
-              — réversible — reste sur l'écran Suivi bipage.)
+              Tout ce qui compose le comptage de chaque zone, avec sa
+              provenance : <b>bipage collecteur</b> (normal ou ajout d'un
+              second passage) et <b>import</b> (proforma ou fichier Excel,
+              comptage ou déduction). Déroulez un bipage pour n'agir que sur
+              une partie de ses lignes. Supprimer un comptage recompose la
+              zone et régénère sa fiche (à réimprimer depuis l'écran Fiches de
+              contrôle) ; la mise à 0 — <strong>réversible</strong> — conserve
+              les lignes avec une quantité nulle.
             </p>
             <input
               className="dz-recherche"
-              placeholder="Filtrer par zone ou agent…"
-              value={rechercheBipage}
-              onChange={(e) => setRechercheBipage(e.target.value)}
+              placeholder="Filtrer par zone, agent, n° proforma, client…"
+              value={rechercheComptage}
+              onChange={(e) => setRechercheComptage(e.target.value)}
             />
-            {!bipagesFiltres.length ? (
-              <p className="dz-vide">Aucun bipage.</p>
+            {!totalComptages ? (
+              <p className="dz-vide">
+                {rechercheComptage.trim()
+                  ? "Aucun comptage ne correspond au filtre."
+                  : "Aucun comptage sur l'inventaire actif."}
+              </p>
             ) : (
               <table className="dz-table">
                 <thead>
                   <tr>
-                    <th>Zone</th>
-                    <th>Agent</th>
+                    <th>Provenance</th>
+                    <th>Agent / vendeur</th>
                     <th>Articles</th>
                     <th>Unités</th>
-                    <th>Déposé le</th>
-                    <th aria-label="Action" />
+                    <th>Date</th>
+                    <th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
-                  {bipagesFiltres.map((b) => (
-                    <tr key={b._id}>
-                      <td>
-                        {b.zoneCode}
-                        {b.zoneType ? ` · ${b.zoneType}` : ""}
-                        {b.estComplement ? " (complément)" : ""}
-                        {b.miseAZero ? " (mis à 0)" : ""}
-                      </td>
-                      <td>{b.agent?.nom || b.user?.name || "—"}</td>
-                      <td>{b.totalArticles ?? "—"}</td>
-                      <td>{b.totalQuantite ?? "—"}</td>
-                      <td>{fmtDate(b.exportedAt || b.updatedAt)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="dz-btn-mini"
-                          title="Supprimer ce bipage"
-                          disabled={occupe}
-                          onClick={() =>
-                            demander({
-                              titre: `Supprimer le bipage de « ${b.zoneCode} »${
-                                b.agent?.nom ? ` (${b.agent.nom})` : ""
-                              }`,
-                              pertes: [
-                                `${b.totalArticles ?? "?"} ligne(s) retirée(s) du détail et des écarts`,
-                                "la zone est recomposée sans ce bipage",
-                              ],
-                              mot: b.zoneCode,
-                              action: async () => {
-                                await supprimerBipage({
-                                  entrepriseId,
-                                  id: b._id,
-                                }).unwrap();
-                              },
-                            })
-                          }
-                        >
-                          <HiTrash aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
+                  {comptagesParZone.map((g) => (
+                    <Fragment key={g.cle}>
+                      {/* En-tête de zone : composition + suppression de TOUS
+                          ses imports en une action. */}
+                      <tr className="dz-zone-row">
+                        <td colSpan={5}>
+                          Zone <b>{g.zoneCode}</b>
+                          {g.zoneType ? ` (${g.zoneType})` : ""} —{" "}
+                          {g.nbBipages} bipage{g.nbBipages > 1 ? "s" : ""}{" "}
+                          collecteur · {g.nbImports} import
+                          {g.nbImports > 1 ? "s" : ""}
+                        </td>
+                        <td className="dz-cell-actions">
+                          {g.nbImports > 0 && (
+                            <button
+                              type="button"
+                              className="dz-btn-mini"
+                              title={`Supprimer les ${g.nbImports} import(s) de cette zone (les bipages collecteur sont conservés)`}
+                              disabled={occupe}
+                              onClick={() =>
+                                demander({
+                                  titre: `Supprimer les ${g.nbImports} import(s) de la zone « ${g.zoneCode} »${
+                                    g.zoneType ? ` (${g.zoneType})` : ""
+                                  }`,
+                                  pertes: [
+                                    "toutes les lignes importées (proformas et Excel, ajouts et déductions) de cette zone",
+                                    "la fiche de contrôle des imports de la zone (régénérée ou retirée)",
+                                    "les bipages collecteur de la zone sont conservés",
+                                  ],
+                                  mot: g.zoneCode,
+                                  action: async () => {
+                                    await supprimerImports({
+                                      entrepriseId,
+                                      zoneCode: g.zoneCode,
+                                      zoneType: g.zoneType,
+                                    }).unwrap();
+                                  },
+                                })
+                              }
+                            >
+                              <HiTrash aria-hidden="true" /> imports
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+
+                      {g.entrees.map((e) =>
+                        e.genre === "bipage" ? (
+                          <Fragment key={e.id}>
+                            <tr
+                              className={
+                                bipageDeroule === e.bipage._id
+                                  ? "dz-tr-ouvert"
+                                  : ""
+                              }
+                            >
+                              <td>
+                                <button
+                                  type="button"
+                                  className="dz-btn-derouler"
+                                  title="Dérouler les lignes de ce bipage"
+                                  aria-expanded={bipageDeroule === e.bipage._id}
+                                  onClick={() => derouler(e.bipage._id)}
+                                >
+                                  {bipageDeroule === e.bipage._id ? (
+                                    <HiChevronDown aria-hidden="true" />
+                                  ) : (
+                                    <HiChevronRight aria-hidden="true" />
+                                  )}
+                                </button>
+                                <span
+                                  className={`dz-prov dz-prov-bipage${
+                                    e.bipage.estComplement
+                                      ? " dz-prov-ajout"
+                                      : ""
+                                  }`}
+                                >
+                                  {e.bipage.estComplement
+                                    ? "Ajout collecteur"
+                                    : "Bipage collecteur"}
+                                </span>
+                                {e.bipage.status !== "exporte" && (
+                                  <span className="dz-badge-annule">
+                                    en cours
+                                  </span>
+                                )}
+                                {e.bipage.miseAZero && !e.bipage.annulee && (
+                                  <span className="dz-badge-zero">mis à 0</span>
+                                )}
+                              </td>
+                              <td>{e.bipage.agent?.nom || "—"}</td>
+                              <td>{e.bipage.totalArticles ?? "—"}</td>
+                              <td>{fmtQte(e.bipage.totalQuantite ?? 0)}</td>
+                              <td>{fmtDate(e.date)}</td>
+                              <td className="dz-cell-actions">
+                                {e.bipage.annulee ? (
+                                  <span className="dz-badge-annule">
+                                    supprimé
+                                  </span>
+                                ) : (
+                                  <>
+                                    {/* Mise à 0 (réversible) : seulement un
+                                        bipage DÉPOSÉ — un bipage en cours n'a
+                                        pas encore de lignes. */}
+                                    {e.bipage.status === "exporte" && (
+                                      <button
+                                        type="button"
+                                        className={`dz-btn-mini dz-btn-mini-warn${
+                                          e.bipage.miseAZero
+                                            ? " dz-btn-mini-retablir"
+                                            : ""
+                                        }`}
+                                        title={
+                                          e.bipage.miseAZero
+                                            ? "Annuler la mise à 0 : rétablir les quantités d'origine"
+                                            : "Mettre ce bipage à 0 (réversible) : lignes conservées, quantités nulles"
+                                        }
+                                        disabled={occupe}
+                                        onClick={() =>
+                                          demander({
+                                            titre: e.bipage.miseAZero
+                                              ? `Rétablir le bipage de « ${e.bipage.zoneCode} »${
+                                                  e.bipage.agent?.nom
+                                                    ? ` (${e.bipage.agent.nom})`
+                                                    : ""
+                                                }`
+                                              : `Mettre à 0 le bipage de « ${e.bipage.zoneCode} »${
+                                                  e.bipage.agent?.nom
+                                                    ? ` (${e.bipage.agent.nom})`
+                                                    : ""
+                                                }`,
+                                            intro: e.bipage.miseAZero
+                                              ? "Action RÉVERSIBLE — elle va :"
+                                              : "Action RÉVERSIBLE (les quantités d'origine sont conservées) — elle va :",
+                                            pertes: e.bipage.miseAZero
+                                              ? [
+                                                  "rétablir les quantités d'origine de ce bipage",
+                                                  "recomposer la zone et régénérer sa fiche (à réimprimer)",
+                                                ]
+                                              : [
+                                                  "garder ses lignes visibles avec une quantité NULLE",
+                                                  "recomposer la zone et régénérer sa fiche (à réimprimer)",
+                                                ],
+                                            mot: e.bipage.zoneCode,
+                                            verbe: e.bipage.miseAZero
+                                              ? "Rétablir les quantités"
+                                              : "Mettre à 0",
+                                            reversible: true,
+                                            action: async () => {
+                                              await setMiseAZero({
+                                                entrepriseId,
+                                                id: e.bipage._id,
+                                                actif: !e.bipage.miseAZero,
+                                              }).unwrap();
+                                            },
+                                          })
+                                        }
+                                      >
+                                        {e.bipage.miseAZero ? (
+                                          <HiReply aria-hidden="true" />
+                                        ) : (
+                                          <HiMinusCircle aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="dz-btn-mini"
+                                      title="Supprimer ce bipage entier"
+                                      disabled={occupe}
+                                      onClick={() =>
+                                        demander({
+                                          titre: `Supprimer le bipage de « ${e.bipage.zoneCode} »${
+                                            e.bipage.agent?.nom
+                                              ? ` (${e.bipage.agent.nom})`
+                                              : ""
+                                          }`,
+                                          pertes: [
+                                            `${e.bipage.totalArticles ?? "?"} ligne(s) retirée(s) du détail et des écarts`,
+                                            "la zone est recomposée sans ce bipage",
+                                          ],
+                                          mot: e.bipage.zoneCode,
+                                          action: async () => {
+                                            await supprimerBipage({
+                                              entrepriseId,
+                                              id: e.bipage._id,
+                                            }).unwrap();
+                                          },
+                                        })
+                                      }
+                                    >
+                                      <HiTrash aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+
+                            {/* Détail DÉROULÉ : les lignes du bipage, avec
+                                actions sur une PARTIE seulement (cases à
+                                cocher). */}
+                            {bipageDeroule === e.bipage._id && (
+                              <tr className="dz-tr-lignes">
+                                <td colSpan={6}>
+                                  <DetailLignesBipage
+                                    bipage={e.bipage}
+                                    data={lignesData}
+                                    enChargement={lignesEnChargement}
+                                    cochees={lignesCochees}
+                                    setCochees={setLignesCochees}
+                                    occupe={occupe}
+                                    demander={demander}
+                                    lancerAction={async (action) => {
+                                      await lignesAction({
+                                        entrepriseId,
+                                        id: e.bipage._id,
+                                        ligneIds: lignesCochees,
+                                        action,
+                                      }).unwrap();
+                                      setLignesCochees([]);
+                                    }}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        ) : (
+                          <tr key={e.id}>
+                            <td>
+                              <span className="dz-prov dz-prov-import">
+                                <HiDocumentText
+                                  aria-hidden="true"
+                                  className="dz-ico-doc"
+                                />{" "}
+                                {libelleImport(e.imp)}
+                              </span>
+                              {e.imp.source === "proforma" &&
+                                (`${e.imp.tiers ?? ""} ${e.imp.nomClient || ""}`.trim() ? (
+                                  <span className="dz-sous-ligne">
+                                    Client{" "}
+                                    {`${e.imp.tiers ?? ""} ${e.imp.nomClient || ""}`.trim()}
+                                  </span>
+                                ) : null)}
+                            </td>
+                            <td>{e.imp.agentNom || "—"}</td>
+                            <td>{e.imp.lignes}</td>
+                            <td
+                              className={
+                                e.imp.unites < 0 ? "dz-txt-neg" : ""
+                              }
+                            >
+                              {fmtQte(e.imp.unites)}
+                            </td>
+                            <td>{fmtDate(e.date)}</td>
+                            <td className="dz-cell-actions">
+                              <button
+                                type="button"
+                                className="dz-btn-mini"
+                                title="Supprimer cet import"
+                                disabled={occupe}
+                                onClick={() =>
+                                  demander({
+                                    titre: `Supprimer l'import « ${libelleImport(e.imp)} » de la zone « ${e.imp.zoneCode} »`,
+                                    pertes: [
+                                      `${e.imp.lignes} ligne(s) retirée(s) du détail et des écarts (${fmtQte(e.imp.unites)} unité(s))`,
+                                      "la fiche de contrôle des imports de la zone est régénérée (ou retirée s'il ne reste rien)",
+                                    ],
+                                    mot: e.imp.zoneCode,
+                                    action: async () => {
+                                      await supprimerImports({
+                                        entrepriseId,
+                                        references: [e.imp.reference],
+                                      }).unwrap();
+                                    },
+                                  })
+                                }
+                              >
+                                <HiTrash aria-hidden="true" />
+                              </button>
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -593,7 +1161,9 @@ const AdminDangerScreen = () => {
             <h3 className="dz-modale-titre">
               <HiExclamation aria-hidden="true" /> {confirmation.titre}
             </h3>
-            <p>Cette action va supprimer définitivement :</p>
+            <p>
+              {confirmation.intro || "Cette action va supprimer définitivement :"}
+            </p>
             <ul>
               {confirmation.pertes.map((p) => (
                 <li key={p}>{p}</li>
@@ -616,7 +1186,9 @@ const AdminDangerScreen = () => {
               </button>
               <button
                 type="button"
-                className="dz-btn-danger"
+                className={
+                  confirmation.reversible ? "dz-btn-warn" : "dz-btn-danger"
+                }
                 disabled={
                   occupe ||
                   saisie.trim().toUpperCase() !==
@@ -624,7 +1196,12 @@ const AdminDangerScreen = () => {
                 }
                 onClick={executer}
               >
-                <HiTrash aria-hidden="true" /> Supprimer définitivement
+                {confirmation.reversible ? (
+                  <HiMinusCircle aria-hidden="true" />
+                ) : (
+                  <HiTrash aria-hidden="true" />
+                )}{" "}
+                {confirmation.verbe || "Supprimer définitivement"}
               </button>
             </div>
           </div>
