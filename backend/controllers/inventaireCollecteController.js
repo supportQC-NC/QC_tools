@@ -1560,7 +1560,25 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
     isRenvoi,
     articleOriginal,
     bipId,
+    reponse,
   } = req.body;
+
+  // RÉPONSE COMPACTE OPT-IN (phase 06, 07/12/2026). Sans `reponse:"compacte"`
+  // dans le corps, la route renvoie EXACTEMENT le document complet historique
+  // — les collecteurs déployés ne changent rien (le champ était déjà ignoré
+  // par les versions antérieures du backend : une nouvelle app face à un
+  // ancien backend reçoit la réponse complète et la traite comme avant).
+  // En mode compact, la réponse se limite à { _id, status, totalArticles,
+  // totalQuantite, ligne, cumulee, rejoue, rev } : la taille ne dépend plus
+  // du nombre de lignes de la zone. `rev` expose le compteur `revision`
+  // (phase 06 BIS) : incrémenté par TOUTE écriture des lignes (bip ici,
+  // correction/suppression dans leurs routes), c'est LE détecteur de
+  // divergence de l'app — les totaux seuls laissent passer deux écritures qui
+  // se COMPENSENT (démontré au banc). ⚠️ Ne pas le remplacer par __v, qui
+  // n'est pas monotone (une correction de quantité par save() ne le bumpe
+  // pas — audit phase 06 §7). L'app garde les totaux en contrôle secondaire
+  // et se resynchronise par GET /:id à la moindre divergence.
+  const modeCompact = reponse === "compacte";
 
   // CHEMIN CHAUD (phase 03, 07/12/2026). L'ancien code relisait le document
   // COMPLET (toutes les lignes de la zone, hydratées en sous-documents
@@ -1599,8 +1617,26 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   // bipId déjà traité renvoie l'état courant SANS rien compter. Les versions
   // d'app sans bipId gardent le comportement historique.
   const idBip = String(bipId || "").trim();
-  if (idBip && (etat.derniersBipIds || []).includes(idBip)) {
+  // Réponse d'un REJEU : état courant, sans rien compter. En compact : forme
+  // légère sans ligne (l'app n'ajoute rien et vérifie ses totaux).
+  const repondreRejeu = async () => {
+    if (modeCompact) {
+      const cur = await InventaireCollecte.findById(req.params.id)
+        .select("status totalArticles totalQuantite revision")
+        .lean();
+      return res.json({
+        _id: cur._id,
+        status: cur.status,
+        totalArticles: cur.totalArticles,
+        totalQuantite: cur.totalQuantite,
+        rejoue: true,
+        rev: cur.revision,
+      });
+    }
     return res.json(await InventaireCollecte.findById(req.params.id).lean());
+  };
+  if (idBip && (etat.derniersBipIds || []).includes(idBip)) {
+    return repondreRejeu();
   }
 
   // Code réellement bipé, repli sur le gencod puis le NART pour les versions
@@ -1629,6 +1665,11 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   const maj = { $set: {}, $inc: {}, $push: {} };
   const options = { new: true, runValidators: true };
   let nouvelleLigne = false;
+  // _id de la ligne CIBLE (cumulée ou créée) : pour une création, il est
+  // généré ICI afin que la projection compacte puisse récupérer EXACTEMENT la
+  // ligne écrite par $elemMatch — jamais « la dernière du tableau », qui
+  // n'est pas garantie sous écritures concurrentes (exigence phase 06 §6).
+  let cibleLigneId = ligneExistante ? ligneExistante._id : null;
 
   if (ligneExistante) {
     // Cumul par $inc (et non $set de la valeur absolue) : deux bips
@@ -1650,7 +1691,9 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
     options.arrayFilters = [{ "l._id": ligneExistante._id }];
   } else {
     nouvelleLigne = true;
+    cibleLigneId = new InventaireCollecte.base.Types.ObjectId();
     maj.$push.lignes = {
+      _id: cibleLigneId,
       nart,
       gencod: gencod || "",
       codeScanne: brutScanne,
@@ -1676,20 +1719,78 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   if (nouvelleLigne || idBip) {
     maj.$inc.__v = 1;
   }
+  // Compteur de révision (phase 06 BIS) : TOUTE écriture des lignes compte —
+  // cumul inclus. Voir le modèle pour le pourquoi (détection de divergence de
+  // l'app, __v inapte).
+  maj.$inc.revision = 1;
   if (!Object.keys(maj.$push).length) delete maj.$push;
   if (!Object.keys(maj.$set).length) delete maj.$set;
 
-  // Mise à jour conditionnée au statut : si la zone vient d'être déposée par
-  // un autre chemin entre la lecture et l'écriture, on répond comme la
-  // pré-vérification — rien n'est écrit sur une collecte exportée.
+  // Mise à jour conditionnée au statut ET, depuis la phase 06, à l'ABSENCE du
+  // bipId : deux requêtes SIMULTANÉES portant le même bipId passaient toutes
+  // deux le contrôle de pré-lecture (fenêtre de quelques ms) et comptaient
+  // DEUX fois — le filtre `derniersBipIds: { $ne: idBip }` rend l'idempotence
+  // atomique : une seule écriture gagne, l'autre reçoit l'état courant,
+  // exactement comme un rejeu séquentiel (aucune règle métier changée).
+  const filtre = { _id: req.params.id, status: "en_cours" };
+  if (idBip) filtre.derniersBipIds = { $ne: idBip };
+
+  // Projection du MODE COMPACT : seuls le statut, les totaux, __v et LA ligne
+  // écrite (ciblée par son _id via $elemMatch) remontent de Mongo — le volume
+  // récupéré ne dépend plus de la taille de la zone. En mode complet : aucune
+  // projection, document entier comme toujours.
+  if (modeCompact) {
+    options.projection = {
+      status: 1,
+      entreprise: 1,
+      totalArticles: 1,
+      totalQuantite: 1,
+      revision: 1,
+      lignes: { $elemMatch: { _id: cibleLigneId } },
+    };
+  }
+
   const collecte = await InventaireCollecte.findOneAndUpdate(
-    { _id: req.params.id, status: "en_cours" },
+    filtre,
     maj,
     options,
   ).lean();
   if (!collecte) {
+    // Deux causes possibles de non-correspondance : zone déposée (règle
+    // historique, 400) ou bipId déjà inscrit par une requête concurrente
+    // (nouveau filtre) — on tranche par relecture et on répond comme un rejeu.
+    const verif = await InventaireCollecte.findById(req.params.id)
+      .select("status derniersBipIds")
+      .lean();
+    if (verif && verif.status === "en_cours" && idBip &&
+        (verif.derniersBipIds || []).includes(idBip)) {
+      return repondreRejeu();
+    }
     res.status(400);
     throw new Error("Cette zone est déjà déposée");
+  }
+
+  if (modeCompact) {
+    // Type "scan" : fréquent — débouncé côté client (identique au complet).
+    emitInventaireMaj(collecte.entreprise?._id || collecte.entreprise, "scan");
+    // La ligne écrite, exacte (cf. $elemMatch ci-dessus). Les totaux viennent
+    // des $inc — ils restent la source de vérité renvoyée à chaque bip, et le
+    // client compare SES totaux aux nôtres pour détecter toute modification
+    // concurrente (correction web…) et resynchroniser par GET /:id.
+    // (Le « filet » de réalignement du mode complet nécessite toutes les
+    // lignes : il ne s'applique qu'en mode complet — tout bip en mode complet
+    // ou toute correction/suppression (calculerTotaux) répare un document
+    // dont les compteurs auraient divergé par héritage.)
+    return res.json({
+      _id: collecte._id,
+      status: collecte.status,
+      totalArticles: collecte.totalArticles,
+      totalQuantite: collecte.totalQuantite,
+      ligne: (collecte.lignes && collecte.lignes[0]) || null,
+      cumulee: !nouvelleLigne,
+      rejoue: false,
+      rev: collecte.revision,
+    });
   }
 
   // Filet totaux : save() recalculait TOUT à chaque bip (calculerTotaux), ce
@@ -1745,6 +1846,16 @@ const updateLigneCollecte = asyncHandler(async (req, res) => {
 
   ligne.quantite = round3(quantite);
   collecte.calculerTotaux();
+  // Compteur de révision (phase 06 BIS) : sans lui, une correction qui en
+  // COMPENSE une autre est invisible de l'app en mode compact (les totaux ne
+  // bougent pas). Voir le modèle. ⚠️ Incrément ATOMIQUE ($inc envoyé par le
+  // save) et non `revision = lu + 1` : l'affectation écrase la valeur d'une
+  // écriture concurrente — démontré au banc (livraison 06, M1/M2 : jusqu'à
+  // 9 réutilisations sur 10 courses PUT∥PUT). Repli `= 1` quand le champ
+  // n'existe pas encore ($inc et $set du même chemin seraient en conflit ;
+  // l'app est alors de toute façon en repli totaux).
+  if (Number.isFinite(collecte.revision)) collecte.$inc("revision", 1);
+  else collecte.revision = 1;
   await collecte.save();
   emitInventaireMaj(collecte.entreprise?._id || collecte.entreprise, "scan");
 
@@ -1771,6 +1882,13 @@ const deleteLigneCollecte = asyncHandler(async (req, res) => {
 
   collecte.lignes.pull(ligneId);
   collecte.calculerTotaux();
+  // Compteur de révision (phase 06 BIS) — même raison que la correction :
+  // une suppression suivie d'un ajout de même quantité laisse les totaux
+  // intacts, seule la révision la rend visible de l'app. Incrément ATOMIQUE
+  // ($inc au save) : l'affectation `lu + 1` écrasait la valeur d'une écriture
+  // concurrente (banc livraison 06, M2/M3). Repli `= 1` si le champ manque.
+  if (Number.isFinite(collecte.revision)) collecte.$inc("revision", 1);
+  else collecte.revision = 1;
   await collecte.save();
   emitInventaireMaj(collecte.entreprise?._id || collecte.entreprise, "scan");
 
@@ -1913,6 +2031,14 @@ const effectuerDepot = async (
     );
   }
 
+  // RÉALIGNEMENT AU DÉPÔT (phase 06 BIS §2) : les compteurs stockés
+  // n'alimentent ni le .dat ni les écarts (toujours recalculés des lignes),
+  // mais le suivi bipage et le récap les AFFICHENT. Le mode compact du bip ne
+  // porte plus le filet de réalignement du mode complet : un document hérité
+  // de compteurs faux (ancienne course d'écritures) est donc réaligné ICI,
+  // une fois pour toutes — le doc complet est déjà en mémoire, même règle
+  // que calculerTotaux, aucune collecte ne se dépose avec des totaux faux.
+  collecte.calculerTotaux();
   collecte.status = "exporte";
   collecte.fichierExport = nomFichier;
   collecte.cheminExport = cheminFichier;
