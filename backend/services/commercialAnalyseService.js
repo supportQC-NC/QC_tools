@@ -158,15 +158,20 @@ const buildDetailIndex = async (entreprise) => {
     `[Commercial] Index detail ${dossier}: ${n} lignes retenues sur ${scanned} (${narts.length} articles) en ${Date.now() - t0}ms`,
   );
 
+  // Phase 05 SEXIES (07/12/2026) : `slice` et non `subarray` — la vue
+  // retenait les 7 buffers ENTIERS dimensionnés à `capacite` (recordCount de
+  // detail.dbf, ~6,4 M chez QC), soit ~250 Mo/société quel que soit n. La
+  // copie compacte libère l'excédent ; boucles consommatrices bornées par
+  // `idx.n` (vérifié) : résultats identiques.
   return {
     n,
-    ymd: ymd.subarray(0, n),
-    tiers: tiers.subarray(0, n),
-    ca: ca.subarray(0, n),
-    revient: revient.subarray(0, n),
-    qte: qte.subarray(0, n),
-    nartId: nartId.subarray(0, n),
-    factId: factId.subarray(0, n),
+    ymd: ymd.slice(0, n),
+    tiers: tiers.slice(0, n),
+    ca: ca.slice(0, n),
+    revient: revient.slice(0, n),
+    qte: qte.slice(0, n),
+    nartId: nartId.slice(0, n),
+    factId: factId.slice(0, n),
     narts,
     facts,
     anneeN: idxFact.anneeN,

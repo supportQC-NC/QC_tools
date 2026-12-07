@@ -496,16 +496,23 @@ const buildFactureIndex = async (entreprise) => {
     `[Commercial] Index facture ${dossier}: ${n} factures ${anneeN1}-${anneeN} + ${resas.length} réservations (scan ${scanned} en ${Date.now() - t0}ms)`,
   );
 
+  // Phase 05 SEXIES (07/12/2026) : `slice` (vraie copie compacte) et non
+  // `subarray` (vue qui RETIENT le buffer ENTIER alloué à `capacite` =
+  // recordCount, ~1,7 M chez QC pour n ≈ 455 k) — l'ArrayBuffer surdimensionné
+  // devient collectable dès la fin de cette fonction. `numfact`/`noms`
+  // étaient pire : renvoyés à PLEINE capacité (1,7 M slots). Tous les
+  // consommateurs bornent leurs boucles par `idx.n` (vérifié) : contenus et
+  // résultats strictement identiques.
   return {
     n,
-    ymd: ymd.subarray(0, n),
-    tiers: tiers.subarray(0, n),
-    repres: repres.subarray(0, n),
-    montant: montant.subarray(0, n),
-    factrev: factrev.subarray(0, n),
-    avoir: avoir.subarray(0, n),
-    numfact,
-    noms,
+    ymd: ymd.slice(0, n),
+    tiers: tiers.slice(0, n),
+    repres: repres.slice(0, n),
+    montant: montant.slice(0, n),
+    factrev: factrev.slice(0, n),
+    avoir: avoir.slice(0, n),
+    numfact: numfact.slice(0, n),
+    noms: noms.slice(0, n),
     resas,
     dernierAchat,
     dernieresFactures,

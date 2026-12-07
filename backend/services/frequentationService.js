@@ -186,12 +186,16 @@ const getFactureIndex = async (entreprise) => {
       }
     }
 
+    // Phase 05 SEXIES (07/12/2026) : colonnes COMPACTÉES à n (slice) — elles
+    // étaient conservées à pleine capacité (recordCount de facture.dbf,
+    // ~1,7 M chez QC pour n = les seules F/A, ~32 Mo retenus pour rien).
+    // L'unique boucle consommatrice est bornée par `n` (vérifié).
     const index = {
-      ymd: ymdArr,
-      minutes: minArr,
-      montant: montantArr,
-      typ: typArr,
-      tiers: tiersArr,
+      ymd: ymdArr.slice(0, n),
+      minutes: minArr.slice(0, n),
+      montant: montantArr.slice(0, n),
+      typ: typArr.slice(0, n),
+      tiers: tiersArr.slice(0, n),
       n,
       scanned,
       loadMs: Date.now() - t0,

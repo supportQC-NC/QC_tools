@@ -16,6 +16,7 @@ import {
   demarrerSondeEventLoop,
   chronoInventaire,
 } from "./services/instrumentationInventaireService.js";
+import { demarrerInstrumentationMemoire } from "./services/instrumentationMemoireService.js";
 
 // Import des routes
 import userRoutes from "./routes/userRoutes.js";
@@ -411,6 +412,9 @@ server.listen(PORT, () => {
   // les gels du process — un tour de boucle > 250 ms met TOUS les collecteurs
   // en attente en même temps. Passif, ~0 coût.
   demarrerSondeEventLoop();
+  // Photo mémoire agrégée [InstrMem] toutes les 5 min (phase 05 SEXIES) :
+  // rss/heap + nb d'entrées par cache — aucun parcours d'objets, aucun GC.
+  demarrerInstrumentationMemoire();
 
   // Surveillance .DAT + impression des fiches de contrôle.
   // Elle ne doit tourner QUE là où sont l'imprimante ET le Rcommun :
