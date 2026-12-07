@@ -18,6 +18,7 @@ import {
   sanitizeName,
   construireLignes,
   ecrirePDF,
+  referenceImportsZone,
 } from "../services/ficheControleService.js";
 import { fmtQteDat } from "../utils/qteDat.js";
 import { emitInventaireMaj } from "../socket/inventaireEvents.js";
@@ -1814,6 +1815,150 @@ const ajouterLigneBipage = asyncHandler(async (req, res) => {
   res.status(201).json(ligne);
 });
 
+/**
+ * @desc    Ajout de PLUSIEURS lignes à la main dans la zone filtrée
+ *          (08/12/2026) : « NART1 / qté, NART2 / qté… » saisis d'un bloc —
+ *          ajouter ligne à ligne prenait trop de temps. Mêmes règles que
+ *          l'ajout unitaire (zone du filtre, résolution NART, source
+ *          « manuel », NART inconnu accepté) ; les lignes invalides sont
+ *          RENVOYÉES en erreurs, les valides sont créées quand même.
+ * @route   POST /api/bipages/:entrepriseId/lignes
+ * @body    { zoneCode, zoneType, observation?, lignes: [{ nart, qte }] }
+ * @access  Private (module bipage, write)
+ */
+const LIGNES_MANUELLES_MAX = 200;
+const ajouterLignesBipage = asyncHandler(async (req, res) => {
+  const entreprise = req.entreprise;
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  });
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+
+  const zoneCode = String(req.body.zoneCode || "").trim();
+  const zoneType = String(req.body.zoneType || "").trim();
+  // Observation COMMUNE au lot (facultative) : la saisie par ligne n'aurait
+  // pas de sens dans un collage en masse.
+  const observation = String(req.body.observation || "").trim();
+  if (!zoneCode || !zoneType) {
+    res.status(400);
+    throw new Error(
+      "Zone et emplacement obligatoires : filtrez d'abord l'écran sur une zone.",
+    );
+  }
+  const zone = (session.zones || []).find(
+    (z) => z.code === zoneCode && String(z.type || "").trim() === zoneType,
+  );
+  if (!zone) {
+    res.status(400);
+    throw new Error(
+      `Zone ${zoneCode} (${zoneType}) absente de cet inventaire.`,
+    );
+  }
+
+  const brut = Array.isArray(req.body.lignes) ? req.body.lignes : [];
+  if (!brut.length) {
+    res.status(400);
+    throw new Error("Aucune ligne à ajouter.");
+  }
+  if (brut.length > LIGNES_MANUELLES_MAX) {
+    res.status(400);
+    throw new Error(
+      `${brut.length} lignes : maximum ${LIGNES_MANUELLES_MAX} par ajout — découpez en plusieurs lots.`,
+    );
+  }
+
+  // Validation ligne à ligne : les invalides sortent en erreurs (numérotées
+  // comme la saisie), les valides sont créées — on ne jette pas un lot entier
+  // pour une faute de frappe.
+  const valides = [];
+  const erreurs = [];
+  brut.forEach((l, i) => {
+    const nart = String(l?.nart || "").trim();
+    const qte = Number(l?.qte);
+    if (!nart) {
+      erreurs.push({ ligne: i + 1, nart: "", message: "NART manquant" });
+    } else if (!Number.isFinite(qte) || qte === 0) {
+      // 0 refusé ; le négatif reste permis (convention des déductions).
+      erreurs.push({ ligne: i + 1, nart, message: "quantité invalide" });
+    } else {
+      valides.push({ nart, qte });
+    }
+  });
+  if (!valides.length) {
+    res.status(400);
+    throw new Error(
+      `Aucune ligne valide (${erreurs.length} en erreur : ${erreurs
+        .slice(0, 5)
+        .map((e) => `l.${e.ligne} ${e.message}`)
+        .join(", ")}${erreurs.length > 5 ? "…" : ""}).`,
+    );
+  }
+
+  // Les lignes se rangent à la suite de celles de la zone, dans l'ordre saisi.
+  const derniere = await LigneBipage.findOne({
+    session: session._id,
+    zoneCode,
+    zoneType,
+  })
+    .sort({ ordre: -1 })
+    .select("ordre")
+    .lean();
+  let ordre = Number(derniere?.ordre) || 0;
+
+  const agentNom = nomUtilisateur(req.user);
+  const docs = [];
+  let nonTrouves = 0;
+  for (const l of valides) {
+    // Même résolution que l'ajout unitaire et la correction de NART.
+    let record = null;
+    try {
+      record = await articleCacheService.findByNart(entreprise, l.nart);
+    } catch {
+      record = null;
+    }
+    if (!record) nonTrouves += 1;
+    ordre += 1;
+    docs.push({
+      entreprise: entreprise._id,
+      session: session._id,
+      datFileName: "",
+      zoneCode,
+      zoneType,
+      ordre,
+      eanArticle: l.nart,
+      codeScanne: l.nart,
+      qteScan: l.qte,
+      nart: l.nart,
+      observation,
+      designation: record
+        ? (record.DESIGN || "").trim()
+        : "Article non trouvé",
+      gencod: record ? (record.GENCOD || "").trim() : "",
+      stock: record ? articleCacheService.calculateStockTotal(record) : null,
+      found: !!record,
+      source: "manuel",
+      sourceRef: "",
+      agentNom,
+    });
+  }
+  await LigneBipage.insertMany(docs);
+
+  emitInventaireMaj(entreprise._id, "scan");
+  res.status(201).json({
+    message:
+      `${docs.length} ligne(s) ajoutée(s) dans ${zoneCode} (${zoneType})` +
+      `${nonTrouves ? `, dont ${nonTrouves} article(s) non trouvé(s)` : ""}` +
+      `${erreurs.length ? ` — ${erreurs.length} ligne(s) ignorée(s)` : ""}.`,
+    creees: docs.length,
+    nonTrouves,
+    erreurs,
+  });
+});
+
 // ─── Ajout contrôle inventaire ──────────────────────────────────────────────
 // Écran dédié (18/11/2026) : au CONTRÔLE d'une zone, on découvre des bipages
 // oubliés — on les saisit ici (NART ou GENCOD, quantité, emplacement, zone
@@ -2673,6 +2818,10 @@ const importProformasBipage = asyncHandler(async (req, res) => {
     throw e;
   }
 
+  // `imprimer: false` (08/12/2026) : l'écran importe SANS impression
+  // automatique puis demande à l'utilisateur — la fiche est archivée et les
+  // lignes écrites exactement pareil dans les deux cas. Défaut true (compat
+  // appelants historiques : impression auto à l'intégration).
   const result = await importerProformas(
     req.entreprise,
     session,
@@ -2680,6 +2829,7 @@ const importProformasBipage = asyncHandler(async (req, res) => {
     selection,
     mode,
     req.user._id,
+    { imprimer: req.body.imprimer !== false },
   );
   const echecs = result.resultats.filter((r) => r.statut === "erreur").length;
   res.json({
@@ -2695,6 +2845,58 @@ const importProformasBipage = asyncHandler(async (req, res) => {
           : "."
       }`,
     ...result,
+  });
+});
+
+/**
+ * @desc    ENVOYER À L'IMPRIMANTE la fiche de contrôle des IMPORTS d'une zone
+ *          (08/12/2026) : le choix « Imprimer / Ne pas imprimer » de l'écran
+ *          d'import appelle cette route quand l'utilisateur dit OUI — l'import
+ *          lui-même n'imprime plus quand l'écran passe `imprimer: false`.
+ *          Même mécanique que l'impression historique : `reprintRequested`
+ *          posé, l'agent local régénère le PDF depuis les lignes et imprime au
+ *          passage suivant.
+ * @route   POST /api/bipages/:entrepriseId/fiche-zone-imports/imprimer
+ * @body    { zoneCode, emplacement }
+ * @access  Private (module inventaire ou bipage, write)
+ */
+const imprimerFicheImportsZone = asyncHandler(async (req, res) => {
+  const zoneCode = String(req.body?.zoneCode || "").trim();
+  const emplacement = String(req.body?.emplacement || "").trim();
+  if (!zoneCode) {
+    res.status(400);
+    throw new Error("Code de zone requis.");
+  }
+
+  const session = await sessionActiveOuErreur(req.entreprise, res);
+  const fiche = await FicheControle.findOneAndUpdate(
+    {
+      session: session._id,
+      datFileName: referenceImportsZone(zoneCode, emplacement),
+    },
+    {
+      $set: {
+        printed: false,
+        reprintRequested: true,
+        reprintRequestedAt: new Date(),
+        impressionAutoSautee: false,
+      },
+    },
+    { new: true },
+  );
+  if (!fiche) {
+    res.status(404);
+    throw new Error(
+      `Aucune fiche d'imports pour la zone ${zoneCode}${
+        emplacement ? ` (${emplacement})` : ""
+      } sur cet inventaire.`,
+    );
+  }
+
+  res.json({
+    message: `Fiche de contrôle de la zone ${zoneCode}${
+      emplacement ? ` (${emplacement})` : ""
+    } envoyée à l'imprimante (sortie au prochain passage de l'agent d'impression).`,
   });
 });
 
@@ -3343,6 +3545,8 @@ export {
   getStatsProformasZones,
   listImportsBipage,
   supprimerImportsBipage,
+  imprimerFicheImportsZone,
+  ajouterLignesBipage,
   ficheProformaImportee,
   exportEcartsBipage,
   getContexteControle,

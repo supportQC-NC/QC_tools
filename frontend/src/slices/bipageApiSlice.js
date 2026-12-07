@@ -132,6 +132,18 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
     }),
 
+    // Ajout de PLUSIEURS lignes d'un bloc (« NART / qté » par ligne) dans la
+    // zone filtrée — mêmes règles que l'ajout unitaire.
+    ajouterLignesBipage: builder.mutation({
+      query: ({ entrepriseId, body }) => ({
+        url: `${BASE}/${entrepriseId}/lignes`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (r, e, arg) =>
+        tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
+    }),
+
     // ─── Ajout contrôle inventaire ────────────────────────────────────────
     // Contexte du formulaire : session active, zones de l'inventaire et
     // emplacements (mêmes types que le filtre du Détail des bipages).
@@ -345,17 +357,32 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
     importProformasBipage: builder.mutation({
       // La ZONE est choisie dans l'écran et vaut pour toute la sélection ;
       // `items` ne porte plus que les numéros (et l'agent si on le surcharge).
-      // `mode` : inventaire | deduction.
-      query: ({ entrepriseId, zoneCode, emplacement, items, mode }) => ({
+      // `mode` : inventaire | deduction. `imprimer: false` (08/12/2026) :
+      // l'écran demande APRÈS l'import si la fiche part à l'imprimante —
+      // l'archivage et les lignes sont identiques dans les deux cas.
+      query: ({ entrepriseId, zoneCode, emplacement, items, mode, imprimer }) => ({
         url: `${BASE}/${entrepriseId}/import-proformas`,
         method: "POST",
-        body: { zoneCode, emplacement, items, mode },
+        body: { zoneCode, emplacement, items, mode, imprimer },
       }),
       // La session porte les phases : un import peut les cocher automatiquement.
       invalidatesTags: (r, e, arg) => [
         ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS", "IMPORTS", "CONTEXTE"),
         "InventaireZone",
       ],
+    }),
+
+    // Impression À LA DEMANDE de la fiche d'imports d'une zone : le choix
+    // « Imprimer » proposé après l'import. L'agent local imprime au passage
+    // suivant (reprintRequested).
+    imprimerFicheImportsZone: builder.mutation({
+      query: ({ entrepriseId, zoneCode, emplacement }) => ({
+        url: `${BASE}/${entrepriseId}/fiche-zone-imports/imprimer`,
+        method: "POST",
+        body: { zoneCode, emplacement },
+      }),
+      // L'écran Fiches de contrôle affiche « Envoi imprimante… ».
+      invalidatesTags: ["FicheControle"],
     }),
 
     // ─── Import depuis un fichier Excel ───────────────────────────────────
@@ -398,6 +425,8 @@ export const {
   useSupprimerImportsBipageMutation,
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,
+  useAjouterLignesBipageMutation,
+  useImprimerFicheImportsZoneMutation,
   useGetContexteControleQuery,
   useLazyResoudreArticleControleQuery,
   useAjouterLigneControleMutation,

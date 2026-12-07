@@ -26,6 +26,8 @@ import {
   getGisementsEmplacement,
   listImportsBipage,
   supprimerImportsBipage,
+  imprimerFicheImportsZone,
+  ajouterLignesBipage,
   listProformasBipage,
   apercuImportProformas,
   importProformasBipage,
@@ -128,6 +130,10 @@ router.get("/:entrepriseId/proformas", protect, canReadImport, checkEntrepriseAc
 // Aperçu AVANT écriture : impact article par article + état des phases de la zone.
 router.post("/:entrepriseId/proformas/apercu", protect, canReadImport, checkEntrepriseAccess, apercuImportProformas);
 router.post("/:entrepriseId/import-proformas", protect, canWriteImport, checkEntrepriseAccess, importProformasBipage);
+// Impression À LA DEMANDE de la fiche d'imports d'une zone (choix « Imprimer »
+// proposé après l'import, 08/12/2026) : pose reprintRequested, l'agent local
+// imprime au passage suivant.
+router.post("/:entrepriseId/fiche-zone-imports/imprimer", protect, canWriteImport, checkEntrepriseAccess, imprimerFicheImportsZone);
 // Fiche de contrôle PDF d'une proforma déjà importée (ouverte dans un onglet).
 router.get("/:entrepriseId/proformas/:numfact/fiche-pdf", protect, canReadImport, checkEntrepriseAccess, ficheProformaImportee);
 
@@ -157,6 +163,9 @@ router.get("/:entrepriseId", protect, canRead, checkEntrepriseAccess, getBipages
 // ne sont pas saisis : ils viennent du filtre et sont verifies contre le
 // snapshot de la session (voir le controleur).
 router.post("/:entrepriseId/ligne", protect, canWrite, checkEntrepriseAccess, ajouterLigneBipage);
+// Ajout de PLUSIEURS lignes d'un bloc (« NART / qté » par ligne, 08/12/2026) —
+// mêmes règles et même garde que l'ajout unitaire.
+router.post("/:entrepriseId/lignes", protect, canWrite, checkEntrepriseAccess, ajouterLignesBipage);
 
 router.put("/:entrepriseId/:id", protect, canWrite, checkEntrepriseAccess, updateBipage);
 

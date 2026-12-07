@@ -17,6 +17,13 @@
 //   6. Supprimer un bilan de clôture                                [Bilans]
 //   7. Supprimer un inventaire ARCHIVÉ (cascade complète)           [Progression + Localisation]
 //
+// DÉPLACER LE COMPTAGE d'une zone vers une autre (08/12/2026, demande client —
+// rayon rangé au mauvais emplacement) vit aussi ici : réétiquetage complet
+// (collectes + imports + ajouts, provenances et agents conservés), la source
+// se vide, la cible ADDITIONNE (comptage déplacé à la suite, marqué ajout).
+// La SOURCE peut être un comptage ORPHELIN absent du snapshot (fiche de zone
+// corrigée après coup) ; la CIBLE doit être une zone de l'inventaire.
+//
 // Bipages et imports sont présentés dans UNE vue « Comptages par zone »
 // (08/12/2026, demande client) : chaque zone liste tout ce qui compose son
 // comptage avec sa provenance — bipage collecteur normal, ajout (complément
@@ -56,6 +63,7 @@ import {
   HiChevronRight,
   HiEye,
   HiEyeOff,
+  HiSwitchHorizontal,
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
@@ -76,6 +84,7 @@ import {
   useSetMiseAZeroBipageMutation,
   useGetLignesBipageQuery,
   useLignesActionBipageMutation,
+  useDeplacerComptageZoneMutation,
 } from "../../slices/inventaireCollecteApiSlice";
 import {
   useRecommencerZoneMutation,
@@ -360,6 +369,8 @@ const AdminDangerScreen = () => {
     useInitInventaireZoneMutation();
   const [setZoneNeutralisee, { isLoading: neutralisation }] =
     useSetZoneNeutraliseeMutation();
+  const [deplacerComptage, { isLoading: deplacement }] =
+    useDeplacerComptageZoneMutation();
   const occupe =
     annulation ||
     recommencement ||
@@ -369,6 +380,7 @@ const AdminDangerScreen = () => {
     actionLignesEnCours ||
     reinitialisation ||
     neutralisation ||
+    deplacement ||
     suppressionFiche ||
     suppressionBilan ||
     suppressionSession;
@@ -383,6 +395,10 @@ const AdminDangerScreen = () => {
   const [zoneARecommencer, setZoneARecommencer] = useState("");
   // Zone à neutraliser / réactiver (clé « code||type »).
   const [zoneANeutraliser, setZoneANeutraliser] = useState("");
+  // Déplacement de comptage : zone SOURCE (parmi celles qui portent du
+  // comptage) et zone CIBLE (parmi celles de l'inventaire).
+  const [deplacerSourceCle, setDeplacerSourceCle] = useState("");
+  const [deplacerCibleCle, setDeplacerCibleCle] = useState("");
   // Bipage DÉROULÉ (détail de ses lignes) + lignes cochées pour une action
   // partielle (supprimer / mettre à 0 / rétablir). Un seul déroulé à la fois.
   const [bipageDeroule, setBipageDeroule] = useState(null);
@@ -523,6 +539,39 @@ const AdminDangerScreen = () => {
     (s, g) => s + g.entrees.length,
     0,
   );
+
+  // Zones qui PORTENT du comptage (bipages non supprimés + imports) : la liste
+  // des SOURCES du déplacement. Indépendante du snapshot : un comptage devenu
+  // ORPHELIN (la fiche de zone a changé d'emplacement APRÈS les bipages) doit
+  // rester déplaçable — c'est précisément le cas à réparer.
+  const zonesAvecComptage = useMemo(() => {
+    const parCle = new Map();
+    const pousser = (code, type) => {
+      const cle = `${code}||${type || ""}`;
+      const z = parCle.get(cle) || {
+        cle,
+        zoneCode: code,
+        zoneType: type || "",
+        nb: 0,
+      };
+      z.nb += 1;
+      parCle.set(cle, z);
+    };
+    for (const b of suiviData?.bipages || []) {
+      if (b.annulee) continue;
+      pousser(b.zoneCode, b.zoneType);
+    }
+    for (const i of imports) pousser(i.zoneCode, i.zoneType);
+    return [...parCle.values()].sort((a, b) =>
+      a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }),
+    );
+  }, [suiviData, imports]);
+  const deplacerSource =
+    zonesAvecComptage.find((z) => z.cle === deplacerSourceCle) || null;
+  const deplacerCible =
+    zonesActives.find(
+      (z) => `${z.code}||${z.type || ""}` === deplacerCibleCle,
+    ) || null;
 
   const historiqueArchives = useMemo(
     () =>
@@ -694,6 +743,116 @@ const AdminDangerScreen = () => {
                         <HiEyeOff aria-hidden="true" /> Neutraliser…
                       </>
                     )}
+                  </button>
+                </div>
+
+                {/* Déplacer le comptage d'une zone vers une autre (08/12/2026,
+                    demande client) : le cas du rayon rangé au mauvais
+                    EMPLACEMENT (dictionnaire disait MAGASIN, c'est un DOCK).
+                    La source liste les zones qui PORTENT du comptage — y
+                    compris un comptage orphelin dont la fiche de zone a déjà
+                    changé d'emplacement. */}
+                <div className="dz-ligne-action">
+                  <div>
+                    <h3>Déplacer le comptage d'une zone</h3>
+                    <p>
+                      Tout le comptage de la source (bipages collecteur,
+                      imports proforma/Excel, ajouts) est réétiqueté vers la
+                      cible — provenances et agents conservés. La source se
+                      vide ; si la cible a déjà un comptage, le comptage
+                      déplacé <strong>s'ajoute à la suite</strong> (marqué
+                      « ajout », doublons signalés D comme un re-bipage).
+                    </p>
+                    <div className="dz-deplacer-selects">
+                      <select
+                        className="dz-select"
+                        value={deplacerSourceCle}
+                        onChange={(e) => setDeplacerSourceCle(e.target.value)}
+                        aria-label="Zone source (comptage à déplacer)"
+                      >
+                        <option value="">— Source (comptage à déplacer) —</option>
+                        {zonesAvecComptage.map((z) => (
+                          <option key={z.cle} value={z.cle}>
+                            {z.zoneCode}
+                            {z.zoneType ? ` · ${z.zoneType}` : ""} — {z.nb}{" "}
+                            comptage{z.nb > 1 ? "s" : ""}
+                          </option>
+                        ))}
+                      </select>
+                      <HiSwitchHorizontal
+                        aria-hidden="true"
+                        className="dz-deplacer-fleche"
+                      />
+                      <select
+                        className="dz-select"
+                        value={deplacerCibleCle}
+                        onChange={(e) => setDeplacerCibleCle(e.target.value)}
+                        aria-label="Zone cible"
+                      >
+                        <option value="">— Cible (zone de l'inventaire) —</option>
+                        {zonesActives
+                          .filter(
+                            (z) =>
+                              `${z.code}||${z.type || ""}` !==
+                              deplacerSourceCle,
+                          )
+                          .map((z) => (
+                            <option
+                              key={`${z.code}||${z.type || ""}`}
+                              value={`${z.code}||${z.type || ""}`}
+                            >
+                              {z.code}
+                              {z.type ? ` · ${z.type}` : ""}
+                              {z.libelle ? ` — ${z.libelle}` : ""}
+                              {z.neutralisee ? " (neutralisée)" : ""}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="dz-btn-warn"
+                    disabled={!deplacerSource || !deplacerCible || occupe}
+                    onClick={() =>
+                      deplacerSource &&
+                      deplacerCible &&
+                      demander({
+                        titre: `Déplacer le comptage de « ${deplacerSource.zoneCode}${
+                          deplacerSource.zoneType
+                            ? ` (${deplacerSource.zoneType})`
+                            : ""
+                        } » vers « ${deplacerCible.code}${
+                          deplacerCible.type ? ` (${deplacerCible.type})` : ""
+                        } »`,
+                        intro: "Cette action va :",
+                        pertes: [
+                          "réétiqueter vers la cible TOUT le comptage de la source (bipages collecteur, imports, ajouts) — provenances et agents conservés",
+                          "si la cible porte déjà un comptage, le comptage déplacé S'AJOUTE à la suite (marqué « ajout », doublons D)",
+                          "vider la zone source : fiche et fichiers retirés, phase bipage remise à zéro (papillonnage conservé)",
+                          "régénérer la fiche de contrôle de la cible (à réimprimer depuis l'écran Fiches de contrôle)",
+                        ],
+                        mot: deplacerSource.zoneCode,
+                        verbe: "Déplacer le comptage",
+                        action: async () => {
+                          await deplacerComptage({
+                            entrepriseId,
+                            source: {
+                              code: deplacerSource.zoneCode,
+                              type: deplacerSource.zoneType,
+                            },
+                            cible: {
+                              code: deplacerCible.code,
+                              type: deplacerCible.type || "",
+                            },
+                          }).unwrap();
+                          setDeplacerSourceCle("");
+                          setDeplacerCibleCle("");
+                        },
+                      })
+                    }
+                  >
+                    <HiSwitchHorizontal aria-hidden="true" /> Déplacer…
                   </button>
                 </div>
 

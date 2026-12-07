@@ -28,6 +28,7 @@ import {
   useGetBipagesQuery,
   useUpdateBipageMutation,
   useAjouterLigneBipageMutation,
+  useAjouterLignesBipageMutation,
   useSetVerificationZoneMutation,
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
@@ -321,6 +322,30 @@ const fmtXpfE = (n) =>
   new Intl.NumberFormat("fr-FR").format(Math.round(Number(n) || 0));
 const signeEcart = (n) => (n > 0 ? "ecart-pos" : n < 0 ? "ecart-neg" : "ecart-zero");
 
+// Parse du mode d'ajout MULTI : une ligne de texte par article, « NART / qté ».
+// Séparateurs acceptés entre NART et quantité : « / », « ; », tabulation ou
+// espace(s) — PAS la virgule, réservée aux quantités décimales (« 2,5 »,
+// articles au mètre). Quantité 0 refusée (le négatif reste permis, convention
+// des déductions). Les lignes vides sont ignorées, les illisibles numérotées.
+const parserLignesMulti = (texte) => {
+  const valides = [];
+  const erreurs = [];
+  String(texte || "")
+    .split(/\r?\n/)
+    .forEach((brute, i) => {
+      const l = brute.trim();
+      if (!l) return;
+      const m = /^([^\s/;]+)\s*[/;\s]\s*(-?\d+(?:[.,]\d+)?)$/.exec(l);
+      const qte = m ? Number(m[2].replace(",", ".")) : NaN;
+      if (!m || !Number.isFinite(qte) || qte === 0) {
+        erreurs.push({ ligne: i + 1, texte: l });
+        return;
+      }
+      valides.push({ nart: m[1], qte });
+    });
+  return { valides, erreurs };
+};
+
 const AdminBipagesScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
@@ -379,6 +404,10 @@ const AdminBipagesScreen = () => {
   const [ajoutQte, setAjoutQte] = useState("");
   const [ajoutObs, setAjoutObs] = useState("");
   const [ajoutErreur, setAjoutErreur] = useState("");
+  // Mode MULTI (08/12/2026) : plusieurs articles d'un bloc, une ligne par
+  // article « NART / qté » — l'ajout unitaire répété prenait trop de temps.
+  const [ajoutMulti, setAjoutMulti] = useState(false);
+  const [ajoutMultiTexte, setAjoutMultiTexte] = useState("");
 
   // Bouton « revenir en haut » : l'écran est long (feuille d'écarts + tableau
   // + intégration) et c'est le CONTENEUR DU LAYOUT (.main-content, overflow-y)
@@ -526,6 +555,8 @@ const AdminBipagesScreen = () => {
   const [updateBipage] = useUpdateBipageMutation();
   const [ajouterLigne, { isLoading: ajoutEnCours }] =
     useAjouterLigneBipageMutation();
+  const [ajouterLignes, { isLoading: ajoutMultiEnCours }] =
+    useAjouterLignesBipageMutation();
   const [setVerificationZone, { isLoading: verifEnCours }] =
     useSetVerificationZoneMutation();
   const [setStockFige, { isLoading: figeEnCours }] = useSetStockFigeMutation();
@@ -711,7 +742,9 @@ const AdminBipagesScreen = () => {
   // Paires (code, type) marquées vérifiées sur la session, renvoyées par le
   // serveur. Le marquage vise LA zone filtrée : si le même code existe à deux
   // emplacements, l'emplacement doit être filtré aussi pour lever l'ambiguïté.
-  const verifications = data?.verifications || [];
+  // Mémoïsée : elle nourrit verifSet (l'expression `|| []` recréait un
+  // tableau à chaque rendu et invalidait le useMemo pour rien).
+  const verifications = useMemo(() => data?.verifications || [], [data]);
   const verifSet = useMemo(
     () => new Set(verifications.map((v) => `${v.code}||${v.type || ""}`)),
     [verifications],
@@ -843,6 +876,52 @@ const AdminBipagesScreen = () => {
     setAjoutQte("");
     setAjoutObs("");
     setAjoutErreur("");
+    setAjoutMulti(false);
+    setAjoutMultiTexte("");
+  };
+
+  // Parse LIVE de la saisie multi : compteur « N reconnues, M illisibles »
+  // sous la zone de texte, et bouton bloqué tant qu'il reste une ligne
+  // illisible — on n'ajoute jamais « presque tout » en silence.
+  const multiParse = useMemo(
+    () => parserLignesMulti(ajoutMultiTexte),
+    [ajoutMultiTexte],
+  );
+
+  const validerAjoutMulti = async () => {
+    setAjoutErreur("");
+    if (!multiParse.valides.length) {
+      setAjoutErreur(
+        "Saisissez au moins une ligne « NART / quantité » (une par article).",
+      );
+      return;
+    }
+    if (multiParse.erreurs.length) {
+      setAjoutErreur(
+        `Lignes illisibles : ${multiParse.erreurs
+          .slice(0, 6)
+          .map((e) => `l.${e.ligne}`)
+          .join(", ")}${multiParse.erreurs.length > 6 ? "…" : ""} — format attendu : NART / quantité.`,
+      );
+      return;
+    }
+    try {
+      const res = await ajouterLignes({
+        entrepriseId: selectedEntreprise,
+        body: {
+          zoneCode: zone,
+          zoneType: type,
+          observation: ajoutObs.trim(),
+          lignes: multiParse.valides,
+        },
+      }).unwrap();
+      fermerAjout();
+      setMsg(res?.message || `${multiParse.valides.length} ligne(s) ajoutée(s) dans ${zone} (${type}).`);
+    } catch (err) {
+      setAjoutErreur(
+        err?.data?.message || "Ajout impossible. Vérifiez la saisie.",
+      );
+    }
   };
 
   const validerAjout = async () => {
@@ -1564,12 +1643,27 @@ const AdminBipagesScreen = () => {
           <div className="ajout-bar">
             {peutAjouter ? (
               !ajoutOuvert && (
-                <button
-                  className="btn-secondary"
-                  onClick={() => setAjoutOuvert(true)}
-                >
-                  <HiPlus /> Ajouter une ligne dans {zone} ({type})
-                </button>
+                <>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      setAjoutMulti(false);
+                      setAjoutOuvert(true);
+                    }}
+                  >
+                    <HiPlus /> Ajouter une ligne dans {zone} ({type})
+                  </button>
+                  <button
+                    className="btn-secondary"
+                    title="Saisir plusieurs articles d'un bloc : une ligne par article, « NART / quantité »"
+                    onClick={() => {
+                      setAjoutMulti(true);
+                      setAjoutOuvert(true);
+                    }}
+                  >
+                    <HiPlus /> Plusieurs articles…
+                  </button>
+                </>
               )
             ) : (
               <span className="ajout-hint">
@@ -1585,7 +1679,8 @@ const AdminBipagesScreen = () => {
             <div className="ajout-form">
               <div className="ajout-form-head">
                 <span className="ajout-cible">
-                  Nouvelle ligne — <b>{zone}</b> · {type}
+                  {ajoutMulti ? "Plusieurs articles" : "Nouvelle ligne"} —{" "}
+                  <b>{zone}</b> · {type}
                 </span>
                 <button
                   className="ajout-close"
@@ -1596,6 +1691,74 @@ const AdminBipagesScreen = () => {
                   <HiX />
                 </button>
               </div>
+              {ajoutMulti ? (
+                /* ── Mode MULTI : un article par ligne, « NART / qté ». ── */
+                <div className="ajout-multi">
+                  <textarea
+                    className="ajout-multi-texte"
+                    value={ajoutMultiTexte}
+                    onChange={(e) => setAjoutMultiTexte(e.target.value)}
+                    placeholder={"Un article par ligne :\n123456 / 4\n781172 / 2,5\n654321 / 1"}
+                    rows={8}
+                    autoFocus
+                  />
+                  <div className="ajout-multi-pied">
+                    <span
+                      className={
+                        multiParse.erreurs.length ? "ajout-multi-ko" : ""
+                      }
+                    >
+                      {multiParse.valides.length} ligne
+                      {multiParse.valides.length > 1 ? "s" : ""} reconnue
+                      {multiParse.valides.length > 1 ? "s" : ""}
+                      {multiParse.erreurs.length > 0 &&
+                        ` · ${multiParse.erreurs.length} illisible${
+                          multiParse.erreurs.length > 1 ? "s" : ""
+                        } (${multiParse.erreurs
+                          .slice(0, 5)
+                          .map((e) => `l.${e.ligne}`)
+                          .join(", ")}${multiParse.erreurs.length > 5 ? "…" : ""})`}
+                    </span>
+                    <label className="ajout-obs">
+                      <span>Observation (commune)</span>
+                      <input
+                        type="text"
+                        value={ajoutObs}
+                        onChange={(e) => setAjoutObs(e.target.value)}
+                        placeholder="Facultatif"
+                      />
+                    </label>
+                    <button
+                      className="btn-primary"
+                      onClick={validerAjoutMulti}
+                      disabled={
+                        ajoutMultiEnCours ||
+                        !multiParse.valides.length ||
+                        multiParse.erreurs.length > 0
+                      }
+                      title={
+                        multiParse.erreurs.length
+                          ? "Corrigez d'abord les lignes illisibles : rien n'est ajouté « presque »."
+                          : undefined
+                      }
+                    >
+                      {ajoutMultiEnCours
+                        ? "Ajout…"
+                        : `Ajouter ${multiParse.valides.length} ligne${
+                            multiParse.valides.length > 1 ? "s" : ""
+                          }`}
+                    </button>
+                  </div>
+                  {/* Rappel du format : séparateur « / », « ; » ou espace ;
+                      la virgule reste la décimale (articles au mètre). */}
+                  <div className="ajout-multi-aide">
+                    Format : <code>NART / quantité</code> (ou « ; », ou un
+                    espace) — décimales avec virgule ou point, négatif permis
+                    (déduction), 0 refusé. Les NART inconnus sont ajoutés
+                    « Article non trouvé », comme l'ajout unitaire.
+                  </div>
+                </div>
+              ) : (
               <div className="ajout-champs">
                 <label>
                   <span>NART</span>
@@ -1633,6 +1796,7 @@ const AdminBipagesScreen = () => {
                   {ajoutEnCours ? "Ajout…" : "Ajouter"}
                 </button>
               </div>
+              )}
               {/* La désignation n'est pas demandée : elle est résolue par le
                   serveur depuis le NART, comme lors d'une correction. Un NART
                   inconnu donne « Article non trouvé » — la ligne est créée

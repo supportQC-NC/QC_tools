@@ -1011,6 +1011,15 @@ import {
   calculerTempsBipage,
 } from "../services/inventaireTempsService.js";
 import { calculerEcartsZones } from "../services/ecartsZonesService.js";
+// Déplacement du comptage d'une zone (écran Danger, 08/12/2026) : les imports
+// suivent le déménagement, les fiches groupées sont régénérées et la cible
+// voit ses phases cochées si c'était son premier comptage.
+import {
+  deplacerImportsZone,
+  enregistrerFicheZoneImports,
+  zoneJamaisComptee,
+  marquerPhasesImport,
+} from "../services/bipageImportService.js";
 
 // Quantités à 3 décimales (articles vendus au mètre), jamais arrondies à
 // l'unité. Le .dat, lui, reste en entiers (format Stock XL figé, arrondi au
@@ -3071,6 +3080,233 @@ const lignesActionCollecte = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    DÉPLACER tout le COMPTAGE d'une zone vers une autre (écran Danger,
+ *          08/12/2026) — le cas du rayon rangé au mauvais EMPLACEMENT
+ *          (dictionnaire disait MAGASIN, c'est un DOCK) ou bipé sous le
+ *          mauvais code. Les bipages collecteur, les imports proforma/Excel
+ *          et les ajouts manuels/contrôle de la SOURCE sont réétiquetés vers
+ *          la CIBLE, puis les deux zones sont recomposées :
+ *            · la SOURCE se vide — lignes, fiche et fichiers .dat/PDF
+ *              retirés, phase bipage remise à zéro (papillonnage conservé,
+ *              même règle que « Recommencer ») ;
+ *            · la CIBLE conserve son comptage existant, le comptage déplacé
+ *              S'AJOUTE à la suite : collectes marquées « ajout »
+ *              (estComplement, lignes en fin de fiche), doublons d'articles
+ *              marqués D sur la fiche comme pour un re-bipage. Premier
+ *              comptage de la cible → phases papillonnage/bipage cochées.
+ *          La provenance et l'agent de chaque ligne sont CONSERVÉS.
+ * @route   POST /api/inventaires-collecte/suivi-bipage/:entrepriseId/deplacer-zone
+ * @body    { source: {code, type}, cible: {code, type} }
+ * @access  Private (SUPER-admin)
+ */
+const deplacerComptageZone = asyncHandler(async (req, res) => {
+  const entreprise = await Entreprise.findById(req.params.entrepriseId);
+  if (!entreprise) {
+    res.status(404);
+    throw new Error("Entreprise non trouvée");
+  }
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  });
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+
+  const source = {
+    code: String(req.body?.source?.code || "").trim(),
+    type: String(req.body?.source?.type || "").trim(),
+  };
+  const cible = {
+    code: String(req.body?.cible?.code || "").trim(),
+    type: String(req.body?.cible?.type || "").trim(),
+  };
+  if (!source.code || !cible.code) {
+    res.status(400);
+    throw new Error("Zones source et cible requises.");
+  }
+  if (source.code === cible.code && source.type === cible.type) {
+    res.status(400);
+    throw new Error("La zone cible est identique à la zone source.");
+  }
+
+  // La CIBLE doit exister dans l'inventaire (snapshot) : phases, coupons et
+  // avancement vivent là. La SOURCE, elle, peut en être absente — c'est
+  // justement le cas d'un comptage ORPHELIN après correction de la fiche de
+  // zone (l'emplacement du snapshot a déjà changé, les lignes non).
+  const zoneCible = (session.zones || []).find(
+    (z) => z.code === cible.code && String(z.type || "").trim() === cible.type,
+  );
+  if (!zoneCible) {
+    res.status(400);
+    throw new Error(
+      `Zone cible ${cible.code}${cible.type ? ` (${cible.type})` : ""} absente de cet inventaire.`,
+    );
+  }
+
+  // Un bipage encore EN COURS sur la source : l'app tient sa collecte ouverte,
+  // la déplacer sous ses pieds produirait un dépôt incohérent.
+  const enCours = await InventaireCollecte.exists({
+    entreprise: entreprise._id,
+    session: session._id,
+    zoneCode: source.code,
+    zoneType: source.type,
+    status: "en_cours",
+    annulee: { $ne: true },
+  });
+  if (enCours) {
+    res.status(400);
+    throw new Error(
+      `Un bipage est encore en cours sur ${source.code} : attendez son dépôt (ou supprimez-le) avant de déplacer le comptage.`,
+    );
+  }
+
+  // Photographié AVANT le déménagement : la cible était-elle vierge (phases à
+  // cocher ensuite) et portait-elle déjà des collectes (le comptage déplacé
+  // devient alors un AJOUT, rangé à la suite) ?
+  const cibleVierge = await zoneJamaisComptee(session, {
+    code: cible.code,
+    type: cible.type,
+  });
+  const premiereCible = await InventaireCollecte.findOne({
+    entreprise: entreprise._id,
+    session: session._id,
+    zoneCode: cible.code,
+    zoneType: cible.type,
+    status: "exporte",
+    annulee: { $ne: true },
+  })
+    .sort({ exportedAt: 1, createdAt: 1 })
+    .select("_id")
+    .lean();
+
+  // 1) Collectes collecteur (déposées, non annulées — les annulées restent sur
+  //    la source : c'est la trace d'un « Recommencer », pas du comptage).
+  const resCollectes = await InventaireCollecte.updateMany(
+    {
+      entreprise: entreprise._id,
+      session: session._id,
+      zoneCode: source.code,
+      zoneType: source.type,
+      annulee: { $ne: true },
+    },
+    {
+      $set: {
+        zoneCode: cible.code,
+        zoneType: cible.type,
+        zoneLibelle: zoneCible.libelle || "",
+        eanPrincipal: zoneCible.eanPrincipal || "",
+        // Cible déjà comptée : le comptage déplacé est un AJOUT — ses lignes
+        // sortent EN FIN de cumul (fiche, .dat, Détail des bipages), comme un
+        // second passage d'agent.
+        ...(premiereCible && {
+          estComplement: true,
+          complementDe: premiereCible._id,
+        }),
+      },
+    },
+  );
+  const nbCollectes = resCollectes.modifiedCount || 0;
+
+  // 2) Imports proforma / Excel (références réécrites pour la cible).
+  const nbImports = await deplacerImportsZone({ session, source, cible });
+
+  // 3) Ajouts manuels, ajouts contrôle et lignes de vérif point rouge : le
+  //    couple zone suffit (pas de fichier ni de référence derrière).
+  const resManuels = await LigneBipage.updateMany(
+    {
+      session: session._id,
+      zoneCode: source.code,
+      zoneType: source.type,
+      source: { $in: ["manuel", "controle", "verification"] },
+    },
+    { $set: { zoneCode: cible.code, zoneType: cible.type } },
+  );
+  const nbManuels = resManuels.modifiedCount || 0;
+
+  if (!nbCollectes && !nbImports && !nbManuels) {
+    res.status(400);
+    throw new Error(
+      `Aucun comptage à déplacer sur ${source.code}${source.type ? ` (${source.type})` : ""}.`,
+    );
+  }
+
+  // 4) Recomposition des DEUX zones — même mécanique que la suppression d'un
+  //    bipage : la source se vide (lignes .dat, fiche, fichiers, phase bipage
+  //    remise à zéro — papillonnage conservé), la cible est reconstruite
+  //    depuis son cumul (existant + déplacé), fiche repassée « À imprimer ».
+  const recompoSource = await recomposerZoneCollecteur(
+    entreprise,
+    session,
+    source.code,
+    source.type,
+  );
+  // ⚠️ La cible n'est recomposée QUE si elle porte des collectes collecteur :
+  // sur un déménagement d'imports seuls, le chemin « cumul vide » de la
+  // recomposition remettrait à zéro sa phase bipage (cochée par un import)
+  // alors qu'elle vient justement de GAGNER du comptage.
+  const cibleACollectes = nbCollectes > 0 || !!premiereCible;
+  const recompoCible = cibleACollectes
+    ? await recomposerZoneCollecteur(entreprise, session, cible.code, cible.type)
+    : { lignes: 0, zoneVidee: false, avertissements: [] };
+
+  // 5) Fiches groupées des IMPORTS : supprimée côté source (plus de lignes),
+  //    régénérée côté cible (sans impression automatique).
+  await enregistrerFicheZoneImports({
+    entreprise,
+    session,
+    zoneCode: source.code,
+    zoneType: source.type,
+    impressionAuto: false,
+  });
+  await enregistrerFicheZoneImports({
+    entreprise,
+    session,
+    zoneCode: cible.code,
+    zoneType: cible.type,
+    impressionAuto: false,
+  });
+
+  // 6) Premier comptage de la cible : papillonnage et bipage passent à
+  //    « fait », comme pour un import (sans ça la zone resterait rouge alors
+  //    qu'elle porte désormais un comptage complet).
+  const phasesMarquees = cibleVierge
+    ? await marquerPhasesImport(
+        session,
+        { code: cible.code, type: cible.type },
+        req.user._id,
+      )
+    : [];
+
+  emitInventaireMaj(entreprise._id, "depot");
+  res.json({
+    message:
+      `Comptage déplacé de ${source.code}${source.type ? ` (${source.type})` : ""} vers ${cible.code}${cible.type ? ` (${cible.type})` : ""} : ` +
+      `${nbCollectes} bipage(s) collecteur, ${nbImports} ligne(s) d'import, ${nbManuels} ligne(s) manuelle(s)/contrôle. ` +
+      `Zone source vidée (fiche retirée${recompoSource.zoneVidee ? ", phase bipage remise à zéro" : ""}) ; ` +
+      `${
+        cibleACollectes
+          ? `zone cible recomposée (${recompoCible.lignes} ligne(s), fiche régénérée — imprimable depuis l'écran Fiches de contrôle)`
+          : "fiche d'imports de la zone cible régénérée (imprimable depuis l'écran Fiches de contrôle)"
+      }` +
+      `${phasesMarquees.length ? ` ; phases ${phasesMarquees.join(" et ")} cochées sur la cible` : ""}.`,
+    source,
+    cible,
+    nbCollectes,
+    nbImports,
+    nbManuels,
+    phasesMarquees,
+    sourceVidee: recompoSource.zoneVidee,
+    lignesCible: recompoCible.lignes,
+    avertissements: [
+      ...(recompoSource.avertissements || []),
+      ...(recompoCible.avertissements || []),
+    ],
+  });
+});
+
 // @desc    Indique si un inventaire (session ZONE) est EN COURS pour l'entreprise.
 //          Sert de porte d'entrée à l'app mobile : on n'entre dans l'inventaire
 //          que s'il y a une session active (sinon le dépôt .dat ne serait pas
@@ -3997,6 +4233,7 @@ export {
   setMiseAZeroCollecte,
   getLignesBipageCollecte,
   lignesActionCollecte,
+  deplacerComptageZone,
   getAgentsInventaire,
   updateObservationCollecte,
   getCollectesEnCours,

@@ -260,6 +260,18 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+/* Déplacement de comptage : deux sélecteurs source → cible côte à côte. */
+.dz-deplacer-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dz-deplacer-fleche {
+  color: var(--admin-text-muted, #9ca3af);
+  flex: 0 0 auto;
+}
+
 /* Bouton « Réactiver » (neutralisation annulée) : vert, l'action répare. */
 .dz-btn-ok {
   display: inline-flex;

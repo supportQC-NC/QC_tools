@@ -21,6 +21,7 @@ import {
   setMiseAZeroCollecte,
   getLignesBipageCollecte,
   lignesActionCollecte,
+  deplacerComptageZone,
   getCatalogueOffline,
   depotHorsLigne,
 } from "../controllers/inventaireCollecteController.js";
@@ -96,6 +97,13 @@ router
     checkModuleAccess("inventaire", "write"),
     setMiseAZeroCollecte,
   );
+// Déplacer TOUT le comptage d'une zone vers une autre (écran Danger,
+// 08/12/2026) : SUPER-admin — le comptage de la source est réétiqueté vers la
+// cible (ajouté à la suite si elle en porte déjà), les deux zones recomposées.
+// ⚠️ Route LITTÉRALE à 3 segments : déclarée avant les routes « :id ».
+router
+  .route("/suivi-bipage/:entrepriseId/deplacer-zone")
+  .post(protect, superAdmin, checkEntrepriseAccess, deplacerComptageZone);
 // Lignes d'un bipage (écran Danger : « dérouler » avant d'agir) — lecture.
 router
   .route("/suivi-bipage/:entrepriseId/:id/lignes")

@@ -539,6 +539,51 @@ export const supprimerImports = async ({ entreprise, session, references }) => {
 };
 
 /**
+ * DÉPLACE les lignes d'IMPORT (proforma / Excel) d'une zone vers une autre
+ * (action « Déplacer le comptage », écran Danger, 08/12/2026) : zoneCode /
+ * zoneType réétiquetés et la RÉFÉRENCE (`datFileName`) réécrite pour la zone
+ * cible — c'est elle qui relie lignes, fiche groupée, idempotence de
+ * ré-import et liste des imports. Les lignes HISTORIQUES sans champ `source`
+ * gardent leur référence d'origine (identité préservée), seul le couple zone
+ * change — toutes les lectures tolérantes passent par zoneCode/zoneType.
+ * ⚠️ Si le MÊME document (même mode) était déjà importé sur la CIBLE, les
+ * deux lots partagent désormais la même référence : le cumul par article les
+ * additionne (comme deux imports successifs), et un ré-import de ce document
+ * sur la cible les remplacera ENSEMBLE.
+ */
+export const deplacerImportsZone = async ({ session, source, cible }) => {
+  const lignes = await lignesImportsZone(session._id, source.code, source.type);
+  if (!lignes.length) return 0;
+
+  const codeCible = trim(cible.code);
+  const typeCible = trim(cible.type);
+  const ops = lignes.map((l) => {
+    const deduction =
+      l.modeImport === "deduction" ||
+      /^deduction /.test(String(l.datFileName || ""));
+    const ref = trim(l.sourceRef);
+    let datFileName = l.datFileName;
+    if (l.source === "proforma" && ref) {
+      datFileName = referenceProforma(ref, codeCible, typeCible, deduction);
+    } else if (l.source === "excel" && ref) {
+      datFileName = `${deduction ? "deduction " : ""}excel ${ref} ${codeCible}${
+        typeCible ? `_${typeCible}` : ""
+      }`;
+    }
+    return {
+      updateOne: {
+        filter: { _id: l._id },
+        update: {
+          $set: { zoneCode: codeCible, zoneType: typeCible, datFileName },
+        },
+      },
+    };
+  });
+  await LigneBipage.bulkWrite(ops);
+  return ops.length;
+};
+
+/**
  * En-tête ENRICHI de la fiche de contrôle d'un import de proforma (demande
  * client du 30/10/2026) : l'OBSERVATION du document après le nom de la zone,
  * le CLIENT (n° + nom) après le libellé — et plus de « (import) », qui mangeait
@@ -720,12 +765,17 @@ const libelleImportsZone = (lignes) => {
  * Plus aucune ligne d'import sur la zone (références remplacées par un
  * ré-import vide ?) → la fiche est supprimée, elle n'a plus d'objet.
  *
- * IMPRESSION (demande client du 30/10/2026, inchangée) : la fiche doit SORTIR
- * DE L'IMPRIMANTE à l'intégration. Le backend (VPS) ne peut pas imprimer : on
- * pose `reprintRequested`, et l'agent local (watcher) régénère le PDF depuis
- * les lignes et l'imprime au passage suivant (`traiterReimpressions`).
+ * IMPRESSION (demande client du 30/10/2026, amendée le 08/12/2026) : la fiche
+ * SORT DE L'IMPRIMANTE à l'intégration quand `impressionAuto` est vrai
+ * (défaut — comportement historique). Le backend (VPS) ne peut pas imprimer :
+ * on pose `reprintRequested`, et l'agent local (watcher) régénère le PDF
+ * depuis les lignes et l'imprime au passage suivant (`traiterReimpressions`).
+ * `impressionAuto: false` (choix « Ne pas imprimer » de l'écran d'import) :
+ * la fiche est régénérée et repasse « À imprimer » (impressionAutoSautee,
+ * comme la recomposition d'une zone) — archivage et Détail des bipages
+ * strictement identiques, seule l'imprimante ne se déclenche pas.
  * `reimprimer: false` = migration silencieuse (rattrapage de lecture) : la
- * fiche est groupée SANS déclencher d'impression, rien n'a changé au terrain.
+ * fiche est groupée SANS toucher aux drapeaux d'impression.
  */
 export const enregistrerFicheZoneImports = async ({
   entreprise,
@@ -733,6 +783,7 @@ export const enregistrerFicheZoneImports = async ({
   zoneCode,
   zoneType,
   reimprimer = true,
+  impressionAuto = true,
 }) => {
   const reference = referenceImportsZone(zoneCode, zoneType);
   try {
@@ -760,11 +811,21 @@ export const enregistrerFicheZoneImports = async ({
           zoneLibelle: libelleImportsZone(lignes),
           date: new Date(),
           stats: stats || {},
-          ...(reimprimer && {
-            printed: false,
-            reprintRequested: true,
-            reprintRequestedAt: new Date(),
-          }),
+          ...(reimprimer &&
+            (impressionAuto
+              ? {
+                  printed: false,
+                  reprintRequested: true,
+                  reprintRequestedAt: new Date(),
+                }
+              : {
+                  // « Ne pas imprimer » : la fiche repasse quand même « À
+                  // imprimer » sur l'écran Fiches de contrôle — l'utilisateur
+                  // pourra l'imprimer plus tard, rien ne part tout seul.
+                  printed: false,
+                  printedAt: null,
+                  impressionAutoSautee: true,
+                })),
         },
       },
       { upsert: true },
@@ -1006,13 +1067,27 @@ export const importerProformas = async (
   selection = [],
   mode = "inventaire",
   userId = null,
+  options = {},
 ) => {
   const deduction = mode === "deduction";
+  // `imprimer` (08/12/2026) : l'écran web demande APRÈS l'import si la fiche
+  // doit partir à l'imprimante — il importe donc avec `imprimer: false` puis
+  // appelle l'endpoint d'impression si l'utilisateur dit oui. Défaut TRUE :
+  // tout appelant qui ne passe rien garde le comportement historique
+  // (impression automatique à l'intégration).
+  const imprimer = options.imprimer !== false;
   const zoneCode = trim(zone?.code);
   const emplacement = trim(zone?.type);
   // Photographié AVANT le premier import : un import qui réussit crée des
   // lignes, et la zone ne serait plus « jamais comptée » au second passage.
   const premierComptage = await zoneJamaisComptee(session, zone);
+  // Photographié AVANT l'import aussi : la fiche groupée existait-elle déjà ?
+  // (= l'import est un AJOUT, la fiche sera une RÉÉDITION ; sinon c'est sa
+  // première édition). Sert au message « imprimer ou non » de l'écran.
+  const ficheExistait = !!(await FicheControle.exists({
+    session: session._id,
+    datFileName: referenceImportsZone(zoneCode, emplacement),
+  }));
 
   // Normalisation : numéros bruts ou objets complétés, sans doublon de numfact.
   const items = [];
@@ -1128,6 +1203,7 @@ export const importerProformas = async (
       session,
       zoneCode,
       zoneType: emplacement,
+      impressionAuto: imprimer,
     });
   }
 
@@ -1146,6 +1222,9 @@ export const importerProformas = async (
     unites: totalUnites,
     phasesMarquees,
     resultats,
+    // Pour le choix d'impression de l'écran : réédition (la fiche existait,
+    // l'import est un ajout) ou première édition.
+    fiche: { existait: ficheExistait, impressionAuto: imprimer },
   };
 };
 

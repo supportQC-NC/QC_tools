@@ -112,6 +112,23 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
       ],
     }),
 
+    // DÉPLACER tout le comptage d'une zone vers une autre (écran Danger) :
+    // bipages collecteur + imports + ajouts manuels réétiquetés, les deux
+    // zones recomposées, fiches régénérées — d'où l'invalidation large.
+    deplacerComptageZone: builder.mutation({
+      query: ({ entrepriseId, source, cible }) => ({
+        url: `${BASE}/suivi-bipage/${entrepriseId}/deplacer-zone`,
+        method: "POST",
+        body: { source, cible },
+      }),
+      invalidatesTags: (r, e, arg) => [
+        ...tagSuivi(arg?.entrepriseId),
+        ...tagZone(arg?.entrepriseId),
+        "Bipage",
+        "FicheControle",
+      ],
+    }),
+
     // Action sur une PARTIE des lignes d'un bipage : supprimer / zero (qté 0,
     // origine conservée — réversible) / retablir. La zone est recomposée côté
     // serveur → mêmes invalidations qu'une suppression de bipage, plus le
@@ -142,4 +159,5 @@ export const {
   useSupprimerBipageMutation,
   useGetLignesBipageQuery,
   useLignesActionBipageMutation,
+  useDeplacerComptageZoneMutation,
 } = inventaireCollecteApiSlice;

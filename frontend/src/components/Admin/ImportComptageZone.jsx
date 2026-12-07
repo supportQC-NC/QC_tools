@@ -51,6 +51,7 @@ import {
   useLazyGetProformasBipageQuery,
   useApercuImportProformasMutation,
   useImportProformasBipageMutation,
+  useImprimerFicheImportsZoneMutation,
   useImportExcelBipageMutation,
   useGetGisementsEmplacementQuery,
   getModeleExcelBipageUrl,
@@ -573,21 +574,37 @@ const ProformasModal = ({
   // propre onglet (demande client du 30/10/2026) : la liste de travail ne
   // montre que ce qui reste à importer, sans risque de double intégration.
   const [onglet, setOnglet] = useState("a_importer"); // a_importer | importees
-  // Filtre INSTANTANÉ sur la liste affichée (demande client du 08/12/2026) :
-  // n° de client, nom, n° de proforma ou observation — sans relancer la
-  // recherche DBF, la sélection de l'inventaire reste inchangée.
+  // Filtres INSTANTANÉS sur la liste affichée (demandes client des 08 et
+  // 08/12/2026) — sans relancer la recherche DBF, la sélection de
+  // l'inventaire reste inchangée :
+  //   · texte libre (n° de proforma, n° / nom de client, observation) ;
+  //   · UN client, choisi parmi ceux présents dans la liste ;
+  //   · masquer les proformas SANS LIGNE article (grisées, non intégrables —
+  //     elles encombrent la liste quand on cherche quoi importer).
   const [filtreTexte, setFiltreTexte] = useState("");
+  const [filtreClient, setFiltreClient] = useState(""); // String(tiers)
+  const [masquerSansLigne, setMasquerSansLigne] = useState(false);
   // Aperçu d'impact : rien n'est écrit tant qu'il n'est pas confirmé.
   const [apercu, setApercu] = useState(null);
+  // Fin d'import (08/12/2026) : l'import n'imprime plus tout seul — cette
+  // fenêtre propose d'envoyer (ou non) la fiche de contrôle à l'imprimante.
+  // Quel que soit le choix, la fiche est régénérée/archivée et les lignes
+  // sont dans le Détail des bipages. { message, ficheExistait }
+  const [finImport, setFinImport] = useState(null);
 
   const [chercher, { data, isFetching }] = useLazyGetProformasBipageQuery();
   const [demanderApercu, { isLoading: calculApercu }] =
     useApercuImportProformasMutation();
   const [importer, { isLoading: importing }] =
     useImportProformasBipageMutation();
+  const [imprimerFiche, { isLoading: impressionEnCours }] =
+    useImprimerFicheImportsZoneMutation();
 
-  const proformas = data?.proformas || [];
-  const nonImportees = proformas.filter((p) => !p.dejaImportee);
+  const proformas = useMemo(() => data?.proformas || [], [data]);
+  const nonImportees = useMemo(
+    () => proformas.filter((p) => !p.dejaImportee),
+    [proformas],
+  );
   // Liste serveur COMPLÈTE des proformas intégrées sur l'inventaire — y compris
   // celles sorties du filtre dates/clients courant. Mémoïsée : elle nourrit le
   // useMemo `importeesSurZone` (bandeau de la zone de destination).
@@ -595,15 +612,42 @@ const ProformasModal = ({
     () => data?.proformasImportees || [],
     [data],
   );
-  const ongletListe = onglet === "importees" ? dejaImportees : nonImportees;
+  const ongletListe = useMemo(
+    () => (onglet === "importees" ? dejaImportees : nonImportees),
+    [onglet, dejaImportees, nonImportees],
+  );
+  // Clients PRÉSENTS dans l'onglet courant (n° + nom + nb de proformas) :
+  // les options du filtre client viennent de la liste, jamais d'une saisie.
+  const clientsDisponibles = useMemo(() => {
+    const parTiers = new Map();
+    for (const p of ongletListe) {
+      const cle = String(p.tiers ?? "").trim();
+      if (!cle) continue;
+      const c =
+        parTiers.get(cle) || { tiers: cle, nom: p.nomClient || "", nb: 0 };
+      c.nb += 1;
+      if (!c.nom && p.nomClient) c.nom = p.nomClient;
+      parTiers.set(cle, c);
+    }
+    return [...parTiers.values()].sort((a, b) =>
+      a.tiers.localeCompare(b.tiers, "fr", { numeric: true }),
+    );
+  }, [ongletListe]);
   const qFiltre = filtreTexte.trim().toLowerCase();
-  const affichees = qFiltre
-    ? ongletListe.filter((p) =>
-        `${p.numfact} ${p.tiers ?? ""} ${p.nomClient || ""} ${p.observation || ""}`
-          .toLowerCase()
-          .includes(qFiltre),
-      )
-    : ongletListe;
+  const filtresActifs = !!qFiltre || !!filtreClient || masquerSansLigne;
+  const affichees = ongletListe.filter((p) => {
+    if (masquerSansLigne && !(Number(p.nbLignes) > 0)) return false;
+    if (filtreClient && String(p.tiers ?? "").trim() !== filtreClient)
+      return false;
+    if (
+      qFiltre &&
+      !`${p.numfact} ${p.tiers ?? ""} ${p.nomClient || ""} ${p.observation || ""}`
+        .toLowerCase()
+        .includes(qFiltre)
+    )
+      return false;
+    return true;
+  });
   const integrables = affichees.filter((p) => p.eligible);
   // Proformas déjà intégrées sur LA zone de destination (comptage et
   // déduction confondus) : la réponse directe à « qu'est-ce qui est déjà
@@ -675,7 +719,10 @@ const ProformasModal = ({
     }
   };
 
-  // ÉTAPE 2 — écriture réelle, après confirmation de l'aperçu.
+  // ÉTAPE 2 — écriture réelle, après confirmation de l'aperçu. L'import part
+  // avec `imprimer: false` : c'est la fenêtre de FIN qui demande si la fiche
+  // doit sortir de l'imprimante (archivage et lignes identiques dans les deux
+  // cas — seul le déclenchement de l'imprimante dépend du choix).
   const valider = async () => {
     setErreur("");
     try {
@@ -685,13 +732,42 @@ const ProformasModal = ({
         emplacement: zone.type || "",
         mode,
         items: selection.map((numfact) => ({ numfact })),
+        imprimer: false,
       }).unwrap();
       setApercu(null);
-      onDone(r?.message || "Proformas intégrées.");
+      setFinImport({
+        message: r?.message || "Proformas intégrées.",
+        ficheExistait: !!r?.fiche?.existait,
+      });
     } catch (e) {
       setApercu(null);
       setErreur(e?.data?.message || "Import impossible.");
     }
+  };
+
+  // ÉTAPE 3 — le choix d'impression. Les deux chemins ferment la fenêtre.
+  const terminerAvecImpression = async () => {
+    try {
+      const r = await imprimerFiche({
+        entrepriseId,
+        zoneCode: zone.code,
+        emplacement: zone.type || "",
+      }).unwrap();
+      onDone(`${finImport.message} ${r?.message || "Fiche envoyée à l'imprimante."}`);
+    } catch (e) {
+      // L'import, lui, est FAIT : on le dit, avec l'échec d'impression — la
+      // fiche reste imprimable depuis l'écran Fiches de contrôle.
+      onDone(
+        `${finImport.message} ⚠️ Impression impossible (${
+          e?.data?.message || "erreur"
+        }) — la fiche reste imprimable depuis l'écran Fiches de contrôle.`,
+      );
+    }
+  };
+  const terminerSansImpression = () => {
+    onDone(
+      `${finImport.message} Fiche non imprimée — elle reste dans « À imprimer » de l'écran Fiches de contrôle.`,
+    );
   };
 
   return (
@@ -783,51 +859,88 @@ const ProformasModal = ({
         {erreur && <div className="icz-msg err">{erreur}</div>}
 
         {data && (
-          <div className="icz-onglets">
-            <button
-              type="button"
-              className={`icz-onglet ${onglet === "a_importer" ? "actif" : ""}`}
-              onClick={() => {
-                setOnglet("a_importer");
-                setSelection([]);
-              }}
-            >
-              À importer ({nonImportees.length})
-            </button>
-            <button
-              type="button"
-              className={`icz-onglet ${onglet === "importees" ? "actif" : ""}`}
-              onClick={() => {
-                setOnglet("importees");
-                setSelection([]);
-              }}
-            >
-              Déjà importées ({dejaImportees.length})
-            </button>
-            {/* Filtre INSTANTANÉ sur la liste affichée (n° client, nom, n° de
-                proforma, observation) — ne relance pas la recherche DBF et ne
-                touche pas à la sélection de l'inventaire. */}
-            <input
-              type="search"
-              className="icz-filtre-rapide"
-              placeholder="Filtrer : n° client (ex. 9900), nom, n° proforma…"
-              value={filtreTexte}
-              onChange={(e) => setFiltreTexte(e.target.value)}
-            />
-            <span className="icz-resultats-inline">
-              {qFiltre ? (
-                <>
-                  <b>{affichees.length}</b> / {ongletListe.length} proforma(s)
-                  après filtre.
-                </>
-              ) : (
-                <>
-                  {data.total} proforma(s) trouvée(s), dont{" "}
-                  <b>{data.nbEligibles}</b> intégrable(s).
-                </>
-              )}
-            </span>
-          </div>
+          <>
+            <div className="icz-onglets">
+              <button
+                type="button"
+                className={`icz-onglet ${onglet === "a_importer" ? "actif" : ""}`}
+                onClick={() => {
+                  setOnglet("a_importer");
+                  setSelection([]);
+                  // Le filtre client est propre à chaque onglet : les clients
+                  // présents n'y sont pas les mêmes.
+                  setFiltreClient("");
+                }}
+              >
+                À importer ({nonImportees.length})
+              </button>
+              <button
+                type="button"
+                className={`icz-onglet ${onglet === "importees" ? "actif" : ""}`}
+                onClick={() => {
+                  setOnglet("importees");
+                  setSelection([]);
+                  setFiltreClient("");
+                }}
+              >
+                Déjà importées ({dejaImportees.length})
+              </button>
+              <span className="icz-resultats-inline">
+                {filtresActifs ? (
+                  <>
+                    <b>{affichees.length}</b> / {ongletListe.length}{" "}
+                    proforma(s) après filtre, dont <b>{integrables.length}</b>{" "}
+                    intégrable(s).
+                  </>
+                ) : (
+                  <>
+                    {data.total} proforma(s) trouvée(s), dont{" "}
+                    <b>{data.nbEligibles}</b> intégrable(s).
+                  </>
+                )}
+              </span>
+            </div>
+
+            {/* Filtres INSTANTANÉS de la liste : recherche libre (n° de
+                proforma, client, observation), client présent dans la liste,
+                et masquage des proformas sans ligne article. Rien ne relance
+                la recherche DBF ni ne touche à la sélection de l'inventaire. */}
+            <div className="icz-filtres-liste">
+              <input
+                type="search"
+                className="icz-filtre-rapide"
+                placeholder="Rechercher : n° proforma, client, observation…"
+                value={filtreTexte}
+                onChange={(e) => setFiltreTexte(e.target.value)}
+              />
+              <select
+                className="icz-filtre-rapide icz-filtre-client"
+                value={filtreClient}
+                onChange={(e) => setFiltreClient(e.target.value)}
+                aria-label="Filtrer par client"
+                title="Ne montrer que les proformas d'un client présent dans la liste"
+              >
+                <option value="">Tous les clients ({clientsDisponibles.length})</option>
+                {clientsDisponibles.map((c) => (
+                  <option key={c.tiers} value={c.tiers}>
+                    {c.tiers}
+                    {c.nom ? ` — ${c.nom}` : ""} ({c.nb})
+                  </option>
+                ))}
+              </select>
+              <label
+                className="icz-filtre-sansligne"
+                title="Masquer les proformas sans aucune ligne article : elles ne sont pas intégrables (grisées) et encombrent la liste."
+              >
+                <input
+                  type="checkbox"
+                  checked={masquerSansLigne}
+                  onChange={(e) => setMasquerSansLigne(e.target.checked)}
+                />
+                Masquer les proformas sans ligne
+              </label>
+            </div>
+          </>
         )}
 
         {onglet === "importees" && dejaImportees.length > 0 && (
@@ -887,8 +1000,8 @@ const ProformasModal = ({
               ) : affichees.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="no-data">
-                    {qFiltre
-                      ? "Aucune proforma ne correspond au filtre saisi."
+                    {filtresActifs
+                      ? "Aucune proforma ne correspond aux filtres (recherche, client, sans ligne)."
                       : onglet === "importees"
                         ? "Aucune proforma importée sur cet inventaire pour cette sélection."
                         : dejaImportees.length
@@ -991,6 +1104,64 @@ const ProformasModal = ({
           onRetour={() => setApercu(null)}
           onConfirmer={valider}
         />
+      )}
+
+      {/* FIN D'IMPORT — proposer l'impression de la fiche de contrôle.
+          Pas de clic sur l'overlay pour fermer : le choix doit être explicite
+          (les deux boutons ferment la fenêtre). ⚠️ stopPropagation sur
+          l'overlay AUSSI : il est rendu DANS l'overlay parent, dont le onClick
+          fermerait toute la fenêtre sans choix. */}
+      {finImport && (
+        <div className="icz-overlay" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="icz-modal icz-modal-etroit"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="icz-modal-head">
+              <h2>
+                <HiPrinter /> Import terminé — imprimer la fiche ?
+              </h2>
+            </div>
+            <div className="icz-msg ok">{finImport.message}</div>
+            <p className="icz-hint">
+              La fiche de contrôle de la zone <b>{libelleZone(zone)}</b> a été{" "}
+              {finImport.ficheExistait ? (
+                <>
+                  <b>régénérée</b> (réédition : cet import s'ajoute à ceux déjà
+                  intégrés sur la zone)
+                </>
+              ) : (
+                <>
+                  <b>créée</b> (première édition pour cette zone)
+                </>
+              )}{" "}
+              et archivée. Les lignes sont déjà dans le Détail des bipages et
+              le calcul des écarts — <b>quel que soit votre choix</b>, seul le
+              départ vers l'imprimante en dépend.
+            </p>
+            <div className="icz-modal-actions">
+              <button
+                className="btn-icon"
+                onClick={terminerSansImpression}
+                disabled={impressionEnCours}
+              >
+                Ne pas imprimer
+              </button>
+              <button
+                className="btn-primary"
+                onClick={terminerAvecImpression}
+                disabled={impressionEnCours}
+              >
+                <HiPrinter />{" "}
+                {impressionEnCours
+                  ? "Envoi…"
+                  : finImport.ficheExistait
+                    ? "Imprimer (réédition)"
+                    : "Imprimer la fiche"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
