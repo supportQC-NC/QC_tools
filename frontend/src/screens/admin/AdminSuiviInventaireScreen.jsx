@@ -327,12 +327,22 @@ const AdminSuiviInventaireScreen = () => {
         const silenceMs = dernierEvt
           ? maintenant - new Date(dernierEvt).getTime()
           : null;
+        // Rythme de CE bipage : articles comptés par minute ACTIVE (le temps
+        // actif du suivi, pauses > 3 min exclues — demande client du
+        // 08/12/2026). Affiché seulement après 1 min d'activité réelle : un
+        // ratio sur 10 secondes de scan n'informe personne.
+        const actifMs = Number(b.tempsActifMs) || 0;
+        const rythmeParMin =
+          actifMs >= 60000 && (b.totalArticles || 0) > 0
+            ? (b.totalArticles || 0) / (actifMs / 60000)
+            : null;
         return {
           ...b,
           ouvertureMs: b.debutAt
             ? maintenant - new Date(b.debutAt).getTime()
             : null,
           silenceMs,
+          rythmeParMin,
           aScanne: !!b.dernierScanAt,
           etat:
             silenceMs != null && silenceMs < 5 * 60000
@@ -599,16 +609,36 @@ const AdminSuiviInventaireScreen = () => {
                   {t.faites}/{t.totalPhases} phases · {t.totalZones} zone
                   {t.totalZones > 1 ? "s" : ""}
                 </div>
+                {/* Avancement PAR PHASE de l'emplacement, en POURCENTAGE avec
+                    le même code couleur que le détail global (demande client
+                    du 08/12/2026) : mini-barres au lieu des simples compteurs
+                    « faites/total ». */}
                 <div className="si-empl-phases">
                   {ETAPES.map((ph) => (
-                    <span
+                    <div
                       key={ph}
-                      className="si-empl-phase"
-                      title={`${PHASE_META[ph].label} : ${t.parPhase[ph].faites}/${t.parPhase[ph].total}`}
+                      className="si-empl-phase-ligne"
+                      title={`${PHASE_META[ph].label} : ${t.parPhase[ph].faites}/${t.parPhase[ph].total} zone(s)`}
                     >
-                      <i style={{ background: PHASE_META[ph].color }} />
-                      {t.parPhase[ph].faites}/{t.parPhase[ph].total}
-                    </span>
+                      <span
+                        className="si-empl-phase-nom"
+                        style={{ color: PHASE_META[ph].color }}
+                      >
+                        {PHASE_META[ph].label}
+                      </span>
+                      <div className="si-track si-track-sm">
+                        <div
+                          className="si-fill"
+                          style={{
+                            width: `${t.parPhase[ph].pct}%`,
+                            background: PHASE_META[ph].color,
+                          }}
+                        />
+                      </div>
+                      <span className="si-empl-phase-pct">
+                        {t.parPhase[ph].pct}%
+                      </span>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -693,6 +723,19 @@ const AdminSuiviInventaireScreen = () => {
                       {(z.totalArticles || 0) > 1 ? "s" : ""} · ouverte depuis{" "}
                       {fmtDuree(z.ouvertureMs)}
                     </div>
+                    {/* Rythme de CE bipage seulement : articles / minute
+                        active (pauses > 3 min exclues). */}
+                    {z.rythmeParMin != null && (
+                      <div
+                        className="si-live-rythme"
+                        title="Rythme de ce bipage : articles comptés par minute de travail actif (les pauses de plus de 3 minutes ne comptent pas)"
+                      >
+                        {z.rythmeParMin.toLocaleString("fr-FR", {
+                          maximumFractionDigits: 1,
+                        })}{" "}
+                        art/min
+                      </div>
+                    )}
                     <div className="si-live-etat">
                       <i />
                       {z.etat === "actif"

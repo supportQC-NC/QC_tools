@@ -364,6 +364,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Rythme du bipage en cours : articles / minute active — LE chiffre vivant
+   de la carte, bien visible de loin. */
+.si-live-rythme {
+  margin-top: 2px;
+  font-size: clamp(13px, 1.4vw, 20px);
+  font-weight: 800;
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+
 .si-live-etat {
   display: inline-flex;
   align-items: center;
@@ -559,25 +569,38 @@
   color: var(--text-secondary);
 }
 
+/* Avancement PAR PHASE de l'emplacement (08/12/2026) : mini-barres en
+   pourcentage, même code couleur que le détail global — les anciens compteurs
+   « faites/total » restent dans l'infobulle de chaque ligne. */
 .si-empl-phases {
   display: flex;
-  gap: clamp(10px, 1.4vw, 20px);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: clamp(4px, 0.5vh, 7px);
 }
 
-.si-empl-phase {
-  display: inline-flex;
+.si-empl-phase-ligne {
+  display: grid;
+  grid-template-columns: minmax(84px, auto) 1fr auto;
   align-items: center;
-  gap: 6px;
-  font-size: clamp(11px, 1.1vw, 16px);
+  gap: clamp(6px, 0.8vw, 12px);
+}
+
+.si-empl-phase-nom {
+  font-size: clamp(10.5px, 1vw, 15px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.si-empl-phase-pct {
+  font-size: clamp(10.5px, 1vw, 15px);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
 }
 
-.si-empl-phase i {
-  width: clamp(9px, 0.8vw, 12px);
-  height: clamp(9px, 0.8vw, 12px);
-  border-radius: 50%;
+.si-track-sm {
+  height: clamp(5px, 0.7vh, 9px);
 }
 
 /* ── Responsive mobile (04/12/2026) ──────────────────────────────────────────
