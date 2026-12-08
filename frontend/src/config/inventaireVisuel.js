@@ -56,10 +56,17 @@ export const MARQUE_META = {
   },
 };
 
-// Anomalies d'une ligne (vue « Anomalies » du Détail des bipages) — calculées
-// côté client sur les lignes AFFICHÉES, rien de stocké.
+// Anomalies d'une ligne (vue « Anomalies » du Détail des bipages) : LES MÊMES
+// que la FICHE DE CONTRÔLE, et seulement elles (demande client du 08/12/2026
+// — mêmes règles que `construireLignes`, ficheControleService) :
+//   A = article inconnu du catalogue ;
+//   X = surplus — le TOTAL bipé de l'article dans la zone dépasse son stock ;
+//   D = même article (NART résolu) sur PLUSIEURS lignes de la zone, quantité
+//       IGNORÉE.
+// ⚠️ Rien à voir avec l'écran Détection doublons (même article + MÊME
+// quantité) : celui-là est une sécurité supplémentaire, indépendante.
 export const ANOMALIE_META = {
-  inconnu: { label: "Article non trouvé", color: "#f87171" },
-  doublon: { label: "Doublon de zone", color: "#fbbf24" },
-  negatif: { label: "Quantité négative", color: "#fb923c" },
+  A: { label: "A — article non trouvé", color: "#f87171" },
+  X: { label: "X — surplus (total article > stock)", color: "#fb923c" },
+  D: { label: "D — article compté plusieurs fois", color: "#fbbf24" },
 };

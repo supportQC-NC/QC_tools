@@ -3677,156 +3677,241 @@ const getDoublonsPdf = asyncHandler(async (req, res) => {
       .toFixed(3)
       .replace(/\.?0+$/, "") || "0";
 
-  // ── Dessin A4 paysage (même esprit que la feuille d'écarts). ─────────────
+  // ── Dessin A4 paysage — MÊME FACTURE que la feuille d'écarts
+  // (dessinerDocInventaire) : curseur `y` explicite (jamais doc.y, qui dérive
+  // après chaque text()), cellules bordées, bandeau d'en-tête sombre répété à
+  // chaque page, bandeaux de zone gris, sous-totaux, ellipse propre. Réécrit
+  // le 08/12/2026 : la première version (texte flottant sans grille) était
+  // illisible en production.
+  const margin = 24;
   const doc = new PDFDocument({
     size: "A4",
     layout: "landscape",
-    margins: { top: 28, bottom: 34, left: 28, right: 28 },
+    margin,
     bufferPages: true,
   });
   const base = sanitizeName(
     `doublons_${req.entreprise.trigramme || ""}_${session.nom || "inventaire"}`,
   );
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader(
-    "Content-Disposition",
-    `attachment; filename="${base}.pdf"`,
-  );
+  res.setHeader("Content-Disposition", `attachment; filename="${base}.pdf"`);
   doc.pipe(res);
 
-  const gauche = doc.page.margins.left;
-  const largeur =
-    doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  const bas = doc.page.height - doc.page.margins.bottom;
+  const left = margin;
+  const pageBottom = doc.page.height - margin - 14; // réserve du pied de page
 
-  // Colonnes : [libellé, largeur, alignement]
+  // Colonnes : la dernière (« VU ») est une CASE VIDE à cocher en rayon —
+  // c'est une liste de contrôle, pas un simple listing.
   const COLS = [
-    ["NART", 52, "left"],
-    ["Désignation", 218, "left"],
-    ["Qté", 40, "right"],
-    ["Fois", 32, "right"],
-    ["En trop", 48, "right"],
-    ["Bipé zone", 52, "right"],
-    ["Stock théo.", 52, "right"],
-    ["Bipé total", 52, "right"],
-    ["Surstock", 52, "right"],
-    ["NL", 86, "left"],
-    ["Agents", largeur - (52 + 218 + 40 + 32 + 48 + 52 + 52 + 52 + 52 + 86), "left"],
+    { key: "nart", label: "NART", w: 48, align: "left" },
+    { key: "design", label: "DÉSIGNATION", w: 196, align: "left" },
+    { key: "qte", label: "QTÉ", w: 40, align: "right" },
+    { key: "fois", label: "FOIS", w: 32, align: "center" },
+    { key: "trop", label: "EN TROP", w: 48, align: "right" },
+    { key: "bipeZone", label: "BIPÉ ZONE", w: 52, align: "right" },
+    { key: "stock", label: "STOCK THÉO.", w: 56, align: "right" },
+    { key: "totalBipe", label: "BIPÉ TOTAL", w: 52, align: "right" },
+    { key: "surstock", label: "SURSTOCK", w: 54, align: "right" },
+    { key: "nl", label: "NL (FICHE)", w: 92, align: "left" },
+    { key: "agents", label: "AGENTS", w: 78, align: "left" },
+    { key: "vu", label: "VU", w: 34, align: "center" },
   ];
+  const tableW = COLS.reduce((a, c) => a + c.w, 0);
 
-  const enteteColonnes = () => {
-    let x = gauche;
-    doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#444444");
-    for (const [lbl, w, align] of COLS) {
-      doc.text(lbl, x + 2, doc.y, { width: w - 4, align, lineBreak: false });
-      x += w;
+  const fit = (text, w) => {
+    const s = text == null ? "" : String(text);
+    if (doc.widthOfString(s) <= w - 4) return s;
+    let t = s;
+    while (t.length > 1 && doc.widthOfString(t + "…") > w - 4)
+      t = t.slice(0, -1);
+    return t + "…";
+  };
+
+  let y = margin;
+
+  const drawHeaderRow = () => {
+    const h = 16;
+    let x = left;
+    doc.rect(left, y, tableW, h).fillAndStroke("#333", "#333");
+    doc.fillColor("#fff").font("Helvetica-Bold").fontSize(8);
+    COLS.forEach((c) => {
+      doc.text(c.label, x + 2, y + 4, { width: c.w - 4, align: c.align });
+      x += c.w;
+    });
+    doc.fillColor("#000");
+    y += h;
+  };
+
+  const ensureSpace = (need) => {
+    if (y + need > pageBottom) {
+      doc.addPage();
+      y = margin;
+      drawHeaderRow();
     }
-    doc
-      .moveTo(gauche, doc.y + 10)
-      .lineTo(gauche + largeur, doc.y + 10)
-      .lineWidth(0.5)
-      .strokeColor("#999999")
-      .stroke();
-    doc.y += 14;
   };
 
-  const sautSiBesoin = (h) => {
-    if (doc.y + h <= bas) return false;
-    doc.addPage();
-    enteteColonnes();
-    return true;
-  };
-
-  // Titre
-  doc.font("Helvetica-Bold").fontSize(13).fillColor("#000000");
-  doc.text(
-    `Doublons de bipage — ${req.entreprise.trigramme || req.entreprise.nom || ""} · ${session.nom || ""}`,
-    gauche,
-    doc.y,
-  );
-  doc.font("Helvetica").fontSize(8.5).fillColor("#333333");
-  doc.text(
-    `Édité le ${new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` +
-      `${typeFiltre ? ` · emplacement ${typeFiltre}` : ""}` +
-      ` · ${zones.length} zone(s) · ${zones.reduce((s, z) => s + z.nbDoublons, 0)} doublon(s)` +
-      ` · ${fmtQteDoc(zones.reduce((s, z) => s + z.unitesEnTrop, 0))} unité(s) en trop potentielles`,
-  );
-  doc.font("Helvetica").fontSize(7.5).fillColor("#555555");
-  doc.text(
-    "Doublon = même article + même quantité, plusieurs fois dans la zone. En trop = (fois − 1) × quantité, si une seule occurrence est le vrai comptage. " +
-      "Surstock = le total bipé TOUTES zones dépasse le stock théorique (photo figée si active) : le doublon est quasi certainement un comptage en trop.",
-    gauche,
-    doc.y + 3,
-    { width: largeur },
-  );
-  doc.y += 8;
+  // ── Titre + métadonnées + légende ─────────────────────────────────────────
+  doc
+    .font("Helvetica-Bold")
+    .fontSize(13)
+    .fillColor("#000")
+    .text(
+      `Doublons de bipage — ${req.entreprise.trigramme || req.entreprise.nom || ""} · ${session.nom || ""}`,
+      left,
+      y,
+    );
+  y += 18;
+  doc
+    .font("Helvetica")
+    .fontSize(8)
+    .fillColor("#444")
+    .text(
+      `Édité le ${new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` +
+        `${typeFiltre ? ` · emplacement ${typeFiltre}` : " · tous emplacements"}` +
+        ` · ${zones.length} zone(s) · ${zones.reduce((s, z) => s + z.nbDoublons, 0)} doublon(s)` +
+        ` · ${fmtQteDoc(zones.reduce((s, z) => s + z.unitesEnTrop, 0))} unité(s) en trop potentielles`,
+      left,
+      y,
+    );
+  y += 12;
+  doc
+    .font("Helvetica")
+    .fontSize(7.5)
+    .fillColor("#555")
+    .text(
+      "Doublon = même article + même quantité, plusieurs fois dans la zone (EN TROP = (fois − 1) × qté, si une seule occurrence est le vrai comptage). " +
+        "SURSTOCK = le total bipé toutes zones dépasse le stock théorique : à contrôler en priorité. NL = numéros de ligne sur la fiche de contrôle de la zone. Cochez VU après vérification en rayon.",
+      left,
+      y,
+      { width: tableW },
+    );
+  y = doc.y + 8;
+  doc.fillColor("#000");
 
   if (!zones.length) {
-    doc.font("Helvetica").fontSize(10).fillColor("#000000");
-    doc.text("Aucun doublon détecté.", gauche, doc.y + 10);
+    doc
+      .font("Helvetica")
+      .fontSize(10)
+      .text("Aucun doublon détecté. 👍", left, y);
+  } else {
+    drawHeaderRow();
   }
 
   for (const z of zones) {
-    sautSiBesoin(34);
-    // Bandeau de zone
-    doc
-      .rect(gauche, doc.y, largeur, 16)
-      .fillColor("#eeeeee")
-      .fill()
-      .fillColor("#000000");
-    doc.font("Helvetica-Bold").fontSize(9);
+    // Bandeau de zone (comme l'en-tête de groupe de la feuille d'écarts) :
+    // identité à gauche, ratio « lignes en doublon / total » à droite.
+    ensureSpace(16 + 13);
+    doc.rect(left, y, tableW, 16).fillAndStroke("#d9d9d9", "#999");
+    doc.fillColor("#000").font("Helvetica-Bold").fontSize(9);
     doc.text(
-      `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""}${z.zoneLibelle ? ` — ${z.zoneLibelle}` : ""}`,
-      gauche + 4,
-      doc.y + 4,
-      { width: largeur * 0.55, lineBreak: false },
+      fit(
+        `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""}${z.zoneLibelle ? ` — ${z.zoneLibelle}` : ""}`,
+        tableW * 0.55,
+      ),
+      left + 4,
+      y + 4,
+      { width: tableW * 0.55, align: "left" },
     );
-    doc.font("Helvetica").fontSize(8).fillColor("#333333");
+    doc.font("Helvetica").fontSize(8).fillColor("#222");
     doc.text(
-      `${z.nbDoublons} doublon(s) · ${z.lignesDoublon}/${z.lignesZone} ligne(s) en doublon · +${fmtQteDoc(z.unitesEnTrop)} u en trop`,
-      gauche + largeur * 0.55,
-      doc.y + 5,
-      { width: largeur * 0.45 - 6, align: "right", lineBreak: false },
+      `${z.nbDoublons} doublon(s) · ${z.lignesDoublon}/${z.lignesZone} lignes en doublon · +${fmtQteDoc(z.unitesEnTrop)} u en trop`,
+      left + tableW * 0.55,
+      y + 4.5,
+      { width: tableW * 0.45 - 6, align: "right" },
     );
-    doc.fillColor("#000000");
-    doc.y += 20;
-    enteteColonnes();
+    doc.fillColor("#000");
+    y += 16;
 
     for (const g of z.groupes) {
-      const hauteur = 12;
-      sautSiBesoin(hauteur);
-      let x = gauche;
-      const cellules = [
-        g.nart || g.code,
-        g.designation || "",
-        fmtQteDoc(g.qte),
-        `× ${g.occurrences}`,
-        `+${fmtQteDoc((g.occurrences - 1) * g.qte)}`,
-        fmtQteDoc(g.bipeZone),
-        fmtQteDoc(g.stock),
-        fmtQteDoc(g.totalBipe),
-        g.surstock ? `+${fmtQteDoc(g.excedent)}` : "—",
-        (g.ordres || []).map((o) => `NL ${o}`).join(" "),
-        (g.agents || []).join(", "),
-      ];
-      doc.fontSize(7.5);
-      cellules.forEach((val, i) => {
-        const [, w, align] = COLS[i];
-        // Le surstock ressort en gras (c'est lui qu'on va contrôler).
-        doc.font(i === 8 && g.surstock ? "Helvetica-Bold" : "Helvetica");
-        doc.fillColor(i === 8 && g.surstock ? "#b00000" : "#000000");
-        doc.text(String(val), x + 2, doc.y, {
-          width: w - 4,
-          align,
-          lineBreak: false,
-          ellipsis: true,
-        });
-        x += w;
+      const h = 13;
+      ensureSpace(h);
+      const vals = {
+        nart: g.nart || g.code,
+        design: g.designation || "",
+        qte: fmtQteDoc(g.qte),
+        fois: `× ${g.occurrences}`,
+        trop: `+${fmtQteDoc((g.occurrences - 1) * g.qte)}`,
+        bipeZone: fmtQteDoc(g.bipeZone ?? g.occurrences * g.qte),
+        stock: fmtQteDoc(g.stock),
+        totalBipe: fmtQteDoc(g.totalBipe),
+        surstock: g.surstock ? `+${fmtQteDoc(g.excedent)}` : "—",
+        nl: (g.ordres || []).map((o) => `${o}`).join(" · "),
+        agents: (g.agents || []).join(", "),
+        vu: "",
+      };
+      let x = left;
+      doc.strokeColor("#ccc");
+      COLS.forEach((c) => {
+        doc.rect(x, y, c.w, h).stroke();
+        if (c.key === "vu") {
+          // Case à cocher au stylo, centrée dans la cellule.
+          doc
+            .rect(x + c.w / 2 - 4, y + 2.5, 8, 8)
+            .strokeColor("#666")
+            .stroke();
+          doc.strokeColor("#ccc");
+        } else {
+          if (c.key === "surstock" && g.surstock) {
+            doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#c00");
+          } else if (c.key === "trop") {
+            doc.font("Helvetica").fontSize(7.5).fillColor("#c00");
+          } else if (c.key === "nart") {
+            doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000");
+          } else {
+            doc.font("Helvetica").fontSize(7.5).fillColor("#000");
+          }
+          doc.text(fit(vals[c.key], c.w), x + 2, y + 3, {
+            width: c.w - 4,
+            align: c.align,
+          });
+        }
+        x += c.w;
       });
-      doc.fillColor("#000000");
-      doc.y += hauteur;
+      doc.fillColor("#000");
+      y += h;
     }
-    doc.y += 6;
+
+    // Sous-total de zone (même bande grise claire que la feuille d'écarts).
+    ensureSpace(14);
+    doc.rect(left, y, tableW, 14).fillAndStroke("#eee", "#999");
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(8)
+      .fillColor("#000")
+      .text(`Sous-total zone ${z.zoneCode}`, left + 4, y + 4, {
+        width: tableW - 140,
+      });
+    doc
+      .fillColor("#c00")
+      .text(`+${fmtQteDoc(z.unitesEnTrop)} u en trop`, left + tableW - 136, y + 4, {
+        width: 130,
+        align: "right",
+      });
+    doc.fillColor("#000");
+    y += 14;
+  }
+
+  // Total général (bande sombre, comme la feuille d'écarts).
+  if (zones.length) {
+    ensureSpace(18);
+    doc.rect(left, y, tableW, 18).fillAndStroke("#333", "#333");
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(9)
+      .fillColor("#fff")
+      .text(
+        `TOTAL — ${zones.reduce((s, z) => s + z.nbDoublons, 0)} doublon(s) sur ${zones.length} zone(s)`,
+        left + 4,
+        y + 5,
+        { width: tableW - 150 },
+      );
+    doc.text(
+      `+${fmtQteDoc(zones.reduce((s, z) => s + z.unitesEnTrop, 0))} u en trop`,
+      left + tableW - 146,
+      y + 5,
+      { width: 140, align: "right" },
+    );
+    y += 18;
   }
 
   // Pied de page « Page i / n » (⚠️ bufferPages + bufferedPageRange — pas
@@ -3834,12 +3919,12 @@ const getDoublonsPdf = asyncHandler(async (req, res) => {
   const plage = doc.bufferedPageRange();
   for (let i = plage.start; i < plage.start + plage.count; i++) {
     doc.switchToPage(i);
-    doc.font("Helvetica").fontSize(7).fillColor("#888888");
+    doc.font("Helvetica").fontSize(7).fillColor("#888");
     doc.text(
       `Doublons de bipage · ${session.nom || ""} · Page ${i - plage.start + 1} / ${plage.count}`,
-      gauche,
-      doc.page.height - 26,
-      { width: largeur, align: "right", lineBreak: false },
+      left,
+      doc.page.height - margin + 2,
+      { width: tableW, align: "right", lineBreak: false },
     );
   }
   doc.end();

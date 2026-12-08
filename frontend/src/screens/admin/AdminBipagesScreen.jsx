@@ -239,8 +239,8 @@ const LigneTableau = React.memo(function LigneTableau({
             title={resumeCorrection(l)}
           />
         )}
-        {/* Anomalies (affichage seulement) : article inconnu, doublon de
-            zone, quantité négative hors déduction. */}
+        {/* Anomalies : LES MÊMES LETTRES que la colonne ATT de la fiche de
+            contrôle (A / X / D). */}
         {anomalies &&
           anomalies.split("|").map((a) => (
             <span
@@ -252,7 +252,7 @@ const LigneTableau = React.memo(function LigneTableau({
               }}
               title={ANOMALIE_META[a]?.label || a}
             >
-              !
+              {a}
             </span>
           ))}
       </td>
@@ -748,37 +748,46 @@ const AdminBipagesScreen = () => {
   const lignesRef = useRef([]);
   lignesRef.current = lignes;
 
-  // ── ANOMALIES par ligne (08/12/2026, affichage seulement) ───────────────
-  // inconnu  = article non trouvé au catalogue ;
-  // doublon  = même article + même quantité ≥ 2 fois dans la MÊME zone (la
-  //            règle de l'écran Détection doublons) ;
-  // negatif  = quantité négative HORS mode déduction (une déduction est
-  //            négative par convention, ce n'est pas une anomalie).
-  // Map id → « inconnu|doublon » (chaîne : primitive pour React.memo).
+  // ── ANOMALIES par ligne : LES MÊMES QUE LA FICHE DE CONTRÔLE ────────────
+  // (demande client du 08/12/2026 — mêmes règles que `construireLignes`,
+  // ficheControleService, et SEULEMENT elles) :
+  //   A = article inconnu du catalogue (found = false) ;
+  //   X = surplus : le TOTAL bipé de l'article DANS LA ZONE (somme de toutes
+  //       ses lignes, clé = NART résolu) dépasse son stock théorique — jamais
+  //       posé sur un article inconnu (A prime, comme sur la fiche) ;
+  //   D = même article (NART résolu, repli gencod/code) présent sur AU MOINS
+  //       DEUX lignes de la zone — la QUANTITÉ est IGNORÉE, contrairement à
+  //       l'écran Détection doublons (même article + même quantité), qui est
+  //       une sécurité SUPPLÉMENTAIRE, indépendante de cette vue.
+  // Map id → « A|X|D » (chaîne : primitive pour React.memo).
   const anomaliesParId = useMemo(() => {
-    const parCleDoublon = new Map();
+    // dupKey = la même clé de doublon que la fiche : NART résolu, sinon
+    // gencod, sinon le code brut.
+    const dupKeyDe = (l) => {
+      const nart = String(l.nart || "").trim();
+      if (nart) return `NART:${nart.toUpperCase()}`;
+      const gencod = String(l.gencod || "").trim();
+      if (gencod) return `GENCOD:${gencod}`;
+      return `CODE:${String(l.codeScanne || l.eanArticle || "").trim()}`;
+    };
+    const counts = new Map();
+    const sommes = new Map();
     for (const l of lignes) {
-      const q = Number(l.qteScan) || 0;
-      if (!q) continue;
-      const art = String(l.nart || l.eanArticle || "")
-        .trim()
-        .toUpperCase();
-      if (!art) continue;
-      const cle = `${l.zoneCode}|${l.zoneType || ""}|${art}|${q}`;
-      if (!parCleDoublon.has(cle)) parCleDoublon.set(cle, []);
-      parCleDoublon.get(cle).push(l._id);
-    }
-    const doublons = new Set();
-    for (const ids of parCleDoublon.values()) {
-      if (ids.length >= 2) ids.forEach((id) => doublons.add(id));
+      const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l)}`;
+      counts.set(cle, (counts.get(cle) || 0) + 1);
+      sommes.set(cle, (sommes.get(cle) || 0) + (Number(l.qteScan) || 0));
     }
     const m = new Map();
     for (const l of lignes) {
+      const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l)}`;
       const liste = [];
-      if (!l.found) liste.push("inconnu");
-      if (doublons.has(l._id)) liste.push("doublon");
-      if (Number(l.qteScan) < 0 && l.modeImport !== "deduction")
-        liste.push("negatif");
+      if (!l.found) liste.push("A");
+      else if (
+        Number.isFinite(Number(l.stock)) &&
+        (sommes.get(cle) ?? 0) > Number(l.stock)
+      )
+        liste.push("X");
+      if ((counts.get(cle) || 0) > 1) liste.push("D");
       if (liste.length) m.set(l._id, liste.join("|"));
     }
     return m;
@@ -1681,9 +1690,10 @@ const AdminBipagesScreen = () => {
               Qté bipée &gt; stock
             </label>
 
-            {/* ANOMALIES (08/12/2026) : ne montrer que les lignes à anomalie
-                — article inconnu, doublon de zone, quantité négative hors
-                déduction. Compteur sur les lignes CHARGÉES. */}
+            {/* ANOMALIES (08/12/2026) : ne montrer que les lignes portant une
+                anomalie DE LA FICHE DE CONTRÔLE — A (inconnu), X (surplus :
+                total article > stock), D (article en plusieurs lignes).
+                Compteur sur les lignes CHARGÉES. */}
             {!modeEcarts && (
               <button
                 type="button"
@@ -1692,11 +1702,11 @@ const AdminBipagesScreen = () => {
                 disabled={!nbAnomalies && !anomaliesSeules}
                 title={
                   nbAnomalies
-                    ? "N'afficher que les lignes à anomalie : article non trouvé, doublon de zone (même article + même quantité), quantité négative hors déduction"
-                    : "Aucune anomalie sur les lignes affichées"
+                    ? "N'afficher que les lignes à anomalie — les MÊMES que la colonne ATT de la fiche de contrôle : A = article non trouvé, X = surplus (total de l'article dans la zone > stock), D = article compté sur plusieurs lignes de la zone"
+                    : "Aucune anomalie de fiche de contrôle sur les lignes affichées"
                 }
               >
-                ⚠ Anomalies <b>{nbAnomalies}</b>
+                ⚠ Anomalies fiche <b>{nbAnomalies}</b>
                 {anomaliesSeules && <span aria-hidden="true">✕</span>}
               </button>
             )}
@@ -1856,7 +1866,9 @@ const AdminBipagesScreen = () => {
                     {m.label}
                   </span>
                 ))}
-                {Object.values(MARQUE_META).map((m) => (
+                {/* C et AJ seulement : A / X / D sont déjà listés juste
+                    après, avec la définition exacte de la fiche. */}
+                {[MARQUE_META.C, MARQUE_META.AJ].map((m) => (
                   <span
                     key={m.court}
                     className="legende-inv-item"
@@ -1871,8 +1883,9 @@ const AdminBipagesScreen = () => {
                     key={k}
                     className="legende-inv-item"
                     style={{ color: m.color, borderColor: m.color }}
+                    title="Anomalie de la fiche de contrôle (colonne ATT)"
                   >
-                    ! {m.label}
+                    {m.label}
                   </span>
                 ))}
               </div>
