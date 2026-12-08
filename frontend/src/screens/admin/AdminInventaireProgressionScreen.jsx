@@ -31,6 +31,7 @@ import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import UserPicker from "../../components/ui/UserPicker/UserPicker";
 import { useLazyGetUserParBadgeQuery } from "../../slices/userApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
+import { getSocket } from "../../socketClient";
 import "./AdminProgressionScreen.css";
 
 // Le TEMPS RÉEL vient du socket `inventaire:maj` (useInventaireMaj, refetch à
@@ -280,6 +281,29 @@ const AdminInventaireProgressionScreen = () => {
   // Temps réel : dépôt de collecte, phase validée, fiche traitée → refetch
   // immédiat par le socket (le polling ci-dessus reste le filet).
   useInventaireMaj(selectedEntreprise, refetch);
+
+  // Notification « bipage d'AJOUT » (08/12/2026, demande client) : un agent
+  // re-bipe une zone DÉJÀ déposée — le pilote le voit ici, dans la bannière
+  // de l'écran, sans avoir le mur sous les yeux. L'événement « complement »
+  // porte zone + agent (affichage seulement).
+  useEffect(() => {
+    if (!selectedEntreprise) return undefined;
+    const socket = getSocket();
+    const onComplement = (evt) => {
+      if (!evt || evt.type !== "complement") return;
+      if (String(evt.entrepriseId) !== String(selectedEntreprise)) return;
+      setBipFeedback({
+        tone: "warning",
+        message: `Bipage d'AJOUT — zone ${evt.zoneCode}${
+          evt.zoneType ? ` (${evt.zoneType})` : ""
+        } re-bipée${
+          evt.agent ? ` par ${evt.agent}` : ""
+        } : ses bipages s'ajouteront au comptage déjà déposé (visible sur le mur, Zones en cours de bipage).`,
+      });
+    };
+    socket.on("inventaire:maj", onComplement);
+    return () => socket.off("inventaire:maj", onComplement);
+  }, [selectedEntreprise]);
 
   const { data: historiqueData } = useGetZoneHistoriqueQuery(
     selectedEntreprise,

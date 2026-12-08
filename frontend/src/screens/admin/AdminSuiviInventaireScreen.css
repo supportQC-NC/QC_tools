@@ -364,6 +364,78 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Toasts « bipage d'AJOUT » (08/12/2026) : notification à l'ouverture d'un
+   re-bipage de zone déjà déposée — ~30 s, fermable, lisible de loin. ──────── */
+.si-toasts {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(440px, 90vw);
+}
+.si-toast {
+  position: relative;
+  padding: 12px 38px 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-secondary, #111827);
+  border: 1px solid #f59e0b;
+  border-left-width: 5px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  animation: si-toast-entree 0.25s ease-out;
+}
+.si-toast-titre {
+  display: block;
+  font-weight: 800;
+  color: #fbbf24;
+  font-size: clamp(13px, 1.2vw, 16px);
+  margin-bottom: 3px;
+}
+.si-toast-corps {
+  font-size: clamp(12px, 1.05vw, 14.5px);
+  line-height: 1.4;
+}
+.si-toast-fermer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+}
+@keyframes si-toast-entree {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-toast {
+    animation: none;
+  }
+}
+
+/* Carte d'un bipage d'AJOUT : liseré ambre + tag plein — elle doit sauter aux
+   yeux parmi les zones en cours. */
+.si-live-ajout {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+.si-live-tag-ajout {
+  background: #f59e0b;
+  color: #1a1a1a;
+  border: 0;
+  font-weight: 800;
+}
+
 /* Rythme du bipage en cours : articles / minute active — LE chiffre vivant
    de la carte, bien visible de loin. */
 .si-live-rythme {

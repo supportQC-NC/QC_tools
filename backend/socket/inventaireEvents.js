@@ -16,7 +16,11 @@
 // `type` ∈ "session" (init / annulation) · "phase" (coupon, coche manuelle,
 // watcher, import) · "zone" (neutralisation) · "collecte" (ouverture /
 // suppression) · "scan" (ligne bipée — fréquent : le client doit le
-// DÉBOUNCER avant de relancer ses requêtes) · "depot" (collecte déposée).
+// DÉBOUNCER avant de relancer ses requêtes) · "depot" (collecte déposée) ·
+// "complement" (ouverture d'un bipage d'AJOUT sur une zone déjà déposée,
+// 08/12/2026 — SEUL type à porter un petit payload d'affichage : zoneCode,
+// zoneType, zoneLibelle, agent, pour la notification des écrans web ; un
+// client qui ne le connaît pas le traite comme un « collecte » ordinaire).
 //
 // Les contrôleurs pourraient lire `req.app.get("io")`, mais les SERVICES
 // (watcher, import bipage) n'ont pas de `req` : tout le monde passe par ce
@@ -35,10 +39,13 @@ export const setInventaireIo = (io) => {
  * Jamais bloquant, jamais d'exception : le temps réel est un confort,
  * il ne doit faire échouer aucune écriture métier.
  */
-export const emitInventaireMaj = (entrepriseId, type) => {
+export const emitInventaireMaj = (entrepriseId, type, extra = {}) => {
   if (!ioRef || !entrepriseId) return;
   try {
     ioRef.emit("inventaire:maj", {
+      // `extra` AVANT les champs imposés : un appelant ne peut pas écraser
+      // entrepriseId / type / at.
+      ...extra,
       entrepriseId: String(entrepriseId),
       type: type || "maj",
       at: Date.now(),

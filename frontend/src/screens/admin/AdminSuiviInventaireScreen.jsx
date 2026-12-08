@@ -119,6 +119,10 @@ const AnneauPct = ({ pct, size = 180 }) => {
 const AdminSuiviInventaireScreen = () => {
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
   const [fullscreen, setFullscreen] = useState(false);
+  // NOTIFICATIONS « bipage d'AJOUT » (08/12/2026, demande client) : quand un
+  // agent re-bipe une zone déjà déposée, l'événement socket « complement »
+  // porte zone + agent — on l'affiche en toast ~30 s (3 max à l'écran).
+  const [alertesComplement, setAlertesComplement] = useState([]);
   // Minute courante (pour les durées relatives / ETA). Le tick est à la
   // seconde mais le setState renvoie la MÊME valeur tant que la minute n'a
   // pas changé : React saute alors le re-rendu — l'écran entier ne se
@@ -228,6 +232,26 @@ const AdminSuiviInventaireScreen = () => {
           refetchBipage();
         }, 2000);
         return;
+      }
+      // Bipage d'AJOUT : toast en plus du rafraîchissement — la zone entre
+      // aussi dans « Zones en cours de bipage » (carte marquée complément).
+      if (evt.type === "complement" && evt.zoneCode) {
+        const id = `${evt.at || Date.now()}-${evt.zoneCode}`;
+        setAlertesComplement((prev) => [
+          ...prev.slice(-2),
+          {
+            id,
+            zoneCode: evt.zoneCode,
+            zoneType: evt.zoneType || "",
+            zoneLibelle: evt.zoneLibelle || "",
+            agent: evt.agent || "",
+          },
+        ]);
+        setTimeout(
+          () =>
+            setAlertesComplement((prev) => prev.filter((a) => a.id !== id)),
+          30000,
+        );
       }
       refetchSession();
       refetchBipage();
@@ -427,6 +451,40 @@ const AdminSuiviInventaireScreen = () => {
 
   return (
     <div className={`suivi-inv${fullscreen ? " si-fs" : ""}`}>
+      {/* Toasts « bipage d'AJOUT » : par-dessus tout, lisibles de loin. */}
+      {alertesComplement.length > 0 && (
+        <div className="si-toasts" role="status" aria-live="polite">
+          {alertesComplement.map((a) => (
+            <div key={a.id} className="si-toast">
+              <span className="si-toast-titre">⚠ Bipage d'AJOUT</span>
+              <span className="si-toast-corps">
+                Zone <b>{a.zoneCode}</b>
+                {a.zoneType ? ` (${a.zoneType})` : ""}
+                {a.zoneLibelle ? ` — ${a.zoneLibelle}` : ""} re-bipée
+                {a.agent ? (
+                  <>
+                    {" "}
+                    par <b>{a.agent}</b>
+                  </>
+                ) : null}{" "}
+                : ses bipages s'ajouteront au comptage déjà déposé.
+              </span>
+              <button
+                type="button"
+                className="si-toast-fermer"
+                onClick={() =>
+                  setAlertesComplement((prev) =>
+                    prev.filter((x) => x.id !== a.id),
+                  )
+                }
+                aria-label="Fermer la notification"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Bandeau : identité + horloge + plein écran */}
       <div className="si-topbar">
         <h1>
@@ -703,11 +761,21 @@ const AdminSuiviInventaireScreen = () => {
             ) : (
               <div className="si-live-grid">
                 {zonesEnCours.map((z) => (
-                  <div key={z._id} className={`si-live-card si-live-${z.etat}`}>
+                  <div
+                    key={z._id}
+                    className={`si-live-card si-live-${z.etat}${
+                      z.estComplement ? " si-live-ajout" : ""
+                    }`}
+                  >
                     <div className="si-live-zone">
                       {z.zoneCode}
                       {z.estComplement && (
-                        <span className="si-live-tag">complément</span>
+                        <span
+                          className="si-live-tag si-live-tag-ajout"
+                          title="Bipage d'AJOUT : cette zone a déjà été déposée — ces bipages s'ajouteront au comptage existant"
+                        >
+                          AJOUT
+                        </span>
                       )}
                     </div>
                     {(z.zoneLibelle || z.zoneType) && (

@@ -1396,8 +1396,20 @@ const createCollecte = asyncHandler(async (req, res) => {
   });
 
   // Temps réel : la zone apparaît dans « Zones en cours de bipage » du mur
-  // sans attendre le polling.
-  emitInventaireMaj(entreprise._id, "collecte");
+  // sans attendre le polling. Un bipage d'AJOUT (zone déjà déposée) part en
+  // type « complement » AVEC zone + agent : les écrans web affichent une
+  // notification (demande client du 08/12/2026) — un client qui ne connaît
+  // pas ce type le traite comme un « collecte » ordinaire (refetch).
+  if (collecte.estComplement) {
+    emitInventaireMaj(entreprise._id, "complement", {
+      zoneCode: zone.code,
+      zoneType: zone.type || "",
+      zoneLibelle: zone.libelle || "",
+      agent: nomUtilisateur(req.user),
+    });
+  } else {
+    emitInventaireMaj(entreprise._id, "collecte");
+  }
 
   // `dejaBipee` est renvoyé à l'app pour qu'elle rappelle le contexte pendant
   // le comptage (« complète un bipage existant »).
