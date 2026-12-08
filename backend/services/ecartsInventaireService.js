@@ -613,6 +613,10 @@ export const construireClasseurEcartsBrut = async ({
   // si les lignes la portent (stock figé actif), et aucun indice en dur.
   const avecLive = rows.some((r) => r.stockLive !== undefined);
   const COLONNES = [
+    // OCCURRENCES = nombre de lignes de l'article sur CE classeur (= nombre de
+    // gisements où il a été bipé, 1 sinon), répété sur chacune : trié sur une
+    // autre colonne, chaque ligne dit toujours « cet article existe N fois ».
+    { key: "occurrences", header: "OCCURRENCES", width: 13 },
     { key: "nart", header: "NART", width: 12 },
     { key: "att", header: "ATT", width: 7 },
     { key: "design", header: "DÉSIGNATION", width: 40 },
@@ -687,6 +691,11 @@ export const construireClasseurEcartsBrut = async ({
         : [null];
     for (const z of zones) {
       const row = ws.getRow(rownum);
+      const oc = row.getCell(col("occurrences"));
+      oc.value = zones.length;
+      oc.alignment = { horizontal: "center" };
+      // Plusieurs emplacements : repère visuel, comme le D de la colonne ATT.
+      if (zones.length > 1) oc.font = { bold: true, color: { argb: "FFCC0000" } };
       row.getCell(col("nart")).value = r.nart;
       const ac = row.getCell(col("att"));
       ac.value = r.att;
