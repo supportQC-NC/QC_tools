@@ -210,6 +210,43 @@
   pointer-events: none;
   user-select: none;
 }
+
+/* Conteneur de la feuille : porte le LOADER superposé pendant un recalcul. */
+.ecarts-feuille {
+  position: relative;
+}
+.ecarts-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: rgba(10, 12, 20, 0.35);
+  border-radius: 8px;
+  /* Intercepte les clics : la feuille dessous est en cours de recalcul. */
+  pointer-events: all;
+}
+.ecarts-loader-contenu {
+  /* Sticky : reste visible même si la feuille (longue) est défilée. */
+  position: sticky;
+  top: 120px;
+  margin-top: 70px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: var(--bip-surface, #111827);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ecarts-loader-contenu .ecarts-spin {
+  font-size: 22px;
+  flex-shrink: 0;
+}
 .ecarts-recalculer {
   align-self: flex-end;
 }
@@ -404,6 +441,117 @@
 
 .admin-bipages .admin-table tbody tr:hover {
   background: rgba(139, 92, 246, 0.08);
+}
+
+/* Zébrage (08/12/2026) : repérer sa ligne dans 5 000. Les lignes déjà
+   teintées (inconnue, déduction, manuelle, modifiée) gardent leur fond. */
+.admin-bipages
+  .admin-table
+  tbody
+  tr:nth-child(even):not(.row-unknown):not(.row-deduction):not(.row-manuelle):not(.row-modifiee) {
+  background: rgba(148, 163, 184, 0.045);
+}
+
+/* ── Chips de filtres actifs + chip Anomalies + légende (08/12/2026) ──────── */
+.filtres-actifs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.filtres-actifs-titre {
+  color: var(--text-secondary);
+}
+.filtre-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(139, 92, 246, 0.14);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.filtre-chip:hover {
+  background: rgba(139, 92, 246, 0.24);
+}
+.filtre-chip span {
+  font-weight: 700;
+}
+.filtres-actifs-tout {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.anomalies-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  color: #fca5a5;
+  border: 1px solid #7f1d1d;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.anomalies-chip b {
+  font-variant-numeric: tabular-nums;
+}
+.anomalies-chip:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.12);
+}
+.anomalies-chip.actif {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fecaca;
+}
+.anomalies-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.legende-inv {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.legende-inv summary {
+  cursor: pointer;
+  user-select: none;
+}
+.legende-inv-corps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0 2px;
+}
+.legende-inv-item {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Badge « ! » d'anomalie sur une ligne (couleur inline par type). */
+.marq.marq-anomalie {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 13px;
 }
 
 .row-unknown {

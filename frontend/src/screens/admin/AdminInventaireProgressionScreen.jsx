@@ -27,6 +27,7 @@ import { useSelector } from "react-redux";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import ImportComptageZone from "../../components/Admin/ImportComptageZone";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import UserPicker from "../../components/ui/UserPicker/UserPicker";
 import { useLazyGetUserParBadgeQuery } from "../../slices/userApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
@@ -212,6 +213,10 @@ const AdminInventaireProgressionScreen = () => {
   // l'avancement : pendant un inventaire on pilote une zone géographique à la
   // fois, et le pourcentage global ne dit rien de l'avancement du dock.
   const [emplacement, setEmplacement] = useState("");
+  // Filtre par STATUT (08/12/2026) : la légende des pastilles devient
+  // cliquable — un clic sur « À faire » ne montre que les zones à faire.
+  // Affichage seulement, "" = tous.
+  const [statutFiltre, setStatutFiltre] = useState("");
   const [showInitConfirm, setShowInitConfirm] = useState(false);
   // Sélection des proformas du « comptage sans collecteur », saisie une seule
   // fois ici : elle est ensuite portée par l'inventaire.
@@ -344,15 +349,30 @@ const AdminInventaireProgressionScreen = () => {
     return zones.filter((z) => (z.type || "").trim() === emplacement);
   }, [zones, emplacement]);
 
+  // Compteurs par statut sur le périmètre AFFICHÉ (emplacement filtré, avant
+  // la recherche texte) : ils alimentent les chips cliquables de la légende.
+  const compteursStatut = useMemo(() => {
+    const c = {
+      complet: 0,
+      comptage: 0,
+      papillonnage: 0,
+      todo: 0,
+      neutralisee: 0,
+    };
+    for (const z of zonesEmplacement) c[zoneStatut(z)] += 1;
+    return c;
+  }, [zonesEmplacement]);
+
   const filteredZones = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const lot = q
+    let lot = q
       ? zonesEmplacement.filter((z) =>
           [z.code, z.libelle, z.type].some((v) =>
             (v || "").toLowerCase().includes(q),
           ),
         )
       : zonesEmplacement;
+    if (statutFiltre) lot = lot.filter((z) => zoneStatut(z) === statutFiltre);
     // Tri par code À L'AFFICHAGE : une zone ajoutée après l'initialisation de
     // l'inventaire (fiche créée à la main) est AJOUTÉE EN FIN du tableau de la
     // session — l'ajout est atomique pour ne pas écraser une phase validée en
@@ -365,7 +385,7 @@ const AdminInventaireProgressionScreen = () => {
         numeric: true,
       }),
     );
-  }, [zonesEmplacement, search]);
+  }, [zonesEmplacement, search, statutFiltre]);
 
   // Avancement du PÉRIMÈTRE AFFICHÉ. Recalculé côté client sur les mêmes règles
   // que le serveur (une zone = 3 phases) : sans ça, filtrer sur le dock
@@ -825,16 +845,29 @@ const AdminInventaireProgressionScreen = () => {
 
           <h3 className="prog-groupe">Saisie des comptages</h3>
 
-          {/* Bip */}
-          <div className="bip-card">
+          {/* Bip — LA carte du geste quotidien (08/12/2026) : mise en avant
+              (bordure accentuée, champ élargi), texte d'aide replié derrière
+              une bulle « ? ». */}
+          <div className="bip-card bip-card-hero">
             <h2>
               <HiClipboardCheck /> Scanner un coupon détachable
+              <AideBulle titre="Comment ça marche ?">
+                <p>
+                  Scannez le code-barres du coupon (papillonnage / bipage /
+                  contrôle) rapporté par l'agent : le code est reconnu, puis
+                  l'application demande <b>qui</b> a fait le travail avant de
+                  valider la phase.
+                </p>
+                <p>
+                  Annuler la fenêtre de désignation ne laisse aucune trace. Un
+                  badge d'agent peut aussi être scanné dans la fenêtre pour le
+                  désigner.
+                </p>
+              </AideBulle>
             </h2>
             <p className="bip-hint">
-              Scannez le code-barres du coupon (papillonnage / bipage /
-              contrôle) rapporté par l'agent : le code est reconnu, puis
-              l'application demande <b>qui</b> a fait le travail avant de
-              valider la phase.
+              Coupon rapporté par l'agent → scan → désigner qui a fait le
+              travail.
             </p>
             <div className="bip-row">
               <input
@@ -1056,17 +1089,36 @@ const AdminInventaireProgressionScreen = () => {
                 : ""}
             </span>
 
-            {/* Légende des pastilles de statut du tableau : les couleurs ne
-                doivent pas rester à deviner (l'infobulle seule ne suffit pas). */}
+            {/* Légende-FILTRE (08/12/2026) : chaque statut est une chip
+                cliquable avec son compteur — cliquer filtre le tableau,
+                re-cliquer (ou « ✕ ») retire le filtre. */}
             <span className="zones-legende">
               {["complet", "comptage", "papillonnage", "todo", "neutralisee"].map(
                 (k) => (
-                  <span key={k} className="zones-legende-item">
+                  <button
+                    key={k}
+                    type="button"
+                    className={`zones-legende-item zones-chip${
+                      statutFiltre === k ? " actif" : ""
+                    }`}
+                    onClick={() =>
+                      setStatutFiltre((cur) => (cur === k ? "" : k))
+                    }
+                    title={
+                      statutFiltre === k
+                        ? "Retirer le filtre de statut"
+                        : `Ne montrer que les zones « ${
+                            k === "neutralisee"
+                              ? "Neutralisée"
+                              : STATUT_META[k].label
+                          } »`
+                    }
+                  >
                     <i style={{ background: STATUT_META[k].color }} />
-                    {k === "neutralisee"
-                      ? "Neutralisée"
-                      : STATUT_META[k].label}
-                  </span>
+                    {k === "neutralisee" ? "Neutralisée" : STATUT_META[k].label}
+                    <b>{compteursStatut[k]}</b>
+                    {statutFiltre === k && <span aria-hidden="true">✕</span>}
+                  </button>
                 ),
               )}
             </span>

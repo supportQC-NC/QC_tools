@@ -177,6 +177,14 @@ const AdminSuiviBipageScreen = () => {
   const agents = data?.agents || [];
   const totaux = data?.totaux;
 
+  // Mini-barre de durée (08/12/2026) : le temps effectif de chaque bipage en
+  // barre proportionnelle au PLUS LONG de la liste — comparer les zones d'un
+  // coup d'œil sans lire les chiffres.
+  const maxActifMs = useMemo(
+    () => bipages.reduce((m, b) => Math.max(m, Number(b.tempsActifMs) || 0), 0),
+    [bipages],
+  );
+
   const valeurObservation = (b) =>
     brouillons[b._id] !== undefined ? brouillons[b._id] : b.observation || "";
 
@@ -473,7 +481,26 @@ const AdminSuiviBipageScreen = () => {
                           <span className="badge-encours">en cours</span>
                         )}
                       </td>
-                      <td className="num strong">{fmtDuree(b.tempsActifMs)}</td>
+                      <td className="num strong">
+                        {fmtDuree(b.tempsActifMs)}
+                        {maxActifMs > 0 && Number(b.tempsActifMs) > 0 && (
+                          <div className="sb-duree-track" aria-hidden="true">
+                            <div
+                              className="sb-duree-fill"
+                              style={{
+                                width: `${Math.max(
+                                  3,
+                                  Math.round(
+                                    ((Number(b.tempsActifMs) || 0) /
+                                      maxActifMs) *
+                                      100,
+                                  ),
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </td>
                       <td className="num dim">{fmtDuree(b.tempsBrutMs)}</td>
                       <td className="num">{b.totalArticles}</td>
                       <td className="num">{b.totalQuantite}</td>

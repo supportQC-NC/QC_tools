@@ -311,6 +311,45 @@
   gap: 6px;
 }
 
+/* ── Statut d'impression porté par le BORD GAUCHE de la ligne (08/12/2026) :
+   vert = imprimée, ambre = à imprimer / en attente, rouge = erreur. ───────── */
+.fc-ligne > td:first-child {
+  box-shadow: inset 3px 0 0 transparent;
+}
+.fc-imprimee > td:first-child {
+  box-shadow: inset 3px 0 0 #34d399;
+}
+.fc-attente > td:first-child {
+  box-shadow: inset 3px 0 0 #fbbf24;
+}
+.fc-erreur > td:first-child {
+  box-shadow: inset 3px 0 0 #f87171;
+}
+/* Zébrage + pastille « en attente » qui respire doucement. */
+.admin-fiches-table-container tbody tr:nth-child(even) {
+  background: rgba(148, 163, 184, 0.045);
+}
+.admin-fiches-table-container tbody tr:hover {
+  background: rgba(139, 92, 246, 0.08);
+}
+.print-wait svg {
+  animation: fiches-pulse 2.2s ease-in-out infinite;
+}
+@keyframes fiches-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .print-wait svg {
+    animation: none;
+  }
+}
+
 /* Boutons « AJOUTS SEULS » (aperçu / impression des seules lignes ajoutées) :
    même bouton d'icône, avec un petit tag « AJ » bleu — la couleur du repère
    AJ du Détail des bipages. */
@@ -524,6 +563,44 @@
 }
 
 /* ── Recherche + filtres d'origine (collecteur / proforma / Excel) ── */
+/* ── KPI en tête (08/12/2026) : l'essentiel en gros chiffres. ────────────── */
+.fiches-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.8rem 0 0;
+}
+.fiches-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 108px;
+  padding: 10px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.fiches-kpi b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.fiches-kpi span {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fiches-kpi.attente b {
+  color: #fbbf24;
+}
+.fiches-kpi.ok b {
+  color: #34d399;
+}
+.fiches-kpi.reed b {
+  color: #fb7185;
+}
+
 .fiches-filtres {
   display: flex;
   align-items: center;

@@ -40,6 +40,15 @@ import {
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { BASE_URL } from "../../constants";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
+// Palette UNIQUE provenances / marques / anomalies des écrans d'inventaire
+// (08/12/2026) : mêmes couleurs ici, sur Danger, Doublons et Fiches.
+import {
+  PROVENANCE_META,
+  provenanceDe,
+  MARQUE_META,
+  ANOMALIE_META,
+} from "../../config/inventaireVisuel";
 import "./AdminBipagesScreen.css";
 
 /**
@@ -159,6 +168,9 @@ const LigneTableau = React.memo(function LigneTableau({
   // Primitive, pour ne pas casser la mémoïsation.
   nlTotal,
   resolution,
+  // Anomalies de la ligne, en CHAÎNE « inconnu|doublon » (primitive pour la
+  // mémoïsation) — "" = aucune. Voir ANOMALIE_META.
+  anomalies,
   onChange,
   onSave,
   onKeyDown,
@@ -181,7 +193,8 @@ const LigneTableau = React.memo(function LigneTableau({
       <td className="marq-cell">
         {l.source === "manuel" && (
           <HiPlusCircle
-            className="marq marq-manuelle"
+            className="marq"
+            style={{ color: PROVENANCE_META.manuel.color }}
             title={`Ligne ajoutée à la main${
               l.agentNom ? ` par ${l.agentNom}` : ""
             }`}
@@ -189,7 +202,8 @@ const LigneTableau = React.memo(function LigneTableau({
         )}
         {l.source === "controle" && (
           <HiClipboardCheck
-            className="marq marq-controle"
+            className="marq"
+            style={{ color: PROVENANCE_META.controle.color }}
             title={`Bipage ajouté au CONTRÔLE (écran Ajout contrôle inventaire)${
               l.agentNom ? ` par ${l.agentNom}` : ""
             }`}
@@ -197,7 +211,8 @@ const LigneTableau = React.memo(function LigneTableau({
         )}
         {l.source === "verification" && (
           <HiBadgeCheck
-            className="marq marq-verification"
+            className="marq"
+            style={{ color: PROVENANCE_META.verification.color }}
             title={`VÉRIF POINT ROUGE : scotch sans point rouge, le scotch fait foi (${
               l.sourceRef || "allée ?"
             })${l.agentNom ? ` — ${l.agentNom}` : ""}. Ni fiche ni .dat régénérés.`}
@@ -206,6 +221,10 @@ const LigneTableau = React.memo(function LigneTableau({
         {l.estAjout && (
           <span
             className="marq marq-ajout"
+            style={{
+              color: MARQUE_META.AJ.color,
+              borderColor: MARQUE_META.AJ.color,
+            }}
             title={`Bipage d'AJOUT : zone complétée après un premier dépôt${
               l.agentNom ? ` par ${l.agentNom}` : ""
             } — ligne en fin de fiche de contrôle, repère AJ`}
@@ -214,8 +233,28 @@ const LigneTableau = React.memo(function LigneTableau({
           </span>
         )}
         {l.modifie && (
-          <HiPencilAlt className="marq marq-modifiee" title={resumeCorrection(l)} />
+          <HiPencilAlt
+            className="marq"
+            style={{ color: MARQUE_META.C.color }}
+            title={resumeCorrection(l)}
+          />
         )}
+        {/* Anomalies (affichage seulement) : article inconnu, doublon de
+            zone, quantité négative hors déduction. */}
+        {anomalies &&
+          anomalies.split("|").map((a) => (
+            <span
+              key={a}
+              className="marq marq-anomalie"
+              style={{
+                color: ANOMALIE_META[a]?.color,
+                borderColor: ANOMALIE_META[a]?.color,
+              }}
+              title={ANOMALIE_META[a]?.label || a}
+            >
+              !
+            </span>
+          ))}
       </td>
       <td className="zone-cell">{l.zoneCode}</td>
       <td className="zone-cell">{l.zoneType || "—"}</td>
@@ -267,21 +306,13 @@ const LigneTableau = React.memo(function LigneTableau({
             {l.agentNom || `Code ${l.agentCode}`}
             {l.source && l.source !== "dat" && (
               <span
-                className={`src-badge${
-                  l.source === "manuel"
-                    ? " manuel"
-                    : l.source === "controle"
-                      ? " controle"
-                      : ""
-                }`}
+                className="src-badge"
+                style={{
+                  color: PROVENANCE_META[provenanceDe(l)].color,
+                  borderColor: PROVENANCE_META[provenanceDe(l)].color,
+                }}
               >
-                {l.source === "proforma"
-                  ? "proforma"
-                  : l.source === "manuel"
-                    ? "ajout manuel"
-                    : l.source === "controle"
-                      ? "contrôle"
-                      : "excel"}
+                {PROVENANCE_META[provenanceDe(l)].label.toLowerCase()}
               </span>
             )}
             {l.modeImport === "deduction" && (
@@ -321,6 +352,30 @@ const fmtQteE = (n) =>
 const fmtXpfE = (n) =>
   new Intl.NumberFormat("fr-FR").format(Math.round(Number(n) || 0));
 const signeEcart = (n) => (n > 0 ? "ecart-pos" : n < 0 ? "ecart-neg" : "ecart-zero");
+
+// Chip d'un filtre ACTIF (08/12/2026) : on voit ce qui est appliqué, et la
+// croix le retire — fini le « pourquoi la liste est courte ? ».
+const ChipFiltre = ({ children, onRetirer }) => (
+  <button
+    type="button"
+    className="filtre-chip"
+    onClick={onRetirer}
+    title="Retirer ce filtre"
+  >
+    {children}
+    <span aria-hidden="true">✕</span>
+  </button>
+);
+
+// Libellés du filtre de provenance (mêmes textes que le menu déroulant).
+const MARQUE_LABELS = {
+  ajout: "Bipages d'ajout (AJ)",
+  ajoutees: "Ajoutées à la main",
+  controle: "Ajouts contrôle",
+  verification: "Vérif point rouge",
+  modifiees: "Modifiées",
+  touchees: "Ajoutées + modifiées",
+};
 
 // Parse du mode d'ajout MULTI : une ligne de texte par article, « NART / qté ».
 // Séparateurs acceptés entre NART et quantité : « / », « ; », tabulation ou
@@ -362,6 +417,10 @@ const AdminBipagesScreen = () => {
   // sans code-barres. "" (tout) | non (à vérifier) | oui (vérifiées) — le mode
   // « À vérifier » purge le tableau des zones déjà marquées.
   const [verif, setVerif] = useState("");
+  // ANOMALIES SEULES (08/12/2026) : n'afficher que les lignes à anomalie —
+  // article inconnu, doublon de zone, quantité négative hors déduction.
+  // Filtre d'AFFICHAGE, calculé sur les lignes chargées.
+  const [anomaliesSeules, setAnomaliesSeules] = useState(false);
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -688,6 +747,50 @@ const AdminBipagesScreen = () => {
   // React.memo des <LigneTableau>).
   const lignesRef = useRef([]);
   lignesRef.current = lignes;
+
+  // ── ANOMALIES par ligne (08/12/2026, affichage seulement) ───────────────
+  // inconnu  = article non trouvé au catalogue ;
+  // doublon  = même article + même quantité ≥ 2 fois dans la MÊME zone (la
+  //            règle de l'écran Détection doublons) ;
+  // negatif  = quantité négative HORS mode déduction (une déduction est
+  //            négative par convention, ce n'est pas une anomalie).
+  // Map id → « inconnu|doublon » (chaîne : primitive pour React.memo).
+  const anomaliesParId = useMemo(() => {
+    const parCleDoublon = new Map();
+    for (const l of lignes) {
+      const q = Number(l.qteScan) || 0;
+      if (!q) continue;
+      const art = String(l.nart || l.eanArticle || "")
+        .trim()
+        .toUpperCase();
+      if (!art) continue;
+      const cle = `${l.zoneCode}|${l.zoneType || ""}|${art}|${q}`;
+      if (!parCleDoublon.has(cle)) parCleDoublon.set(cle, []);
+      parCleDoublon.get(cle).push(l._id);
+    }
+    const doublons = new Set();
+    for (const ids of parCleDoublon.values()) {
+      if (ids.length >= 2) ids.forEach((id) => doublons.add(id));
+    }
+    const m = new Map();
+    for (const l of lignes) {
+      const liste = [];
+      if (!l.found) liste.push("inconnu");
+      if (doublons.has(l._id)) liste.push("doublon");
+      if (Number(l.qteScan) < 0 && l.modeImport !== "deduction")
+        liste.push("negatif");
+      if (liste.length) m.set(l._id, liste.join("|"));
+    }
+    return m;
+  }, [lignes]);
+  const nbAnomalies = anomaliesParId.size;
+  const lignesAffichees = useMemo(
+    () =>
+      anomaliesSeules
+        ? lignes.filter((l) => anomaliesParId.has(l._id))
+        : lignes,
+    [lignes, anomaliesSeules, anomaliesParId],
+  );
 
   // Imports (proformas / Excel) présents dans les lignes AFFICHÉES de la zone
   // filtrée : répond à « quelles proformas ont été intégrées dans cette
@@ -1490,10 +1593,19 @@ const AdminBipagesScreen = () => {
             </div>
 
             <span className="ecarts-hint">
-              Les filtres ci-dessous (emplacement, zone, provenance, recherche)
-              cadrent aussi le document. Exception : le filtre «&nbsp;Vérif.&nbsp;»
-              ne joue que sur la liste des lignes et l'export CSV — la feuille
-              d'écarts couvre toujours les zones vérifiées.
+              Les filtres ci-dessous cadrent aussi le document.
+              <AideBulle titre="Quels filtres s'appliquent au document ?">
+                <p>
+                  Emplacement, zone, provenance et recherche cadrent la feuille
+                  d'écarts (écran, PDF et Excel) en plus de la liste des
+                  lignes.
+                </p>
+                <p>
+                  Exception : le filtre « Vérif. » ne joue que sur la liste des
+                  lignes et l'export CSV — la feuille d'écarts couvre toujours
+                  les zones vérifiées.
+                </p>
+              </AideBulle>
             </span>
           </div>
 
@@ -1569,6 +1681,26 @@ const AdminBipagesScreen = () => {
               Qté bipée &gt; stock
             </label>
 
+            {/* ANOMALIES (08/12/2026) : ne montrer que les lignes à anomalie
+                — article inconnu, doublon de zone, quantité négative hors
+                déduction. Compteur sur les lignes CHARGÉES. */}
+            {!modeEcarts && (
+              <button
+                type="button"
+                className={`anomalies-chip${anomaliesSeules ? " actif" : ""}`}
+                onClick={() => setAnomaliesSeules((a) => !a)}
+                disabled={!nbAnomalies && !anomaliesSeules}
+                title={
+                  nbAnomalies
+                    ? "N'afficher que les lignes à anomalie : article non trouvé, doublon de zone (même article + même quantité), quantité négative hors déduction"
+                    : "Aucune anomalie sur les lignes affichées"
+                }
+              >
+                ⚠ Anomalies <b>{nbAnomalies}</b>
+                {anomaliesSeules && <span aria-hidden="true">✕</span>}
+              </button>
+            )}
+
             <div className="search-box">
               <HiSearch />
               <input
@@ -1585,9 +1717,11 @@ const AdminBipagesScreen = () => {
                     (s, g) => s + g.rows.length,
                     0,
                   )} article(s) en écart${ecartsFetching ? " …" : ""}`
-                : `${lignes.length} ligne${lignes.length > 1 ? "s" : ""}${
-                    isFetching ? " …" : ""
-                  }`}
+                : `${lignesAffichees.length} ligne${
+                    lignesAffichees.length > 1 ? "s" : ""
+                  }${
+                    anomaliesSeules ? ` en anomalie (sur ${lignes.length})` : ""
+                  }${isFetching ? " …" : ""}`}
             </span>
 
             {/* VÉRIFICATION CONTRÔLE de la zone filtrée. La paire (code,
@@ -1630,6 +1764,120 @@ const AdminBipagesScreen = () => {
               <HiDownload /> {exporting ? "Export…" : "Export CSV"}
             </button>
           </div>
+
+          {/* FILTRES ACTIFS en chips (08/12/2026) : chaque filtre appliqué est
+              une chip avec sa croix — on voit d'un coup d'œil POURQUOI la
+              liste est courte, et on retire un filtre d'un clic. */}
+          {(type ||
+            zone ||
+            verif ||
+            marque ||
+            surstock ||
+            search ||
+            anomaliesSeules) && (
+            <div className="filtres-actifs">
+              <span className="filtres-actifs-titre">Filtres :</span>
+              {type && (
+                <ChipFiltre
+                  onRetirer={() => {
+                    setType("");
+                    setZone("");
+                  }}
+                >
+                  {nomEmplacement(type)}
+                </ChipFiltre>
+              )}
+              {zone && (
+                <ChipFiltre onRetirer={() => setZone("")}>
+                  Zone {zone}
+                </ChipFiltre>
+              )}
+              {verif && (
+                <ChipFiltre onRetirer={() => setVerif("")}>
+                  {verif === "non" ? "À vérifier" : "Vérifiées ✓"}
+                </ChipFiltre>
+              )}
+              {marque && (
+                <ChipFiltre onRetirer={() => setMarque("")}>
+                  {MARQUE_LABELS[marque] || marque}
+                </ChipFiltre>
+              )}
+              {surstock && (
+                <ChipFiltre onRetirer={() => setSurstock(false)}>
+                  Qté bipée &gt; stock
+                </ChipFiltre>
+              )}
+              {search && (
+                <ChipFiltre
+                  onRetirer={() => {
+                    setSearch("");
+                    setSearchInput("");
+                  }}
+                >
+                  « {search} »
+                </ChipFiltre>
+              )}
+              {anomaliesSeules && (
+                <ChipFiltre onRetirer={() => setAnomaliesSeules(false)}>
+                  Anomalies seules
+                </ChipFiltre>
+              )}
+              <button
+                type="button"
+                className="filtres-actifs-tout"
+                onClick={() => {
+                  setType("");
+                  setZone("");
+                  setVerif("");
+                  setMarque("");
+                  setSurstock(false);
+                  setSearch("");
+                  setSearchInput("");
+                  setAnomaliesSeules(false);
+                }}
+              >
+                Tout effacer
+              </button>
+            </div>
+          )}
+
+          {/* LÉGENDE unique (couleurs partagées avec Danger / Doublons /
+              Fiches), repliée par défaut : une ligne, pas un paragraphe. */}
+          {!modeEcarts && (
+            <details className="legende-inv">
+              <summary>Légende des repères et provenances</summary>
+              <div className="legende-inv-corps">
+                {Object.entries(PROVENANCE_META).map(([k, m]) => (
+                  <span
+                    key={k}
+                    className="legende-inv-item"
+                    style={{ color: m.color, borderColor: m.color }}
+                  >
+                    {m.label}
+                  </span>
+                ))}
+                {Object.values(MARQUE_META).map((m) => (
+                  <span
+                    key={m.court}
+                    className="legende-inv-item"
+                    style={{ color: m.color, borderColor: m.color }}
+                    title={m.aide}
+                  >
+                    {m.label}
+                  </span>
+                ))}
+                {Object.entries(ANOMALIE_META).map(([k, m]) => (
+                  <span
+                    key={k}
+                    className="legende-inv-item"
+                    style={{ color: m.color, borderColor: m.color }}
+                  >
+                    ! {m.label}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
 
           {/* L'intégration d'un comptage fait hors collecteur (Excel ou
               proforma) a déménagé dans « Progression inventaire » : on y
@@ -1891,7 +2139,26 @@ const AdminBipagesScreen = () => {
                             "Impossible de recalculer les écarts — la feuille affichée est l'ancien résultat."}
                         </div>
                       )}
-                      <div className={perimee ? "ecarts-perime" : undefined}>
+                      <div
+                        className={`ecarts-feuille${perimee ? " ecarts-perime" : ""}`}
+                      >
+                        {/* LOADER superposé pendant TOUT recalcul (filtres
+                            modifiés, bouton Recalculer, retour sur une
+                            combinaison déjà visitée) : il bloque aussi les
+                            clics — pas de correction sur une feuille en cours
+                            de rafraîchissement. */}
+                        {ecartsFetching && (
+                          <div
+                            className="ecarts-loader"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            <div className="ecarts-loader-contenu">
+                              <HiRefresh className="ecarts-spin" />
+                              <span>Recalcul des écarts…</span>
+                            </div>
+                          </div>
+                        )}
                     <table className="admin-table ecarts-table">
                       <thead>
                         <tr>
@@ -2149,15 +2416,16 @@ const AdminBipagesScreen = () => {
                 </tr>
               </thead>
               <tbody>
-                {lignes.length === 0 ? (
+                {lignesAffichees.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="no-data">
-                      Aucune ligne. Les bipages apparaissent ici dès qu'un .DAT
-                      est traité.
+                      {anomaliesSeules && lignes.length
+                        ? "Aucune anomalie sur ces lignes. 👍"
+                        : "Aucune ligne. Les bipages apparaissent ici dès qu'un .DAT est traité."}
                     </td>
                   </tr>
                 ) : (
-                  lignes.map((l) => (
+                  lignesAffichees.map((l) => (
                     <LigneTableau
                       key={l._id}
                       l={l}
@@ -2167,6 +2435,7 @@ const AdminBipagesScreen = () => {
                         ) || 0
                       }
                       resolution={enResolution.has(l._id)}
+                      anomalies={anomaliesParId.get(l._id) || ""}
                       onChange={updateLocal}
                       onSave={saveLine}
                       onKeyDown={onCellKeyDown}

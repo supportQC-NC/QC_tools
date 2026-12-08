@@ -290,8 +290,29 @@
   background: rgba(139, 92, 246, 0.06);
 }
 
+/* Zébrage (08/12/2026) — les lignes « en cours » gardent leur teinte ambre. */
+.suivi-bipage-table tbody tr:nth-child(even):not(.en-cours) {
+  background: rgba(148, 163, 184, 0.045);
+}
+
 .suivi-bipage-table tbody tr.en-cours {
   background: rgba(234, 179, 8, 0.06);
+}
+
+/* Mini-barre de durée (08/12/2026) : temps effectif proportionnel au plus
+   long bipage affiché — comparer les zones sans lire les chiffres. */
+.sb-duree-track {
+  margin-top: 3px;
+  height: 4px;
+  min-width: 56px;
+  background: rgba(148, 163, 184, 0.15);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.sb-duree-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #8b5cf6;
 }
 
 .suivi-bipage-table .num {

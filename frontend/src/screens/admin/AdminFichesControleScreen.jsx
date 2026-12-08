@@ -384,6 +384,27 @@ const AdminFichesControleScreen = () => {
             </div>
           )}
 
+          {/* ── KPI (08/12/2026) : l'essentiel en gros chiffres avant la
+              liste — comptés sur TOUTES les fiches, filtres ignorés. ── */}
+          <div className="fiches-kpis">
+            <div className="fiches-kpi">
+              <b>{fiches.length}</b>
+              <span>fiches</span>
+            </div>
+            <div className="fiches-kpi attente">
+              <b>{fiches.filter((f) => !f.printed).length}</b>
+              <span>à imprimer</span>
+            </div>
+            <div className="fiches-kpi ok">
+              <b>{fiches.filter((f) => f.printed).length}</b>
+              <span>imprimées</span>
+            </div>
+            <div className="fiches-kpi reed">
+              <b>{nbReeditions}</b>
+              <span>rééditions</span>
+            </div>
+          </div>
+
           {/* ── Recherche + filtre d'origine ── */}
           <div className="fiches-filtres">
             <div className="fiches-recherche">
@@ -496,7 +517,19 @@ const AdminFichesControleScreen = () => {
                   </tr>
                 ) : (
                   fichesOnglet.map((f) => (
-                    <tr key={f._id}>
+                    <tr
+                      key={f._id}
+                      /* Bord gauche coloré par statut d'impression
+                         (08/12/2026) : vert = imprimée, rouge = erreur,
+                         ambre = à imprimer / en attente. */
+                      className={`fc-ligne ${
+                        f.printed
+                          ? "fc-imprimee"
+                          : f.printError
+                            ? "fc-erreur"
+                            : "fc-attente"
+                      }`}
+                    >
                       <td>
                         <input
                           type="checkbox"
