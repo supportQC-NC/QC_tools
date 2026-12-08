@@ -607,10 +607,13 @@
 }
 
 .desig-cell {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* DÉSIGNATION TOUJOURS ENTIÈRE (08/12/2026, demande client) : 50 caractères
+     max dans l'ERP — la cellule passe sur deux lignes plutôt que de tronquer.
+     Vaut aussi pour la feuille d'écarts à l'écran (même classe). */
+  max-width: 340px;
+  min-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .num-cell {
@@ -1641,8 +1644,11 @@
 
   /* La désignation absorbe moins de large : le tableau défile de toute
      façon, mais 320 px pour UNE colonne rendait le balayage interminable. */
+  /* Sur téléphone la colonne reste bornée mais le texte s'enroule : toujours
+     entier, jamais tronqué. */
   .desig-cell {
     max-width: 200px;
+    min-width: 140px;
   }
 
   /* Formulaire d'ajout : un champ par ligne, bouton pleine largeur. */

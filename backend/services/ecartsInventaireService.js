@@ -78,21 +78,26 @@ export const dessinerDocInventaire = async ({
   const avecLive = groupes.some((g) =>
     (g.rows || []).some((r) => r.stockLive !== undefined),
   );
+  // DÉSIGNATION TOUJOURS ENTIÈRE (08/12/2026, demande client) : la colonne
+  // est élargie (référence / fournisseur / diffval cèdent quelques points) et
+  // le texte PASSE À LA LIGNE dans la cellule au lieu d'être tronqué — la
+  // hauteur de ligne s'adapte (voir la boucle des lignes). GENCODE (66) tient
+  // ses 13 chiffres en entier à cette taille de police.
   const COLS = [
     { key: "nart", label: "NART", w: 40, align: "left" },
     { key: "att", label: "ATT", w: 26, align: "center" },
-    { key: "design", label: "DÉSIGNATION", w: avecLive ? 180 : 196, align: "left" },
-    { key: "refer", label: "RÉFÉRENCE", w: 70, align: "left" },
+    { key: "design", label: "DÉSIGNATION", w: avecLive ? 194 : 230, align: "left" },
+    { key: "refer", label: "RÉFÉRENCE", w: 62, align: "left" },
     { key: "gencod", label: "GENCODE", w: 66, align: "left" },
-    { key: "fourn", label: "FOURN.", w: 30, align: "left" },
-    { key: "fournNom", label: "FOURNISSEUR", w: avecLive ? 68 : 78, align: "left" },
+    { key: "fourn", label: "FOURN.", w: 28, align: "left" },
+    { key: "fournNom", label: "FOURNISSEUR", w: avecLive ? 64 : 72, align: "left" },
     { key: "stock", label: avecLive ? "STOCK FIGÉ" : "STOCK", w: 44, align: "right" },
     ...(avecLive
       ? [{ key: "stockLive", label: "STOCK LIVE", w: 44, align: "right" }]
       : []),
     { key: "qte", label: "QTÉ", w: 44, align: "right" },
     { key: "diff", label: "DIFF", w: 46, align: "right" },
-    { key: "diffval", label: "DIFF (XPF)", w: 74, align: "right" },
+    { key: "diffval", label: "DIFF (XPF)", w: 72, align: "right" },
     { key: "ctl", label: "QTÉ CONTRÔLÉE", w: 62, align: "center" },
   ];
   const tableW = COLS.reduce((a, c) => a + c.w, 0);
@@ -165,7 +170,14 @@ export const dessinerDocInventaire = async ({
 
     // Lignes
     for (const r of g.rows) {
-      const h = 13;
+      // DÉSIGNATION ENTIÈRE : hauteur de ligne calculée sur le texte réel
+      // (2-3 lignes si besoin), plafonnée à 36 pt — au-delà, ellipse de
+      // sécurité (jamais atteinte pour les 50 caractères de l'ERP).
+      doc.font("Helvetica").fontSize(7.5);
+      const designTexte = r.design == null ? "" : String(r.design);
+      const designW = COLS.find((c) => c.key === "design").w - 4;
+      const hDesign = doc.heightOfString(designTexte, { width: designW });
+      const h = Math.max(13, Math.min(Math.ceil(hDesign) + 6, 36));
       ensureSpace(h);
       let x = left;
       doc.strokeColor("#ccc");
@@ -185,10 +197,20 @@ export const dessinerDocInventaire = async ({
         } else {
           doc.font("Helvetica").fontSize(7.5).fillColor("#000");
         }
-        doc.text(fit(val == null ? "" : String(val), c.w), x + 2, y + 3, {
-          width: c.w - 4,
-          align: c.align,
-        });
+        if (c.key === "design") {
+          // Texte complet, multi-ligne — pas de fit().
+          doc.text(designTexte, x + 2, y + 3, {
+            width: c.w - 4,
+            height: h - 5,
+            align: c.align,
+            ellipsis: true,
+          });
+        } else {
+          doc.text(fit(val == null ? "" : String(val), c.w), x + 2, y + 3, {
+            width: c.w - 4,
+            align: c.align,
+          });
+        }
         x += c.w;
       });
       y += h;

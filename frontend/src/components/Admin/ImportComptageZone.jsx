@@ -651,17 +651,18 @@ const ProformasModal = ({
   const integrables = affichees.filter((p) => p.eligible);
   // Proformas déjà intégrées sur LA zone de destination (comptage et
   // déduction confondus) : la réponse directe à « qu'est-ce qui est déjà
-  // dedans ? » avant d'en ajouter.
-  const importeesSurZone = useMemo(
-    () =>
-      dejaImportees.filter((p) =>
-        (p.dejaImportee?.zones || []).some(
-          (z) =>
-            z.code === zone.code && (z.type || "") === (zone.type || ""),
-        ),
+  // dedans ? » avant d'en ajouter. Comparaison TOLÉRANTE (casse / espaces) :
+  // le code de zone vient de sources différentes selon l'import.
+  const importeesSurZone = useMemo(() => {
+    const norme = (v) => String(v || "").trim().toUpperCase();
+    return dejaImportees.filter((p) =>
+      (p.dejaImportee?.zones || []).some(
+        (z) =>
+          norme(z.code) === norme(zone.code) &&
+          norme(z.type) === norme(zone.type),
       ),
-    [dejaImportees, zone],
-  );
+    );
+  }, [dejaImportees, zone]);
   const deduction = mode === "deduction";
   const filtreOk = filtreRenseigne(filtre);
   const toutCoche =
@@ -797,8 +798,12 @@ const ProformasModal = ({
         </div>
 
         {/* Ce que la zone contient DÉJÀ : les proformas intégrées dessus
-            (comptage et déduction), avant d'en ajouter d'autres. */}
-        {importeesSurZone.length > 0 && (
+            (comptage et déduction), avant d'en ajouter d'autres.
+            ⚠️ Masqué PENDANT le chargement : RTK Query ressert la dernière
+            réponse pendant la recherche — sans ce garde, la liste de la zone
+            PRÉCÉDENTE s'affichait une seconde sur une zone vierge (constaté
+            client, 08/12/2026). */}
+        {!isFetching && importeesSurZone.length > 0 && (
           <div className="icz-zone-importees">
             <span className="icz-zone-importees-titre">
               Déjà intégrée{importeesSurZone.length > 1 ? "s" : ""} sur cette
@@ -858,7 +863,10 @@ const ProformasModal = ({
 
         {erreur && <div className="icz-msg err">{erreur}</div>}
 
-        {data && (
+        {/* Onglets + filtres masqués PENDANT la recherche : même garde que le
+            bandeau — pas de compteurs ni de liste périmés le temps du
+            rechargement. */}
+        {data && !isFetching && (
           <>
             <div className="icz-onglets">
               <button
@@ -985,7 +993,7 @@ const ProformasModal = ({
                     inventaire : c'est la seule fois où on vous les demande.
                   </td>
                 </tr>
-              ) : isFetching && !data ? (
+              ) : isFetching ? (
                 <tr>
                   <td colSpan={8} className="no-data">
                     Recherche des proformas…
