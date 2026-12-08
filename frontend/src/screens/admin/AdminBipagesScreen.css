@@ -186,6 +186,45 @@
   border-radius: 8px;
 }
 
+/* ── Mode « Calcul des écarts » : recalcul dynamique (08/12/2026) ──────────
+   RTK Query garde l'ancienne feuille affichée pendant le recalcul : on la
+   laisse LISIBLE mais grisée et non cliquable, sous un bandeau explicite —
+   sans ça, changer un filtre semblait sans effet. */
+.ecarts-bandeau-recalcul {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+}
+.ecarts-perime {
+  opacity: 0.45;
+  /* Pas d'édition d'une feuille périmée : corriger une quantité sur l'ancien
+     résultat écrirait au mauvais endroit. */
+  pointer-events: none;
+  user-select: none;
+}
+.ecarts-recalculer {
+  align-self: flex-end;
+}
+.ecarts-spin {
+  animation: ecarts-rotation 0.9s linear infinite;
+}
+@keyframes ecarts-rotation {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Imports (proformas / Excel) intégrés sur la zone filtrée : bandeau de
    badges sous la barre d'outils — répond à « quelles proformas ont été
    intégrées dans cette zone ? ». */

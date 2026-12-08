@@ -378,7 +378,12 @@ const AdminBipagesScreen = () => {
   // relancer le calcul à chaque frappe.
   const [nartsInput, setNartsInput] = useState("");
   const [nartsListe, setNartsListe] = useState("");
-  const [seuil, setSeuil] = useState(""); // seuil |écart| en XPF
+  // Seuil |écart| en XPF. SAISIE DÉBOUNCÉE (08/12/2026) : chaque frappe
+  // relançait le calcul COMPLET de la feuille côté serveur — taper « 1000 »
+  // lançait quatre calculs (1, 10, 100, 1000). La valeur APPLIQUÉE suit la
+  // saisie après 500 ms, ou immédiatement à la sortie du champ.
+  const [seuilInput, setSeuilInput] = useState("");
+  const [seuil, setSeuil] = useState(""); // valeur appliquée à la requête
   const [perimetre, setPerimetre] = useState("comptes"); // comptes | stock
   // Tri DANS les groupes (document ET mode écarts) : NART ou désignation.
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client 17/11/2026).
@@ -464,6 +469,12 @@ const AdminBipagesScreen = () => {
     return () => clearTimeout(t);
   }, [nartsInput]);
 
+  // debounce du seuil d'écart (voir la déclaration de seuilInput).
+  useEffect(() => {
+    const t = setTimeout(() => setSeuil(seuilInput.trim()), 500);
+    return () => clearTimeout(t);
+  }, [seuilInput]);
+
   // La bulle d'aide se ferme au clic ailleurs et à Échap, comme tout popover.
   useEffect(() => {
     if (!aidePerimetre) return undefined;
@@ -504,10 +515,17 @@ const AdminBipagesScreen = () => {
 
   // Feuille d'écarts en JSON (mode « Calcul des écarts ») : mêmes réglages et
   // mêmes filtres que le document imprimé — ce qu'on voit est ce qu'on imprime.
+  // ⚠️ `data` (RTK Query) garde le DERNIER résultat même quand les arguments
+  // changent : on lit AUSSI `currentData` pour savoir si le tableau affiché
+  // correspond aux filtres courants — sans ça, changer le seuil laissait
+  // l'ancienne feuille à l'écran sans aucun signe pendant tout le recalcul,
+  // et on croyait les filtres sans effet (constaté client, 08/12/2026).
   const {
     data: ecartsData,
+    currentData: ecartsCurrent,
     isFetching: ecartsFetching,
     error: ecartsError,
+    refetch: refetchEcarts,
   } = useGetEcartsBipageQuery(
     {
       entrepriseId: selectedEntreprise,
@@ -528,6 +546,12 @@ const AdminBipagesScreen = () => {
         !selectedEntreprise ||
         !modeEcarts ||
         (groupBy === "narts" && !nartsListe),
+      // Revenir sur une combinaison de filtres DÉJÀ visitée servait le cache
+      // sans recalcul : les dépôts et corrections survenus entre-temps
+      // restaient invisibles jusqu'au rechargement de la page. On recalcule à
+      // chaque changement d'arguments — le cache sert d'affichage immédiat
+      // pendant que le serveur rafraîchit.
+      refetchOnMountOrArgChange: true,
     },
   );
   const [setEcartQteZone] = useSetEcartQteZoneMutation();
@@ -974,7 +998,11 @@ const AdminBipagesScreen = () => {
       params.set("ordre", ordre);
       if (anomalie) params.set("anomalie", anomalie);
       if (groupBy === "narts") params.set("narts", nartsListe);
-      if (seuil) params.set("seuil", seuil);
+      // L'export suit la SAISIE du champ seuil (ce que l'utilisateur voit
+      // dans le champ) : le débounce (500 ms) peut ne pas encore avoir
+      // appliqué la dernière frappe au moment du clic — champ vidé compris.
+      const seuilExport = seuilInput.trim();
+      if (seuilExport) params.set("seuil", seuilExport);
       // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
       if (zone) params.set("zone", zone);
       if (type) params.set("type", type);
@@ -1256,12 +1284,29 @@ const AdminBipagesScreen = () => {
                 min="0"
                 step="1"
                 className="ecarts-seuil"
-                value={seuil}
-                onChange={(e) => setSeuil(e.target.value)}
+                value={seuilInput}
+                onChange={(e) => setSeuilInput(e.target.value)}
+                onBlur={() => setSeuil(seuilInput.trim())}
                 placeholder="0"
-                title="Les articles dont l'écart en valeur absolue est inférieur ou égal au seuil sont exclus du document."
+                title="Les articles dont l'écart en valeur absolue est inférieur ou égal au seuil sont exclus du document. La feuille se recalcule une demi-seconde après la saisie."
               />
             </label>
+
+            {/* Recalcul MANUEL : les filtres recalculent déjà tout seuls, ce
+                bouton sert quand les DONNÉES ont bougé (dépôt, correction)
+                sans qu'aucun filtre n'ait changé. */}
+            {modeEcarts && (
+              <button
+                type="button"
+                className="btn-icon ecarts-recalculer"
+                onClick={refetchEcarts}
+                disabled={ecartsFetching}
+                title="Recalculer la feuille maintenant (si des bipages ont été déposés ou corrigés depuis l'affichage)"
+                aria-label="Recalculer la feuille d'écarts"
+              >
+                <HiRefresh className={ecartsFetching ? "ecarts-spin" : ""} />
+              </button>
+            )}
 
             <label>
               <span className="ecarts-label-aide">
@@ -1816,7 +1861,7 @@ const AdminBipagesScreen = () => {
             <div className="admin-bipages-table-container">
               {ecartsFetching && !ecartsData ? (
                 <div className="admin-loading">Calcul des écarts…</div>
-              ) : ecartsError ? (
+              ) : ecartsError && !ecartsData ? (
                 <div className="ecarts-vide">
                   {ecartsError?.data?.message ||
                     "Impossible de calculer les écarts."}
@@ -1826,7 +1871,27 @@ const AdminBipagesScreen = () => {
                   const groupes = ecartsData?.groupes || [];
                   const avecLive = !!ecartsData?.stockFige?.actif;
                   const nbCols = avecLive ? 12 : 11;
+                  // La feuille affichée correspond-elle aux filtres COURANTS ?
+                  // RTK Query garde l'ancien résultat (`data`) pendant le
+                  // recalcul : on la laisse lisible mais GRISÉE sous un
+                  // bandeau, sinon on croit les filtres sans effet.
+                  const perimee = ecartsFetching && !ecartsCurrent;
                   return (
+                    <>
+                      {perimee && (
+                        <div className="ecarts-bandeau-recalcul" role="status">
+                          <HiRefresh className="ecarts-spin" /> Recalcul avec
+                          les nouveaux filtres… la feuille ci-dessous est
+                          l'ANCIEN résultat.
+                        </div>
+                      )}
+                      {ecartsError && (
+                        <div className="ecarts-vide">
+                          {ecartsError?.data?.message ||
+                            "Impossible de recalculer les écarts — la feuille affichée est l'ancien résultat."}
+                        </div>
+                      )}
+                      <div className={perimee ? "ecarts-perime" : undefined}>
                     <table className="admin-table ecarts-table">
                       <thead>
                         <tr>
@@ -2048,6 +2113,8 @@ const AdminBipagesScreen = () => {
                         )}
                       </tbody>
                     </table>
+                      </div>
+                    </>
                   );
                 })()
               )}
