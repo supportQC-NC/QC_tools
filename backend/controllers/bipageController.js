@@ -1,6 +1,7 @@
 // backend/controllers/bipageController.js
 import fs from "fs";
 import path from "path";
+import PDFDocument from "pdfkit";
 import asyncHandler from "../middleware/asyncHandler.js";
 import LigneBipage from "../models/LigneBipageModel.js";
 import InventaireZoneSession from "../models/InventaireZoneSessionModel.js";
@@ -3224,15 +3225,12 @@ const MAX_LIGNES_COMPARAISON = 1500;
  * @route   GET /api/bipages/:entrepriseId/doublons
  * @access  Private (module inventaire ou bipage, read)
  */
-const getDoublonsBipage = asyncHandler(async (req, res) => {
-  const session = await InventaireZoneSession.findOne({
-    entreprise: req.entreprise._id,
-    statut: "actif",
-  }).select("nom zones.code zones.type zones.libelle");
-  if (!session) {
-    return res.json({ active: false, session: null, zones: [], totaux: null });
-  }
-
+/**
+ * ANALYSE complète des doublons d'un inventaire (zones isolées + verdicts +
+ * séquences) — partagée entre la route JSON de l'écran et l'export PDF.
+ * `session` doit porter au moins nom + zones.code/type/libelle.
+ */
+const analyserDoublonsInventaire = async (entreprise, session) => {
   const lignes = await LigneBipage.find({ session: session._id })
     .select(
       "zoneCode zoneType nart codeScanne eanArticle gencod designation qteScan ordre agentNom source datFileName",
@@ -3272,10 +3270,8 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
   const fige = await chargerStockFige(session);
   let acache = null;
   if (!fige) {
-    await articleCacheService.preload(req.entreprise).catch(() => {});
-    acache = await articleCacheService
-      .getArticles(req.entreprise)
-      .catch(() => null);
+    await articleCacheService.preload(entreprise).catch(() => {});
+    acache = await articleCacheService.getArticles(entreprise).catch(() => null);
   }
   const stockMemo = new Map();
   const stockDe = (art) => {
@@ -3303,6 +3299,15 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       excedent: round3(totalBipe - stock),
     };
   };
+
+  // Nombre TOTAL de lignes par zone (toutes lignes confondues, comme le
+  // Détail des bipages) : affiché « X lignes en doublon / Y lignes » sur le
+  // bandeau de zone.
+  const lignesParZone = new Map();
+  for (const l of lignes) {
+    const cleZone = `${String(l.zoneCode || "").trim()}|${String(l.zoneType || "").trim()}`;
+    lignesParZone.set(cleZone, (lignesParZone.get(cleZone) || 0) + 1);
+  }
 
   // Groupes (zone, article, quantité) : un doublon = le MÊME article avec la
   // MÊME quantité, au moins deux fois dans la même zone.
@@ -3356,12 +3361,17 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
         nbDoublons: 0,
         lignesEnTrop: 0,
         unitesEnTrop: 0,
+        // Ratio du bandeau : lignes CONCERNÉES par un doublon / total de la
+        // zone (toutes lignes).
+        lignesDoublon: 0,
+        lignesZone: lignesParZone.get(cleZone) || 0,
         groupes: [],
       };
       parZone.set(cleZone, z);
     }
     z.nbDoublons += 1;
     z.lignesEnTrop += g.occurrences - 1;
+    z.lignesDoublon += g.occurrences;
     z.unitesEnTrop = round3(z.unitesEnTrop + (g.occurrences - 1) * g.qte);
     z.groupes.push({
       nart: g.nart,
@@ -3373,6 +3383,8 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       ordres: g.ordres.sort((a, b) => a - b),
       agents: [...g.agents],
       sources: [...g.sources],
+      // Bipé DANS CETTE ZONE par ce groupe (occurrences × quantité).
+      bipeZone: round3(g.occurrences * g.qte),
       // Surstock : stock théorique, total bipé toutes zones, verdict.
       ...infoSurstock(g.art),
     });
@@ -3592,9 +3604,7 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
   // Plafond de réponse : au-delà, la liste n'est plus lisible de toute façon.
   const sequencesLimitees = sequences.slice(0, 200);
 
-  res.json({
-    active: true,
-    session: { _id: session._id, nom: session.nom },
+  return {
     totaux: {
       nbZones: zones.length,
       nbDoublons: zones.reduce((s, z) => s + z.nbDoublons, 0),
@@ -3614,7 +3624,225 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
     verdicts,
     sequences: sequencesLimitees,
     sequencesTronquees: sequences.length > sequencesLimitees.length,
+  };
+};
+
+const getDoublonsBipage = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("nom zones.code zones.type zones.libelle");
+  if (!session) {
+    return res.json({ active: false, session: null, zones: [], totaux: null });
+  }
+  const resultat = await analyserDoublonsInventaire(req.entreprise, session);
+  res.json({
+    active: true,
+    session: { _id: session._id, nom: session.nom },
+    ...resultat,
   });
+});
+
+/**
+ * @desc    EXPORT PDF des doublons isolés (08/12/2026, demande client) : la
+ *          liste de contrôle à emporter en rayon — par zone, chaque article en
+ *          doublon avec ses quantités, ses NL, ses agents, son stock théorique
+ *          et son total bipé toutes zones (surstock signalé). A4 paysage,
+ *          même esprit que la feuille d'écarts. `?type=MAGASIN` restreint à un
+ *          emplacement (le filtre de l'écran est repris).
+ * @route   GET /api/bipages/:entrepriseId/doublons/pdf
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const getDoublonsPdf = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("nom zones.code zones.type zones.libelle");
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+
+  const { zones: toutesZones } = await analyserDoublonsInventaire(
+    req.entreprise,
+    session,
+  );
+  const typeFiltre = String(req.query.type || "").trim();
+  const zones = typeFiltre
+    ? toutesZones.filter((z) => z.zoneType === typeFiltre)
+    : toutesZones;
+
+  const fmtQteDoc = (n) =>
+    Number(n || 0)
+      .toFixed(3)
+      .replace(/\.?0+$/, "") || "0";
+
+  // ── Dessin A4 paysage (même esprit que la feuille d'écarts). ─────────────
+  const doc = new PDFDocument({
+    size: "A4",
+    layout: "landscape",
+    margins: { top: 28, bottom: 34, left: 28, right: 28 },
+    bufferPages: true,
+  });
+  const base = sanitizeName(
+    `doublons_${req.entreprise.trigramme || ""}_${session.nom || "inventaire"}`,
+  );
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${base}.pdf"`,
+  );
+  doc.pipe(res);
+
+  const gauche = doc.page.margins.left;
+  const largeur =
+    doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const bas = doc.page.height - doc.page.margins.bottom;
+
+  // Colonnes : [libellé, largeur, alignement]
+  const COLS = [
+    ["NART", 52, "left"],
+    ["Désignation", 218, "left"],
+    ["Qté", 40, "right"],
+    ["Fois", 32, "right"],
+    ["En trop", 48, "right"],
+    ["Bipé zone", 52, "right"],
+    ["Stock théo.", 52, "right"],
+    ["Bipé total", 52, "right"],
+    ["Surstock", 52, "right"],
+    ["NL", 86, "left"],
+    ["Agents", largeur - (52 + 218 + 40 + 32 + 48 + 52 + 52 + 52 + 52 + 86), "left"],
+  ];
+
+  const enteteColonnes = () => {
+    let x = gauche;
+    doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#444444");
+    for (const [lbl, w, align] of COLS) {
+      doc.text(lbl, x + 2, doc.y, { width: w - 4, align, lineBreak: false });
+      x += w;
+    }
+    doc
+      .moveTo(gauche, doc.y + 10)
+      .lineTo(gauche + largeur, doc.y + 10)
+      .lineWidth(0.5)
+      .strokeColor("#999999")
+      .stroke();
+    doc.y += 14;
+  };
+
+  const sautSiBesoin = (h) => {
+    if (doc.y + h <= bas) return false;
+    doc.addPage();
+    enteteColonnes();
+    return true;
+  };
+
+  // Titre
+  doc.font("Helvetica-Bold").fontSize(13).fillColor("#000000");
+  doc.text(
+    `Doublons de bipage — ${req.entreprise.trigramme || req.entreprise.nom || ""} · ${session.nom || ""}`,
+    gauche,
+    doc.y,
+  );
+  doc.font("Helvetica").fontSize(8.5).fillColor("#333333");
+  doc.text(
+    `Édité le ${new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` +
+      `${typeFiltre ? ` · emplacement ${typeFiltre}` : ""}` +
+      ` · ${zones.length} zone(s) · ${zones.reduce((s, z) => s + z.nbDoublons, 0)} doublon(s)` +
+      ` · ${fmtQteDoc(zones.reduce((s, z) => s + z.unitesEnTrop, 0))} unité(s) en trop potentielles`,
+  );
+  doc.font("Helvetica").fontSize(7.5).fillColor("#555555");
+  doc.text(
+    "Doublon = même article + même quantité, plusieurs fois dans la zone. En trop = (fois − 1) × quantité, si une seule occurrence est le vrai comptage. " +
+      "Surstock = le total bipé TOUTES zones dépasse le stock théorique (photo figée si active) : le doublon est quasi certainement un comptage en trop.",
+    gauche,
+    doc.y + 3,
+    { width: largeur },
+  );
+  doc.y += 8;
+
+  if (!zones.length) {
+    doc.font("Helvetica").fontSize(10).fillColor("#000000");
+    doc.text("Aucun doublon détecté.", gauche, doc.y + 10);
+  }
+
+  for (const z of zones) {
+    sautSiBesoin(34);
+    // Bandeau de zone
+    doc
+      .rect(gauche, doc.y, largeur, 16)
+      .fillColor("#eeeeee")
+      .fill()
+      .fillColor("#000000");
+    doc.font("Helvetica-Bold").fontSize(9);
+    doc.text(
+      `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""}${z.zoneLibelle ? ` — ${z.zoneLibelle}` : ""}`,
+      gauche + 4,
+      doc.y + 4,
+      { width: largeur * 0.55, lineBreak: false },
+    );
+    doc.font("Helvetica").fontSize(8).fillColor("#333333");
+    doc.text(
+      `${z.nbDoublons} doublon(s) · ${z.lignesDoublon}/${z.lignesZone} ligne(s) en doublon · +${fmtQteDoc(z.unitesEnTrop)} u en trop`,
+      gauche + largeur * 0.55,
+      doc.y + 5,
+      { width: largeur * 0.45 - 6, align: "right", lineBreak: false },
+    );
+    doc.fillColor("#000000");
+    doc.y += 20;
+    enteteColonnes();
+
+    for (const g of z.groupes) {
+      const hauteur = 12;
+      sautSiBesoin(hauteur);
+      let x = gauche;
+      const cellules = [
+        g.nart || g.code,
+        g.designation || "",
+        fmtQteDoc(g.qte),
+        `× ${g.occurrences}`,
+        `+${fmtQteDoc((g.occurrences - 1) * g.qte)}`,
+        fmtQteDoc(g.bipeZone),
+        fmtQteDoc(g.stock),
+        fmtQteDoc(g.totalBipe),
+        g.surstock ? `+${fmtQteDoc(g.excedent)}` : "—",
+        (g.ordres || []).map((o) => `NL ${o}`).join(" "),
+        (g.agents || []).join(", "),
+      ];
+      doc.fontSize(7.5);
+      cellules.forEach((val, i) => {
+        const [, w, align] = COLS[i];
+        // Le surstock ressort en gras (c'est lui qu'on va contrôler).
+        doc.font(i === 8 && g.surstock ? "Helvetica-Bold" : "Helvetica");
+        doc.fillColor(i === 8 && g.surstock ? "#b00000" : "#000000");
+        doc.text(String(val), x + 2, doc.y, {
+          width: w - 4,
+          align,
+          lineBreak: false,
+          ellipsis: true,
+        });
+        x += w;
+      });
+      doc.fillColor("#000000");
+      doc.y += hauteur;
+    }
+    doc.y += 6;
+  }
+
+  // Pied de page « Page i / n » (⚠️ bufferPages + bufferedPageRange — pas
+  // bufferedPages, piège déjà rencontré sur les fiches de contrôle).
+  const plage = doc.bufferedPageRange();
+  for (let i = plage.start; i < plage.start + plage.count; i++) {
+    doc.switchToPage(i);
+    doc.font("Helvetica").fontSize(7).fillColor("#888888");
+    doc.text(
+      `Doublons de bipage · ${session.nom || ""} · Page ${i - plage.start + 1} / ${plage.count}`,
+      gauche,
+      doc.page.height - 26,
+      { width: largeur, align: "right", lineBreak: false },
+    );
+  }
+  doc.end();
 });
 
 const getStatsProformasZones = asyncHandler(async (req, res) => {
@@ -3861,6 +4089,7 @@ export {
   getBipages,
   getStatsZonesRetouchees,
   getStatsProformasZones,
+  getDoublonsPdf,
   listImportsBipage,
   supprimerImportsBipage,
   imprimerFicheImportsZone,

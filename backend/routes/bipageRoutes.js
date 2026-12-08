@@ -6,6 +6,7 @@ import {
   getStatsZonesRetouchees,
   getStatsProformasZones,
   getDoublonsBipage,
+  getDoublonsPdf,
   exportEcartsBipage,
   setEcartQteZone,
   purgerCorrectionsEcarts,
@@ -70,9 +71,11 @@ router.get("/:entrepriseId/stats-zones", protect, canRead, checkEntrepriseAccess
 // droit que les imports : l'écran relève du module `inventaire`.
 router.get("/:entrepriseId/stats-proformas-zones", protect, canReadImport, checkEntrepriseAccess, getStatsProformasZones);
 
-// Détection doublons : zones où un même article revient plusieurs fois avec la
-// même quantité (zone probablement re-bipée par erreur). Consultation seule.
+// Détection doublons : verdicts bipage-contre-bipage, séquences répétées et
+// doublons isolés (refonte 08/12/2026).
 router.get("/:entrepriseId/doublons", protect, canReadImport, checkEntrepriseAccess, getDoublonsBipage);
+// Export PDF des doublons isolés (liste de contrôle à emporter en rayon).
+router.get("/:entrepriseId/doublons/pdf", protect, canReadImport, checkEntrepriseAccess, getDoublonsPdf);
 
 router.get("/:entrepriseId/export", protect, canRead, checkEntrepriseAccess, exportCsv);
 

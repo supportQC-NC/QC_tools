@@ -33,10 +33,15 @@ import {
   HiChevronRight,
   HiMinusCircle,
   HiReply,
+  HiDownload,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
-import { useGetDoublonsBipageQuery } from "../../slices/bipageApiSlice";
+import { BASE_URL } from "../../constants";
+import {
+  useGetDoublonsBipageQuery,
+  getDoublonsPdfUrl,
+} from "../../slices/bipageApiSlice";
 import { useSetMiseAZeroBipageMutation } from "../../slices/inventaireCollecteApiSlice";
 import "./AdminInventaireDashboardScreen.css";
 import "./AdminZonesRetoucheesScreen.css";
@@ -286,6 +291,23 @@ const AdminDetectionDoublonsScreen = () => {
             ))}
           </select>
         </label>
+
+        {/* Export PDF des doublons isolés : la liste de contrôle à emporter
+            en rayon (suit le filtre d'emplacement). */}
+        <button
+          type="button"
+          className="btn-primary dd-pdf-btn"
+          disabled={!toutes.length}
+          onClick={() =>
+            window.open(
+              `${BASE_URL}${getDoublonsPdfUrl(entrepriseId, { type: emplacement })}`,
+              "_blank",
+            )
+          }
+          title="Télécharger la liste de contrôle des doublons en PDF (A4 paysage, par zone — suit le filtre d'emplacement)"
+        >
+          <HiDownload /> PDF contrôle
+        </button>
 
         <span className="zr-compte">
           {onglet === "verdicts" &&
@@ -621,9 +643,21 @@ const AdminDetectionDoublonsScreen = () => {
                   </th>
                   <th
                     className="invd-num"
-                    title="Stock théorique de l'article (photo figée si active, sinon stock réel) et total bipé TOUTES zones de la session — si le total dépasse le stock, le doublon est quasi certainement un comptage en trop"
+                    title="Total bipé par ce doublon DANS CETTE zone : fois × quantité"
                   >
-                    Stock / bipé
+                    Bipé zone
+                  </th>
+                  <th
+                    className="invd-num"
+                    title="Stock théorique de l'article : photo figée si active, sinon stock réel du cache"
+                  >
+                    Stock théo.
+                  </th>
+                  <th
+                    className="invd-num"
+                    title="Total bipé TOUTES zones de la session — s'il dépasse le stock théorique, le doublon est quasi certainement un comptage en trop (surstock)"
+                  >
+                    Bipé total
                   </th>
                   <th title="Numéros de ligne (NL) sur la fiche de contrôle de la zone">
                     Lignes
@@ -634,26 +668,26 @@ const AdminDetectionDoublonsScreen = () => {
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={8} className="zr-vide">
+                    <td colSpan={10} className="zr-vide">
                       Analyse des lignes bipées…
                     </td>
                   </tr>
                 ) : data && !data.active ? (
                   <tr>
-                    <td colSpan={8} className="zr-vide">
+                    <td colSpan={10} className="zr-vide">
                       Aucun inventaire actif.
                     </td>
                   </tr>
                 ) : !toutes.length ? (
                   <tr>
-                    <td colSpan={8} className="zr-vide">
+                    <td colSpan={10} className="zr-vide">
                       Aucun doublon détecté : aucun article n'est répété avec la
                       même quantité dans une même zone. 👍
                     </td>
                   </tr>
                 ) : zones.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="zr-vide">
+                    <td colSpan={10} className="zr-vide">
                       Aucune zone ne correspond à ce filtre.
                     </td>
                   </tr>
@@ -669,7 +703,7 @@ const AdminDetectionDoublonsScreen = () => {
                           onClick={() => basculer(cle)}
                           title={repliee ? "Déplier la zone" : "Replier la zone"}
                         >
-                          <td colSpan={8}>
+                          <td colSpan={10}>
                             <span className="dd-zone-ligne">
                               {repliee ? <HiChevronRight /> : <HiChevronDown />}
                               <span className="invd-zone-code">{z.zoneCode}</span>
@@ -681,13 +715,16 @@ const AdminDetectionDoublonsScreen = () => {
                               )}
                               <span
                                 className="dd-zone-stats"
-                                title="Doublons = couples article + quantité répétés dans la zone. Lignes en trop = les répétitions au-delà de la première (si une seule occurrence est le vrai comptage). Unités = la somme des quantités de ces lignes en trop."
+                                title="Doublons = couples article + quantité répétés dans la zone. « X/Y lignes en doublon » = lignes concernées par un doublon sur le total de lignes de la zone. En trop = les répétitions au-delà de la première ; unités = la somme de leurs quantités."
                               >
                                 {fmtInt(z.nbDoublons)} doublon
                                 {z.nbDoublons > 1 ? "s" : ""} ·{" "}
-                                {fmtInt(z.lignesEnTrop)} ligne
-                                {z.lignesEnTrop > 1 ? "s" : ""} en trop ·{" "}
-                                {fmtQte(z.unitesEnTrop)} u
+                                <b>
+                                  {fmtInt(z.lignesDoublon)}/
+                                  {fmtInt(z.lignesZone)}
+                                </b>{" "}
+                                lignes en doublon · {fmtInt(z.lignesEnTrop)} en
+                                trop · {fmtQte(z.unitesEnTrop)} u
                               </span>
                             </span>
                           </td>
@@ -707,7 +744,15 @@ const AdminDetectionDoublonsScreen = () => {
                                 +{fmtQte((g.occurrences - 1) * g.qte)}
                               </td>
                               <td className="invd-num dd-stock-cell">
-                                {fmtQte(g.stock)} / {fmtQte(g.totalBipe)}
+                                {fmtQte(
+                                  g.bipeZone ?? g.occurrences * g.qte,
+                                )}
+                              </td>
+                              <td className="invd-num dd-stock-cell">
+                                {fmtQte(g.stock)}
+                              </td>
+                              <td className="invd-num dd-stock-cell">
+                                {fmtQte(g.totalBipe)}
                                 {g.surstock ? (
                                   <span
                                     className="dd-badge-surstock"

@@ -416,6 +416,14 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
 export const getModeleExcelBipageUrl = (entrepriseId) =>
   `${BASE}/${entrepriseId}/modele-excel`;
 
+/** URL de l'export PDF des doublons isolés (liste de contrôle rayon). */
+export const getDoublonsPdfUrl = (entrepriseId, { type } = {}) => {
+  const params = new URLSearchParams();
+  if (type) params.set("type", type);
+  const qs = params.toString();
+  return `${BASE}/${entrepriseId}/doublons/pdf${qs ? `?${qs}` : ""}`;
+};
+
 export const {
   useGetBipagesQuery,
   useGetStatsZonesRetoucheesQuery,
