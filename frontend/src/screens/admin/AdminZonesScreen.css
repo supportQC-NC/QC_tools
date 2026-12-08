@@ -655,6 +655,21 @@
   color: var(--text-muted);
 }
 
+/* Changement d'emplacement : case « déplacer aussi le comptage ». */
+.zones-empl-deplacer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  cursor: pointer;
+}
+.zones-empl-deplacer input {
+  margin-top: 2px;
+}
+
 @media (max-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr;

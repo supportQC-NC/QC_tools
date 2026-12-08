@@ -13,6 +13,7 @@ import {
   HiDownload,
   HiPlus,
   HiPencilAlt,
+  HiSwitchHorizontal,
 } from "react-icons/hi";
 import {
   useGetZonesQuery,
@@ -21,8 +22,12 @@ import {
   useGetZonesEmplacementsQuery,
   useDeleteAllZonesMutation,
   useCreateZoneMutation,
+  useUpdateZoneMutation,
   useDeleteZoneMutation,
 } from "../../slices/zoneApiSlice";
+// Déplacement du comptage quand on change l'emplacement d'une zone déjà
+// bipée : même action que l'écran Danger, proposée ici dans la foulée.
+import { useDeplacerComptageZoneMutation } from "../../slices/inventaireCollecteApiSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
@@ -63,6 +68,12 @@ const AdminZonesScreen = () => {
   const [formError, setFormError] = useState("");
   // Fiche manuelle dont on demande la suppression
   const [zoneASupprimer, setZoneASupprimer] = useState(null);
+  // CHANGEMENT D'EMPLACEMENT d'une fiche (08/12/2026, demande client : « passer
+  // la zone de MAGASIN à DOCK » sans régénérer le dictionnaire). null = fermé.
+  const [zoneEmpl, setZoneEmpl] = useState(null);
+  const [nouvelEmpl, setNouvelEmpl] = useState("");
+  const [deplacerAussi, setDeplacerAussi] = useState(true);
+  const [emplErreur, setEmplErreur] = useState("");
 
   const { data: entreprises } = useGetMyEntreprisesQuery();
 
@@ -101,6 +112,9 @@ const AdminZonesScreen = () => {
     useGenererZonesDepuisDictionnaireMutation();
   const [deleteAllZones, { isLoading: deleting }] = useDeleteAllZonesMutation();
   const [createZone, { isLoading: creating }] = useCreateZoneMutation();
+  const [updateZone, { isLoading: changingEmpl }] = useUpdateZoneMutation();
+  const [deplacerComptage, { isLoading: movingComptage }] =
+    useDeplacerComptageZoneMutation();
   const [deleteZone, { isLoading: deletingOne }] = useDeleteZoneMutation();
 
   const zones = useMemo(() => zonesData?.zones || [], [zonesData]);
@@ -189,6 +203,7 @@ const AdminZonesScreen = () => {
     setSelection(new Set());
     setFormZone(null);
     setZoneASupprimer(null);
+    setZoneEmpl(null);
   }, [selectedEntreprise]);
 
   const handleConfirmGenerateDico = async () => {
@@ -289,6 +304,60 @@ const AdminZonesScreen = () => {
       setFormZone(null);
     } catch (err) {
       setFormError(err?.data?.message || "Création impossible");
+    }
+  };
+
+  // CHANGER L'EMPLACEMENT d'une fiche : le serveur met à jour la fiche ET le
+  // snapshot de l'inventaire EN COURS (même zone, phases conservées, EAN
+  // inchangés — les coupons imprimés restent valides). Si la case « déplacer le
+  // comptage » est cochée, le comptage déjà déposé sous l'ancien emplacement
+  // est réétiqueté dans la foulée (même action que Danger ▸ Déplacer).
+  const handleChangerEmplacement = async (e) => {
+    e.preventDefault();
+    setEmplErreur("");
+    const avant = String(zoneEmpl?.type || "").trim();
+    const cible = String(nouvelEmpl || "").trim().toUpperCase();
+    if (!cible || cible === avant.toUpperCase()) {
+      setEmplErreur("Choisissez un emplacement différent de l'actuel.");
+      return;
+    }
+    try {
+      const maj = await updateZone({
+        entrepriseId: selectedEntreprise,
+        id: zoneEmpl._id,
+        type: cible,
+      }).unwrap();
+      let message =
+        `Fiche ${zoneEmpl.code} : emplacement ${avant || "—"} → ${cible}.` +
+        (maj?.synchroniseeAvecInventaireActif
+          ? " L'inventaire en cours a suivi (phases conservées, coupons imprimés toujours valides)."
+          : "");
+      if (deplacerAussi) {
+        try {
+          const r = await deplacerComptage({
+            entrepriseId: selectedEntreprise,
+            source: { code: zoneEmpl.code, type: avant },
+            cible: { code: zoneEmpl.code, type: cible },
+          }).unwrap();
+          message += ` ${r?.message || "Comptage déplacé."}`;
+        } catch (err) {
+          const m = err?.data?.message || "";
+          if (/aucun comptage à déplacer|aucun inventaire actif/i.test(m)) {
+            // Rien à déplacer : le changement d'emplacement suffit.
+            message += " Aucun comptage à déplacer.";
+          } else if (err?.status === 403) {
+            message +=
+              " ⚠️ Comptage NON déplacé (action réservée au super-admin) : passez par l'écran Danger ▸ Déplacer le comptage.";
+          } else {
+            message += ` ⚠️ Comptage NON déplacé (${m || "erreur"}) : utilisez l'écran Danger ▸ Déplacer le comptage.`;
+          }
+        }
+      }
+      setInfoMsg(message);
+      setErrorMsg("");
+      setZoneEmpl(null);
+    } catch (err) {
+      setEmplErreur(err?.data?.message || "Changement d'emplacement impossible");
     }
   };
 
@@ -629,6 +698,22 @@ const AdminZonesScreen = () => {
                           <td className="ean-cell">{z.eanBipage}</td>
                           <td className="ean-cell">{z.eanControle}</td>
                           <td className="actions-cell">
+                            {/* Changer l'EMPLACEMENT (MAGASIN ↔ DOCK…) : la
+                                fiche et l'inventaire en cours suivent, avec
+                                déplacement du comptage proposé dans la foulée. */}
+                            <button
+                              className="btn-icon"
+                              onClick={() => {
+                                setZoneEmpl(z);
+                                setNouvelEmpl("");
+                                setDeplacerAussi(true);
+                                setEmplErreur("");
+                              }}
+                              disabled={changingEmpl || movingComptage}
+                              title="Changer l'emplacement de cette zone (ex. MAGASIN → DOCK)"
+                            >
+                              <HiSwitchHorizontal />
+                            </button>
                             {/* Seules les fiches manuelles se suppriment à l'unité :
                                 celles du dictionnaire reviennent à la régénération
                                 suivante, les retirer une par une n'avancerait à rien. */}
@@ -781,6 +866,117 @@ const AdminZonesScreen = () => {
                   type="button"
                   className="btn-secondary"
                   onClick={() => setFormZone(null)}
+                >
+                  Annuler
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Changement d'EMPLACEMENT d'une fiche (ex. MAGASIN → DOCK) */}
+      {zoneEmpl && (
+        <div className="modal-backdrop" onClick={() => setZoneEmpl(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <form onSubmit={handleChangerEmplacement}>
+              <div className="modal-header">
+                <h2>
+                  <HiSwitchHorizontal /> Changer l'emplacement
+                </h2>
+                <button
+                  type="button"
+                  className="btn-close-modal"
+                  onClick={() => setZoneEmpl(null)}
+                >
+                  <HiX />
+                </button>
+              </div>
+
+              <div className="modal-content">
+                <p className="modal-intro">
+                  Fiche <strong>{zoneEmpl.code}</strong>
+                  {zoneEmpl.libelle ? ` — ${zoneEmpl.libelle}` : ""}, actuellement
+                  en <strong>{zoneEmpl.type || "—"}</strong>. L'inventaire en
+                  cours suit automatiquement : la zone{" "}
+                  <strong>garde ses phases</strong> et ses coupons imprimés
+                  restent valides (les codes-barres ne changent pas).
+                </p>
+
+                <div className="form-grid">
+                  <label>
+                    <span>
+                      Nouvel emplacement <em>*</em>
+                    </span>
+                    <select
+                      autoFocus
+                      value={nouvelEmpl}
+                      onChange={(e) => setNouvelEmpl(e.target.value)}
+                    >
+                      <option value="">— Choisir —</option>
+                      {typesZone
+                        .filter(
+                          (t) =>
+                            t !==
+                            String(zoneEmpl.type || "").trim().toUpperCase(),
+                        )
+                        .map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+
+                <label className="zones-empl-deplacer">
+                  <input
+                    type="checkbox"
+                    checked={deplacerAussi}
+                    onChange={(e) => setDeplacerAussi(e.target.checked)}
+                  />
+                  <span>
+                    Déplacer aussi le <strong>comptage déjà fait</strong> sous
+                    l'ancien emplacement (bipages, imports, ajouts — écarts et
+                    intégration Stock XL au bon dépôt)
+                  </span>
+                </label>
+
+                <p className="form-hint">
+                  {zoneEmpl.origine !== "manuel" && (
+                    <>
+                      ⚠️ Cette fiche vient du <strong>dictionnaire des
+                      rayons</strong> : corrigez aussi l'emplacement dans le
+                      dictionnaire, sinon une future régénération des fiches
+                      reprendra l'ancien.{" "}
+                    </>
+                  )}
+                  Le déplacement du comptage est l'action de l'écran Danger
+                  (réservée au super-admin) — en cas de refus, la fiche est
+                  quand même changée et le comptage se déplace depuis Danger.
+                </p>
+
+                {emplErreur && (
+                  <div className="import-feedback error">
+                    <HiExclamationCircle /> {emplErreur}
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={changingEmpl || movingComptage || !nouvelEmpl}
+                >
+                  {changingEmpl || movingComptage
+                    ? "Changement…"
+                    : "Changer l'emplacement"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setZoneEmpl(null)}
                 >
                   Annuler
                 </button>
