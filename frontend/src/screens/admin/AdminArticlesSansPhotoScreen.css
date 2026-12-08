@@ -1,0 +1,316 @@
+/* src/screens/admin/AdminArticlesSansPhotoScreen.css
+   Écran « Articles sans photo » (09/12/2026). Même langage que les écrans
+   Données : en-tête h1 + rafraîchir, KPI, barre recherche + export, tableau
+   zébré à entêtes collantes. Classes TOUTES préfixées asp- (les .btn-* /
+   .btn-icon viennent des styles partagés de l'app). */
+
+.admin-asp {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.asp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.asp-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.asp-header h1 svg {
+  color: #8b5cf6;
+  font-size: 22px;
+}
+
+.asp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Boutons SCOPÉS : ne pas dépendre des copies .btn-* non scopées des autres
+   écrans (l'ordre de chargement des chunks déciderait du style). */
+.admin-asp .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.admin-asp .btn-icon:hover:not(:disabled) {
+  color: #8b5cf6;
+  border-color: #8b5cf6;
+}
+
+.admin-asp .btn-icon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-asp .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: #8b5cf6;
+  color: #fff;
+  transition: background 0.15s;
+}
+
+.admin-asp .btn-primary:hover:not(:disabled) {
+  background: #7c4ef0;
+}
+
+.admin-asp .btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.asp-spin {
+  animation: asp-rotation 0.9s linear infinite;
+}
+
+@keyframes asp-rotation {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── KPI ── */
+.asp-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.asp-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 130px;
+  padding: 10px 18px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.asp-kpi b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.asp-kpi span {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.asp-kpi.manque b {
+  color: #f87171;
+}
+
+.asp-kpi.ok b {
+  color: #34d399;
+}
+
+/* ── Barre recherche + export ── */
+.asp-barre {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.asp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 440px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.asp-search svg {
+  color: var(--text-muted);
+  flex: none;
+}
+
+.asp-search input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.asp-compte {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.asp-msg {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 107, 107, 0.12);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* ── Tableau ── */
+.asp-table-wrap {
+  overflow: auto;
+  max-height: 68vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.asp-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.asp-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 9px 12px;
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.asp-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+}
+
+.asp-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.asp-table tbody tr:hover td {
+  background: rgba(139, 92, 246, 0.07);
+}
+
+.asp-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.asp-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+
+.asp-design {
+  min-width: 220px;
+}
+
+.asp-fourn-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.asp-vide {
+  padding: 36px 16px !important;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* ── Pagination ── */
+.asp-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── État sans société ── */
+.asp-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 60px 20px;
+  color: var(--text-muted);
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.asp-placeholder svg {
+  font-size: 40px;
+  color: #8b5cf6;
+  opacity: 0.6;
+}
+
+@media (max-width: 768px) {
+  .asp-barre {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .asp-search {
+    max-width: none;
+  }
+
+  .asp-compte {
+    margin-left: 0;
+  }
+}

@@ -83,6 +83,7 @@ export const adminMenuStructure = [
     collapsible: true,
     items: [
       { label: "Articles", path: "/admin/articles", icon: HiCube },
+      { label: "Articles sans photo", path: "/admin/articles-sans-photo", icon: HiCube },
       { label: "Fournisseurs", path: "/admin/fournisseurs", icon: HiFolder },
       { label: "Clients", path: "/admin/clients", icon: HiUserGroup },
       { label: "Réservations", path: "/admin/reservations", icon: HiClipboardList },
@@ -856,6 +857,8 @@ export const DEFAULT_MENU_HINTS = {
     "Articles à descendre d'un entrepôt (S2..S5) vers le rayon, puis fichier .dat pour Stock XL.",
   "/admin/debit-comptant": "Répartition débit / comptant.",
   "/admin/gencod-doublons": "Détection des doublons de gencode.",
+  "/admin/articles-sans-photo":
+    "Articles dont la fiche n'a pas de photo (FOTO ≠ F), avec export Excel.",
   "/admin/derniere-facturation":
     "Clients de la société et date de leur dernière facture, du plus ancien au plus récent.",
   "/admin/performance-dock": "Articles réapprovisionnés par jour au magasin : volume, moyenne et écarts.",

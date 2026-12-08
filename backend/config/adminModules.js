@@ -63,6 +63,7 @@ export const PERMISSION_MODULES = [
   { key: "fiches_controle_admin", label: "Fiches de contrôle", group: "donnees" },
   { key: "reception_suivi_admin", label: "Suivi Réceptions", group: "donnees" },
   { key: "suivi_entrees", label: "Suivi des entrées", group: "donnees" },
+  { key: "articles_sans_photo_admin", label: "Articles sans photo", group: "donnees" },
   { key: "resa_entrees", label: "Entrées sur réservation", group: "donnees" },
   { key: "export_gisements_admin", label: "Export Gisements", group: "donnees" },
   { key: "executables_admin", label: "Exécutables", group: "donnees" },

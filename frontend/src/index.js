@@ -120,6 +120,7 @@ const AdminFilialesScreen = chargerEcran(() => import("./screens/admin/AdminFili
 const AdminReapproLocalScreen = chargerEcran(() => import("./screens/admin/AdminReapproLocalScreen"));
 const AdminDebitComptantScreen = chargerEcran(() => import("./screens/admin/AdminDebitComptantScreen"));
 const AdminGencodDoublonsScreen = chargerEcran(() => import("./screens/admin/AdminGencodDoublonsScreen"));
+const AdminArticlesSansPhotoScreen = chargerEcran(() => import("./screens/admin/AdminArticlesSansPhotoScreen"));
 const AdminDerniereFacturationScreen = chargerEcran(() => import("./screens/admin/AdminDerniereFacturationScreen"));
 const AdminPerformanceDockScreen = chargerEcran(() => import("./screens/admin/AdminPerformanceDockScreen"));
 const AdminCollecteursScreen = chargerEcran(() => import("./screens/admin/AdminCollecteursScreen"));
@@ -636,6 +637,12 @@ const router = createBrowserRouter(
         <Route
           path="/admin/gencod-doublons"
           element={<AdminGencodDoublonsScreen />}
+        />
+      </Route>
+      <Route element={<ModuleRoute module="articles_sans_photo_admin" />}>
+        <Route
+          path="/admin/articles-sans-photo"
+          element={<AdminArticlesSansPhotoScreen />}
         />
       </Route>
 
