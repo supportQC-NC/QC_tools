@@ -23,6 +23,9 @@ import {
   HiX,
   HiArrowUp,
   HiDocumentText,
+  HiAdjustments,
+  HiChevronDown,
+  HiChevronUp,
 } from "react-icons/hi";
 import {
   useGetBipagesQuery,
@@ -38,6 +41,7 @@ import {
   getBipagesCsvUrl,
 } from "../../slices/bipageApiSlice";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { BASE_URL } from "../../constants";
 import AideBulle from "../../components/ui/AideBulle/AideBulle";
@@ -49,6 +53,7 @@ import {
   MARQUE_META,
   ANOMALIE_META,
 } from "../../config/inventaireVisuel";
+import "./InventaireZonesCommun.css";
 import "./AdminBipagesScreen.css";
 
 /**
@@ -404,8 +409,13 @@ const parserLignesMulti = (texte) => {
 const AdminBipagesScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
-  const [type, setType] = useState("");
-  const [zone, setZone] = useState("");
+  // Arrivée par LIEN CROISÉ (Lot 2 du chantier ergonomie, 09/12/2026) : les
+  // codes de zone des écrans Progression / Écarts / Suivi bipage pointent ici
+  // avec ?zone=&type= — les filtres s'initialisent dessus, puis l'écran reste
+  // maître de son état (l'URL n'est pas resynchronisée ensuite).
+  const paramsUrl = new URLSearchParams(window.location.search);
+  const [type, setType] = useState(paramsUrl.get("type") || "");
+  const [zone, setZone] = useState(paramsUrl.get("zone") || "");
   const [searchInput, setSearchInput] = useState("");
   // Provenance : "" (tout) | ajoutees | modifiees | touchees.
   // Répond à la question de fin d'inventaire : « qu'est-ce qui n'est pas brut
@@ -455,6 +465,11 @@ const AdminBipagesScreen = () => {
   // feuille d'écarts elle-même (mêmes filtres, mêmes groupes que le document),
   // relisible et corrigible AVANT impression.
   const [modeEcarts, setModeEcarts] = useState(false);
+  // RÉGLAGES DU DOCUMENT REPLIABLES (Lot 3 du chantier ergonomie,
+  // 09/12/2026) : la barre d'écarts portait ~15 contrôles en permanence.
+  // Repliés par défaut (les défauts servent 90 % des générations), un résumé
+  // rappelle les réglages courants ; les boutons PDF/Excel restent visibles.
+  const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [ecartsLoading, setEcartsLoading] = useState("");
   // Bulle d'aide du périmètre : la distinction « comptés / stock complet »
   // change complètement le document, elle mérite mieux qu'une infobulle native.
@@ -1270,13 +1285,42 @@ const AdminBipagesScreen = () => {
   // l'écran « Danger » (/admin/danger, super-admin seulement, 07/12/2026) —
   // la route serveur est gardée par le middleware superAdmin.
 
+  // Résumé des réglages de la feuille d'écarts, affiché quand le panneau est
+  // replié : l'utilisateur sait ce que PDF/Excel vont produire sans l'ouvrir.
+  const resumeReglages = [
+    groupBy === "narts"
+      ? `liste de NART (${nartsListe ? nartsListe.split(",").length : 0})`
+      : {
+          famille: "par famille",
+          fournisseur: "par fournisseur",
+          ap_groupe: "par groupe (artplus)",
+          ap_famille: "par famille (artplus)",
+          ap_sousfamille: "par sous-famille (artplus)",
+        }[groupBy] || "par famille",
+    ordre === "nart" ? "tri NART" : "tri désignation",
+    anomalie === "excedent"
+      ? "écarts positifs seuls"
+      : anomalie === "manquant"
+        ? "écarts négatifs seuls"
+        : null,
+    seuilInput.trim() ? `seuil ${seuilInput.trim()} F` : null,
+    groupBy === "narts"
+      ? null
+      : perimetre === "stock"
+        ? "stock complet"
+        : "articles comptés",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="admin-bipages" ref={racineRef}>
-      <div className="admin-bipages-header">
+    <div className="admin-bipages inv-screen" ref={racineRef}>
+      <div className="admin-bipages-header inv-head">
         <h1>
           <HiClipboardList /> Détail des bipages
         </h1>
-        <div className="admin-bipages-actions">
+        <div className="admin-bipages-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           <button
             className="btn-icon"
             onClick={refetch}
@@ -1294,7 +1338,7 @@ const AdminBipagesScreen = () => {
           <p>Sélectionnez une entreprise pour voir le détail des bipages.</p>
         </div>
       ) : isLoading ? (
-        <div className="admin-loading">Chargement…</div>
+        <div className="admin-loading inv-chargement">Chargement…</div>
       ) : queryError ? (
         /* Une requête en ÉCHEC (serveur arrêté, droit manquant…) n'est PAS
            « aucun inventaire actif » : afficher la vraie cause, sinon on
@@ -1331,6 +1375,32 @@ const AdminBipagesScreen = () => {
               <HiDocumentReport /> Feuille d'écarts
             </span>
 
+            {/* Réglages repliables (Lot 3) : bouton + résumé des réglages
+                courants quand le panneau est fermé. `display: contents` sur
+                .ecarts-reglages — ouverts, les filtres se replacent dans le
+                flux de la barre exactement comme avant. */}
+            <button
+              type="button"
+              className={`btn-secondary ecarts-toggle ${reglagesOuverts ? "on" : ""}`}
+              onClick={() => setReglagesOuverts((v) => !v)}
+              aria-expanded={reglagesOuverts}
+              title={
+                reglagesOuverts
+                  ? "Masquer les réglages du document"
+                  : "Régler le document : regroupement, tri, sens des écarts, seuil, périmètre"
+              }
+            >
+              <HiAdjustments /> Réglages{" "}
+              {reglagesOuverts ? <HiChevronUp /> : <HiChevronDown />}
+            </button>
+            {!reglagesOuverts && (
+              <span className="ecarts-resume" title="Réglages courants du document">
+                {resumeReglages}
+              </span>
+            )}
+
+            {reglagesOuverts && (
+            <div className="ecarts-reglages">
             <label>
               Regrouper par
               <select
@@ -1489,6 +1559,8 @@ const AdminBipagesScreen = () => {
                 <option value="stock">Stock complet</option>
               </select>
             </label>
+            </div>
+            )}
 
             <div className="ecarts-actions">
               {/* Mode « Calcul des écarts » : la feuille s'affiche À L'ÉCRAN
@@ -1583,7 +1655,7 @@ const AdminBipagesScreen = () => {
                   disabled={figeEnCours}
                   title="Défiger : les écarts repartent du stock réel (live). La photo est conservée et pourra être reprise."
                 >
-                  {figeEnCours ? "En cours…" : "Défiger le stock"}
+                  {figeEnCours ? "En cours…" : "Défiger"}
                 </button>
               ) : (
                 <>
@@ -1600,7 +1672,7 @@ const AdminBipagesScreen = () => {
                     {figeEnCours
                       ? "En cours…"
                       : stockFige?.at
-                        ? "Figer le stock (nouvelle photo)"
+                        ? "Figer (nouvelle photo)"
                         : "Figer le stock"}
                   </button>
                   {stockFige?.at && (
@@ -1612,7 +1684,7 @@ const AdminBipagesScreen = () => {
                     >
                       {figeEnCours
                         ? "En cours…"
-                        : `Reprendre le stock figé (${datePhotoFige})`}
+                        : `Reprendre la photo (${datePhotoFige})`}
                     </button>
                   )}
                 </>
@@ -2157,7 +2229,7 @@ const AdminBipagesScreen = () => {
                gisement), pour ajuster la feuille AVANT de l'imprimer. */
             <div className="admin-bipages-table-container">
               {ecartsFetching && !ecartsData ? (
-                <div className="admin-loading">Calcul des écarts…</div>
+                <div className="admin-loading inv-chargement">Calcul des écarts…</div>
               ) : ecartsError && !ecartsData ? (
                 <div className="ecarts-vide">
                   {ecartsError?.data?.message ||

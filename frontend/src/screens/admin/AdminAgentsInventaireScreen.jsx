@@ -12,6 +12,7 @@
 // autres : la liste des agents n'est pas bornée à la société de l'inventaire.
 import React, { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
 import {
   HiUserGroup,
   HiRefresh,
@@ -24,6 +25,8 @@ import {
 import * as XLSX from "xlsx";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetAgentsInventaireQuery } from "../../slices/inventaireCollecteApiSlice";
+import RetourHaut from "../../components/ui/RetourHaut/RetourHaut";
+import "./InventaireZonesCommun.css";
 import "./AdminAgentsInventaireScreen.css";
 
 // Même formateur de durée que le suivi bipage et les stats réappro : un seul
@@ -541,12 +544,13 @@ const AdminAgentsInventaireScreen = () => {
   };
 
   return (
-    <div className="agents-inv">
-      <div className="agents-inv-header">
+    <div className="agents-inv inv-screen">
+      <div className="agents-inv-header inv-head">
         <h1>
           <HiUserGroup /> Agents de l'inventaire
         </h1>
-        <div className="agents-inv-actions">
+        <div className="agents-inv-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           <button
             className="btn-icon"
             onClick={refetch}
@@ -564,7 +568,7 @@ const AdminAgentsInventaireScreen = () => {
           <p>Sélectionnez une société pour voir les agents de l'inventaire.</p>
         </div>
       ) : isLoading ? (
-        <div className="admin-loading">Chargement…</div>
+        <div className="admin-loading inv-chargement">Chargement…</div>
       ) : (
         <>
           <div className="agents-inv-toolbar">
@@ -1631,6 +1635,7 @@ const AdminAgentsInventaireScreen = () => {
           )}
         </>
       )}
+      <RetourHaut />
     </div>
   );
 };

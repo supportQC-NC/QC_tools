@@ -1,5 +1,6 @@
 // src/screens/admin/AdminInventaireProgressionScreen.jsx
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   HiChartBar,
   HiRefresh,
@@ -32,6 +33,13 @@ import UserPicker from "../../components/ui/UserPicker/UserPicker";
 import { useLazyGetUserParBadgeQuery } from "../../slices/userApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
 import { getSocket } from "../../socketClient";
+import {
+  PHASES,
+  ETAPES,
+  PHASE_META,
+  STATUTS,
+} from "../../utils/progressionInventaire";
+import "./InventaireZonesCommun.css";
 import "./AdminProgressionScreen.css";
 
 // Le TEMPS RÉEL vient du socket `inventaire:maj` (useInventaireMaj, refetch à
@@ -40,29 +48,11 @@ import "./AdminProgressionScreen.css";
 // session complète (600+ zones, 4 populate) toutes les 4 secondes.
 const POLL = 15000;
 
-const PHASES = ["papillonnage", "bipage", "controle"];
-// ÉTAPES = PHASES + la VÉRIFICATION CONTRÔLE (01/12/2026), comptée dans
-// l'avancement mais hors PHASES (qui pilote les colonnes de toggles et les
-// coupons — la vérification se marque depuis le Détail des bipages).
-const ETAPES = [...PHASES, "verification"];
-const PHASE_META = {
-  papillonnage: { label: "Papillonnage", color: "#8b5cf6" },
-  bipage: { label: "Bipage", color: "#4da6ff" },
-  controle: { label: "Contrôle", color: "#4ade80" },
-  verification: { label: "Vérif contrôle", color: "#38bdf8" },
-};
-
-// Statut d'avancement d'une zone (même règle que le récap par zone) :
-//   3 phases → vert (complet) ; bipage → violet ; papillonnage → orange ; sinon rouge.
-// Une zone NEUTRALISÉE (rayon qui n'existe plus physiquement) est grise et
-// hors avancement.
-const STATUT_META = {
-  complet: { label: "Complet", color: "#4ade80" },
-  comptage: { label: "Bipage", color: "#8b5cf6" },
-  papillonnage: { label: "Papillonnage", color: "#f59e0b" },
-  todo: { label: "Pas commencé", color: "#ff6b6b" },
-  neutralisee: { label: "Neutralisée (hors inventaire)", color: "#6b7280" },
-};
+// Phases, étapes et couleurs : SOURCE UNIQUE utils/progressionInventaire.js
+// (09/12/2026 — les copies locales divergeaient : « Papillonnage » sortait
+// orange dans la colonne statut et violet dans les barres de phases, sur le
+// même écran). STATUT_META reste le nom historique dans ce fichier.
+const STATUT_META = STATUTS;
 // Nom du ou des agents crédités d'une phase. Le serveur peuple `agents`
 // (phase faite à plusieurs) et `by` (premier agent, phases anciennes) ; on
 // retombe sur une chaîne vide si la phase date d'avant la désignation d'agent.
@@ -735,13 +725,14 @@ const AdminInventaireProgressionScreen = () => {
   );
 
   return (
-    <div className="admin-prog">
+    <div className="admin-prog inv-screen">
       {/* En-tête */}
-      <div className="admin-prog-header">
+      <div className="admin-prog-header inv-head">
         <h1>
           <HiChartBar /> Progression d'inventaire
         </h1>
-        <div className="admin-prog-actions">
+        <div className="admin-prog-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           <button
             className="btn-icon"
             onClick={refetch}
@@ -761,7 +752,7 @@ const AdminInventaireProgressionScreen = () => {
           </p>
         </div>
       ) : loadingActive ? (
-        <div className="admin-loading">Chargement…</div>
+        <div className="admin-loading inv-chargement">Chargement…</div>
       ) : !session ? (
         <div className="admin-prog-placeholder">
           <HiClipboardCheck />
@@ -1194,7 +1185,17 @@ const AdminInventaireProgressionScreen = () => {
                           title={STATUT_META[st].label}
                         />
                       </td>
-                      <td className="code-cell">{z.code}</td>
+                      <td className="code-cell">
+                        {/* Lien croisé (Lot 2) : le Détail des bipages
+                            s'ouvre déjà filtré sur cette zone. */}
+                        <Link
+                          className="inv-zone-lien"
+                          to={`/admin/bipages?zone=${encodeURIComponent(z.code)}${z.type ? `&type=${encodeURIComponent(z.type)}` : ""}`}
+                          title="Voir les bipages de cette zone (Détail des bipages)"
+                        >
+                          {z.code}
+                        </Link>
+                      </td>
                       <td>
                         {z.libelle}
                         {z.type && <span className="zone-type">{z.type}</span>}

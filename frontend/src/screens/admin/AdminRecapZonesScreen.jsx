@@ -1,10 +1,10 @@
 // src/screens/admin/AdminRecapZonesScreen.jsx
 //
 // Récap par zone de l'inventaire ACTIF : une carte par zone (fiche rayon), colorée
-// selon son avancement.
+// selon son avancement (couleurs = celles des phases, utils/progressionInventaire).
 //   rouge  = pas commencé (0 phase)
-//   orange = papillonnage fait
-//   violet = comptage (bipage) fait
+//   violet = papillonnage fait
+//   bleu   = comptage (bipage) fait
 //   vert   = complet (papillonnage + bipage + contrôle)
 // Données : session active (inventaireZoneApiSlice → getActiveSession), zones[] avec
 // les 3 sous-docs de phase { fait, at, by }.
@@ -33,42 +33,35 @@ import { useSelector } from "react-redux";
 import { useGetActiveSessionQuery } from "../../slices/inventaireZoneApiSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
-import { progressionParEmplacement } from "../../utils/progressionInventaire";
+import {
+  progressionParEmplacement,
+  PHASES as PHASE_KEYS,
+  PHASE_META,
+  STATUTS,
+  ORDRE_STATUTS,
+  zoneStatut,
+} from "../../utils/progressionInventaire";
 // Convention vitrine partagée avec le plan de Localisation inventaire : le
 // code porte un segment final « V » ou « V<n> » (I_1G_V1, B_1_V…).
 import { estCodeVitrine } from "../../config/planMagasin";
 import { getSocket } from "../../socketClient";
 import Horloge from "../../components/Global/Horloge";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
+import "./InventaireZonesCommun.css";
 import "./AdminRecapZonesScreen.css";
 
 // Filet derrière le socket (reconnexion, et PROD : les coches posées par le
 // watcher du print-agent n'arrivent QUE par ici). 10 s comme le mur.
 const POLL = 10000;
 
-const PHASES = [
-  { key: "papillonnage", label: "Papillonnage" },
-  { key: "bipage", label: "Bipage" },
-  { key: "controle", label: "Contrôle" },
-];
-
-// Statut d'avancement d'une zone (évalué de haut en bas).
-const STATUTS = {
-  complet: { label: "Complet", color: "#4ade80" },
-  comptage: { label: "Bipage", color: "#8b5cf6" },
-  papillonnage: { label: "Papillonnage", color: "#f59e0b" },
-  todo: { label: "Pas commencé", color: "#ff6b6b" },
-};
-const ORDRE_STATUTS = ["todo", "papillonnage", "comptage", "complet"];
-
-const zoneStatut = (z) => {
-  const pap = !!z?.papillonnage?.fait;
-  const bip = !!z?.bipage?.fait;
-  const ctrl = !!z?.controle?.fait;
-  if (pap && bip && ctrl) return "complet";
-  if (bip) return "comptage";
-  if (pap) return "papillonnage";
-  return "todo";
-};
+// Phases, statuts, couleurs et règle de statut : SOURCE UNIQUE
+// utils/progressionInventaire.js (09/12/2026 — la copie locale divergeait de
+// la palette des phases). Les zones neutralisées sont filtrées plus bas,
+// zoneStatut ne les voit jamais ici.
+const PHASES = PHASE_KEYS.map((key) => ({
+  key,
+  label: PHASE_META[key].label,
+}));
 
 // Ce que chaque statut veut dire SUR LE TERRAIN : affiché dans la légende et
 // en infobulle des compteurs — le seul code couleur ne se devine pas.
@@ -308,16 +301,17 @@ const AdminRecapZonesScreen = () => {
   };
 
   return (
-    <div className={`recap-zones${fullscreen ? " rz-fs" : ""}`}>
+    <div className={`recap-zones inv-screen${fullscreen ? " rz-fs" : ""}`}>
       {/* En-tête */}
-      <div className="rz-header">
+      <div className="rz-header inv-head">
         <h1>
           <HiViewGrid /> Récap par zone
           {fullscreen && entrepriseObj?.trigramme && (
             <span className="rz-societe">{entrepriseObj.trigramme}</span>
           )}
         </h1>
-        <div className="rz-header-actions">
+        <div className="rz-header-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           {selectedEntreprise && (
             <span
               className={`rz-live${enDirect ? " on" : ""}`}
@@ -374,7 +368,7 @@ const AdminRecapZonesScreen = () => {
           <p>Sélectionnez une société dans l'en-tête pour voir l'avancement.</p>
         </div>
       ) : isLoading ? (
-        <div className="rz-placeholder">Chargement…</div>
+        <div className="rz-placeholder inv-chargement">Chargement…</div>
       ) : !session ? (
         <div className="rz-placeholder">
           <HiClipboardCheck />
@@ -467,52 +461,46 @@ const AdminRecapZonesScreen = () => {
             </div>
           )}
 
-          {/* Légende : le code couleur suit l'ordre du parcours terrain. */}
+          {/* Légende : repliée dans une bulle d'aide (Lot 3, 09/12/2026) —
+              le paragraphe permanent prenait une ligne entière de l'écran
+              borne, et les compteurs portent déjà l'explication en infobulle. */}
           <p className="rz-legende">
-            Une zone passe du <b style={{ color: STATUTS.todo.color }}>rouge</b>{" "}
-            (pas commencé) à l'
-            <b style={{ color: STATUTS.papillonnage.color }}>orange</b>{" "}
-            (papillonnage fait), puis au{" "}
-            <b style={{ color: STATUTS.comptage.color }}>violet</b> (zone
-            comptée) et enfin au{" "}
-            <b style={{ color: STATUTS.complet.color }}>vert</b> quand les 3
-            phases — papillonnage, comptage, contrôle — sont validées.
+            Code couleur des zones
+            <AideBulle titre="Comment lire les couleurs ?">
+              <p>
+                Une zone passe du{" "}
+                <b style={{ color: STATUTS.todo.color }}>rouge</b> (pas
+                commencé) au{" "}
+                <b style={{ color: STATUTS.papillonnage.color }}>violet</b>{" "}
+                (papillonnage fait), puis au{" "}
+                <b style={{ color: STATUTS.comptage.color }}>bleu</b> (zone
+                comptée) et enfin au{" "}
+                <b style={{ color: STATUTS.complet.color }}>vert</b> quand les
+                3 phases — papillonnage, comptage, contrôle — sont validées.
+              </p>
+            </AideBulle>
           </p>
 
           {/* Filtres + recherche. Collante en plein écran : la grille défile
               dessous, les filtres restent sous le doigt sur la borne. */}
           <div className="rz-toolbar">
             <div className="rz-filters">
-              {/* Filtre par statut */}
-              <div className="rz-chips">
-                <button
-                  className={`rz-chip ${filtre === "tous" ? "on" : ""}`}
-                  onClick={() => setFiltre("tous")}
-                >
-                  Tous ({zones.length})
-                </button>
-                {ORDRE_STATUTS.map((k) => (
-                  <button
-                    key={k}
-                    className={`rz-chip ${filtre === k ? "on" : ""}`}
-                    onClick={() => setFiltre(filtre === k ? "tous" : k)}
-                    style={
-                      filtre === k
-                        ? {
-                            borderColor: STATUTS[k].color,
-                            color: STATUTS[k].color,
-                          }
-                        : undefined
-                    }
-                  >
+              {/* Le filtre PAR STATUT vit uniquement dans le bandeau de
+                  compteurs (rz-counts) depuis le Lot 3 (09/12/2026) : la
+                  rangée de chips redisait exactement la même chose juste en
+                  dessous — deux contrôles pour un seul filtre. Seul reste le
+                  raccourci « Tous » quand un statut est actif. */}
+              {filtre !== "tous" && (
+                <div className="rz-chips">
+                  <button className="rz-chip on" onClick={() => setFiltre("tous")}>
                     <span
                       className="rz-dot"
-                      style={{ background: STATUTS[k].color }}
+                      style={{ background: STATUTS[filtre]?.color }}
                     />
-                    {STATUTS[k].label} ({compteurs[k]})
+                    {STATUTS[filtre]?.label} — retirer le filtre ✕
                   </button>
-                ))}
-              </div>
+                </div>
+              )}
               {/* Filtre par emplacement (dynamique : un bouton par type présent) */}
               {emplacements.length > 1 && (
                 <div className="rz-chips">

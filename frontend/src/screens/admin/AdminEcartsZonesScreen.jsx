@@ -23,6 +23,9 @@ import {
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetRecapZonesResumeQuery } from "../../slices/inventaireCollecteApiSlice";
+import RetourHaut from "../../components/ui/RetourHaut/RetourHaut";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
+import "./InventaireZonesCommun.css";
 import "./AdminInventaireDashboardScreen.css";
 // Coque de listing (barre de filtres, tableau défilant) partagée avec le
 // classement des zones retouchées : les deux écrans doivent se ressembler.
@@ -161,7 +164,7 @@ const AdminEcartsZonesScreen = () => {
 
   if (!entrepriseId) {
     return (
-      <div className="invd-screen">
+      <div className="invd-screen inv-screen">
         <div className="invd-vide">
           <HiScale />
           <p>Sélectionnez une société dans l'en-tête.</p>
@@ -171,13 +174,13 @@ const AdminEcartsZonesScreen = () => {
   }
 
   return (
-    <div className="invd-screen">
-      <div className="invd-head">
+    <div className="invd-screen inv-screen">
+      <div className="inv-head">
         <h1>
           <HiScale /> Écarts de stock par zone
         </h1>
         <button
-          className="invd-icon-btn"
+          className="btn-icon"
           onClick={refetch}
           title="Rafraîchir"
           aria-label="Rafraîchir"
@@ -193,14 +196,24 @@ const AdminEcartsZonesScreen = () => {
         {data?.session?.nom ? ` · ${data.session.nom}` : ""}
       </p>
 
+      {/* Aide repliée en bulle (Lot 3, 09/12/2026) : seul l'essentiel reste
+          affiché en permanence, le reste au clic sur le « ? ». */}
       <p className="invd-carte-aide zr-aide">
         <b>Écart</b> = quantité comptée − stock théorique, valorisé au prix
-        d'achat. Manquants et excédents sont affichés <b>séparément</b> : c'est
-        ce qui explique qu'une zone puisse être négative en unités et positive
-        en francs — quelques articles chers en trop pèsent plus que beaucoup
-        d'articles bon marché manquants. Le classement va du plus gros désordre
-        au plus petit (manquants + excédents cumulés), et non sur le net, qui
-        masquerait une zone où les deux s'annulent.
+        d'achat.
+        <AideBulle titre="Comment lire ce classement ?">
+          <p>
+            Manquants et excédents sont affichés <b>séparément</b> : c'est ce
+            qui explique qu'une zone puisse être négative en unités et
+            positive en francs — quelques articles chers en trop pèsent plus
+            que beaucoup d'articles bon marché manquants.
+          </p>
+          <p>
+            Le classement va du plus gros désordre au plus petit (manquants +
+            excédents cumulés), et non sur le net, qui masquerait une zone où
+            les deux s'annulent.
+          </p>
+        </AideBulle>
       </p>
 
       <div className="zr-barre">
@@ -323,7 +336,15 @@ const AdminEcartsZonesScreen = () => {
                 >
                   <td className="zr-rang">{i + 1}</td>
                   <td>
-                    <span className="invd-zone-code">{z.zoneCode}</span>
+                    {/* Lien croisé (Lot 2) : le Détail des bipages s'ouvre
+                        déjà filtré sur cette zone. */}
+                    <Link
+                      className="invd-zone-code inv-zone-lien"
+                      to={`/admin/bipages?zone=${encodeURIComponent(z.zoneCode)}${z.zoneType ? `&type=${encodeURIComponent(z.zoneType)}` : ""}`}
+                      title="Voir les bipages de cette zone (Détail des bipages)"
+                    >
+                      {z.zoneCode}
+                    </Link>
                     {z.zoneLibelle && (
                       <span className="invd-zone-lib">{z.zoneLibelle}</span>
                     )}
@@ -369,6 +390,7 @@ const AdminEcartsZonesScreen = () => {
           </tbody>
         </table>
       </div>
+      <RetourHaut />
     </div>
   );
 };

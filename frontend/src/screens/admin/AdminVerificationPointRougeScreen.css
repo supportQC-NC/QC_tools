@@ -341,25 +341,36 @@
   font-size: 1.2rem;
 }
 
-.vpr-lignes {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/* Tableau des bipages du rayon (Lot 4, 09/12/2026 — remplace l'ancienne
+   liste <ul> sans colonnes ni en-têtes). */
+.vpr-lignes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
 }
 
-.vpr-lignes li {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  font-size: 0.95rem;
+.vpr-lignes-table th {
+  padding: 4px 10px 4px 0;
+  text-align: left;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
 }
 
-.vpr-lignes b {
+.vpr-lignes-table td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.vpr-lignes-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.vpr-lignes-table b {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  min-width: 70px;
 }
 
 .vpr-l-type {
@@ -576,10 +587,8 @@
     justify-content: center;
   }
 
-  /* Les lignes de bipage du verdict se replient (zone, quantité, agent)
-     plutôt que de déborder. */
-  .vpr-lignes li {
-    flex-wrap: wrap;
-    gap: 4px 12px;
+  /* Le tableau des bipages du verdict se resserre plutôt que de déborder. */
+  .vpr-lignes-table {
+    font-size: 0.82rem;
   }
 }

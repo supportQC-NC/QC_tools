@@ -30,6 +30,8 @@ import {
   HiRefresh,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
@@ -39,6 +41,7 @@ import {
   useConfirmerVerificationMutation,
   useAjouterAuBipageMutation,
 } from "../../slices/verificationInventaireApiSlice";
+import "./InventaireZonesCommun.css";
 import "./AdminVerificationPointRougeScreen.css";
 
 const fmtQte = (n) =>
@@ -60,9 +63,10 @@ const AdminVerificationPointRougeScreen = () => {
   const [message, setMessage] = useState(null); // { tone, texte }
   const inputRef = useRef(null);
 
-  const { data: contexte } = useGetContexteVerificationQuery(entrepriseId, {
-    skip: !entrepriseId,
-  });
+  const { data: contexte, refetch: refetchContexte, isFetching: contexteEnCours } =
+    useGetContexteVerificationQuery(entrepriseId, {
+      skip: !entrepriseId,
+    });
   const [resoudreRayon, { isFetching: rayonEnCours }] =
     useLazyResoudreRayonVerificationQuery();
   const [verifier, { isFetching: verifEnCours }] =
@@ -239,27 +243,41 @@ const AdminVerificationPointRougeScreen = () => {
   const busyScan = rayonEnCours || verifEnCours;
 
   return (
-    <div className="verif-pr">
-      <div className="vpr-header">
+    <div className="verif-pr inv-screen">
+      <div className="vpr-header inv-head">
         <h1>
           <HiBadgeCheck /> Vérification point rouge
         </h1>
-        {stats && stats.total > 0 && (
-          <div className="vpr-stats">
-            <span>
-              <b>{stats.total}</b> vérifiés
-            </span>
-            <span className="vpr-stat-ok">
-              <b>{stats.conforme}</b> conformes
-            </span>
-            <span className="vpr-stat-ajout">
-              <b>{stats.ajout}</b> oublis
-            </span>
-            <span className="vpr-stat-ecart">
-              <b>{stats.ecart}</b> écarts
-            </span>
-          </div>
-        )}
+        <div className="inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
+          {stats && stats.total > 0 && (
+            <div className="vpr-stats">
+              <span>
+                <b>{stats.total}</b> vérifiés
+              </span>
+              <span className="vpr-stat-ok">
+                <b>{stats.conforme}</b> conformes
+              </span>
+              <span className="vpr-stat-ajout">
+                <b>{stats.ajout}</b> oublis
+              </span>
+              <span className="vpr-stat-ecart">
+                <b>{stats.ecart}</b> écarts
+              </span>
+            </div>
+          )}
+          {/* Rafraîchir (Lot 1 du chantier ergonomie) : cet écran était l'un
+              des deux du module sans ce bouton. */}
+          <button
+            className="btn-icon"
+            onClick={refetchContexte}
+            disabled={!entrepriseId || contexteEnCours}
+            title="Rafraîchir"
+            aria-label="Rafraîchir"
+          >
+            <HiRefresh className={contexteEnCours ? "inv-spin" : ""} />
+          </button>
+        </div>
       </div>
 
       {!entrepriseId ? (
@@ -419,18 +437,33 @@ const AdminVerificationPointRougeScreen = () => {
                     Bipé dans le rayon {rayon.code} —{" "}
                     <b>total {fmtQte(resultat.totalQte)}</b>
                   </div>
-                  <ul className="vpr-lignes">
-                    {resultat.lignes.map((l, i) => (
-                      <li key={i}>
-                        <b>{l.zoneCode}</b>
-                        <span className="vpr-l-type">{l.zoneType}</span>
-                        <span className="vpr-l-qte">{fmtQte(l.qteScan)}</span>
-                        {l.agentNom && (
-                          <span className="vpr-l-agent">{l.agentNom}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  {/* Vrai tableau depuis le Lot 4 (09/12/2026) : la liste
+                      <ul> n'alignait ni les quantités ni les agents, et
+                      n'avait pas d'en-têtes. */}
+                  <table className="vpr-lignes-table">
+                    <thead>
+                      <tr>
+                        <th>Rayon</th>
+                        <th>Empl.</th>
+                        <th className="inv-num">Qté</th>
+                        <th>Agent</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resultat.lignes.map((l, i) => (
+                        <tr key={i}>
+                          <td>
+                            <b>{l.zoneCode}</b>
+                          </td>
+                          <td className="vpr-l-type">{l.zoneType}</td>
+                          <td className="inv-num vpr-l-qte">
+                            {fmtQte(l.qteScan)}
+                          </td>
+                          <td className="vpr-l-agent">{l.agentNom || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                   <p className="vpr-consigne">
                     Comparez ce total à la quantité écrite sur le scotch.
                   </p>
@@ -522,13 +555,23 @@ const AdminVerificationPointRougeScreen = () => {
             </div>
           )}
 
+          {/* Note repliée en bulle (Lot 3, 09/12/2026) : 5 lignes de texte
+              permanent sur un écran de geste rapide — l'essentiel tient en
+              une phrase, le reste au clic sur le « ? ». */}
           <p className="vpr-note">
-            <HiInformationCircle /> Le croisement est strict sur le rayon bipé —
-            un article peut être à plusieurs endroits de la même allée, chaque
-            scotch se vérifie dans son rayon. Les fiches de contrôle et les .dat
-            de zones ne sont jamais modifiés par cet écran : un ajout entre au
-            Détail des bipages (provenance « Vérif point rouge », filtrable) et
-            compte dans les écarts et l'intégration Stock XL.
+            <HiInformationCircle /> Le croisement est strict sur le rayon bipé.
+            <AideBulle titre="Ce que fait (et ne fait pas) cet écran">
+              <p>
+                Un article peut être à plusieurs endroits de la même allée :
+                chaque scotch se vérifie dans SON rayon.
+              </p>
+              <p>
+                Les fiches de contrôle et les .dat de zones ne sont jamais
+                modifiés par cet écran : un ajout entre au Détail des bipages
+                (provenance « Vérif point rouge », filtrable) et compte dans
+                les écarts et l'intégration Stock XL.
+              </p>
+            </AideBulle>
           </p>
         </>
       )}

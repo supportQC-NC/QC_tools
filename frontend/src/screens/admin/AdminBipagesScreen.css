@@ -789,6 +789,31 @@
   border-color: #8b5cf6;
 }
 
+/* Réglages du document REPLIABLES (Lot 3 ergonomie, 09/12/2026) : ouverts,
+   `display: contents` remet les labels dans le flux flex de la barre — la
+   mise en page historique est inchangée ; fermés, seul le résumé reste. */
+.ecarts-reglages {
+  display: contents;
+}
+
+.ecarts-toggle {
+  align-self: flex-end;
+}
+
+.ecarts-toggle.on {
+  color: #a78bfa;
+  border-color: #8b5cf6;
+}
+
+.ecarts-resume {
+  align-self: flex-end;
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+  max-width: 48ch;
+}
+
 /* Rangée d'actions : TOUJOURS une ligne dédiée, pleine largeur, sous les
    filtres (08-09/12/2026). Avant, les boutons vivaient dans le flux flex-wrap
    de la barre : l'apparition des boutons du mode « Calcul des écarts »

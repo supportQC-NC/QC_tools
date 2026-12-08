@@ -22,6 +22,9 @@ import {
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetStatsZonesRetoucheesQuery } from "../../slices/bipageApiSlice";
+import RetourHaut from "../../components/ui/RetourHaut/RetourHaut";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
+import "./InventaireZonesCommun.css";
 import "./AdminInventaireDashboardScreen.css";
 import "./AdminZonesRetoucheesScreen.css";
 
@@ -110,7 +113,7 @@ const AdminZonesRetoucheesScreen = () => {
 
   if (!entrepriseId) {
     return (
-      <div className="invd-screen">
+      <div className="invd-screen inv-screen">
         <div className="invd-vide">
           <HiPencilAlt />
           <p>Sélectionnez une société dans l'en-tête.</p>
@@ -123,13 +126,13 @@ const AdminZonesRetoucheesScreen = () => {
   const nomsEmplacements = emplacements.map((e) => e.emplacement);
 
   return (
-    <div className="invd-screen">
-      <div className="invd-head">
+    <div className="invd-screen inv-screen">
+      <div className="inv-head">
         <h1>
           <HiPencilAlt /> Zones les plus retouchées
         </h1>
         <button
-          className="invd-icon-btn"
+          className="btn-icon"
           onClick={refetch}
           title="Rafraîchir"
           aria-label="Rafraîchir"
@@ -152,18 +155,29 @@ const AdminZonesRetoucheesScreen = () => {
         </div>
       ) : (
         <>
+          {/* Aide repliée en bulle (Lot 3, 09/12/2026) : le total reste
+              affiché, les définitions passent au clic sur le « ? ». */}
           <p className="invd-carte-aide zr-aide">
-            Toutes les zones de l'inventaire, de la plus retouchée à la moins
-            retouchée. <b>Ajoutées</b> = lignes créées à la main depuis l'écran
-            des bipages ; <b>corrigées</b> = lignes du terrain dont le NART ou
-            la quantité a été repris. La <b>part</b> rapporte les reprises au
-            nombre de lignes de la zone.{" "}
             {totaux ? (
               <>
-                Au total : <b>{fmtInt(totaux.touchees)}</b> ligne(s) retouchée(s)
-                sur {fmtInt(totaux.lignes)}.
+                Au total : <b>{fmtInt(totaux.touchees)}</b> ligne(s)
+                retouchée(s) sur {fmtInt(totaux.lignes)}.
               </>
-            ) : null}
+            ) : (
+              "Toutes les zones de l'inventaire, de la plus retouchée à la moins retouchée."
+            )}
+            <AideBulle titre="Qu'est-ce qu'une zone retouchée ?">
+              <p>
+                Toutes les zones de l'inventaire, de la plus retouchée à la
+                moins retouchée. <b>Ajoutées</b> = lignes créées à la main
+                depuis l'écran des bipages ; <b>corrigées</b> = lignes du
+                terrain dont le NART ou la quantité a été repris.
+              </p>
+              <p>
+                La <b>part</b> rapporte les reprises au nombre de lignes de la
+                zone.
+              </p>
+            </AideBulle>
           </p>
 
           <div className="zr-barre">
@@ -251,7 +265,15 @@ const AdminZonesRetoucheesScreen = () => {
                           la liste telle qu'elle est filtrée. */}
                       <td className="zr-rang">{i + 1}</td>
                       <td>
-                        <span className="invd-zone-code">{z.code}</span>
+                        {/* Lien croisé (Lot 2) : le Détail des bipages
+                            s'ouvre déjà filtré sur cette zone. */}
+                        <Link
+                          className="invd-zone-code inv-zone-lien"
+                          to={`/admin/bipages?zone=${encodeURIComponent(z.code)}${z.emplacement ? `&type=${encodeURIComponent(z.emplacement)}` : ""}`}
+                          title="Voir les bipages de cette zone (Détail des bipages)"
+                        >
+                          {z.code}
+                        </Link>
                         {z.libelle && (
                           <span className="invd-zone-lib">{z.libelle}</span>
                         )}
@@ -286,6 +308,7 @@ const AdminZonesRetoucheesScreen = () => {
           </div>
         </>
       )}
+      <RetourHaut />
     </div>
   );
 };

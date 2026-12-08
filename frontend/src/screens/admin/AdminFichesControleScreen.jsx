@@ -14,6 +14,8 @@ import {
   HiPrinter,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import {
   useGetFichesQuery,
   useScanFichesMutation,
@@ -27,6 +29,7 @@ import {
 } from "../../slices/ficheControleApiSlice";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
+import "./InventaireZonesCommun.css";
 import "./AdminFichesControleScreen.css";
 
 // Une fiche traitée par le watcher émet `inventaire:maj` : le socket fait le
@@ -261,12 +264,13 @@ const AdminFichesControleScreen = () => {
   };
 
   return (
-    <div className="admin-fiches">
-      <div className="admin-fiches-header">
+    <div className="admin-fiches inv-screen">
+      <div className="admin-fiches-header inv-head">
         <h1>
           <HiDocumentReport /> Fiches de contrôle
         </h1>
-        <div className="admin-fiches-actions">
+        <div className="admin-fiches-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           <button
             className="btn-icon"
             onClick={refetch}
@@ -287,7 +291,7 @@ const AdminFichesControleScreen = () => {
           </p>
         </div>
       ) : isLoading ? (
-        <div className="admin-loading">Chargement…</div>
+        <div className="admin-loading inv-chargement">Chargement…</div>
       ) : !active ? (
         <div className="admin-fiches-placeholder">
           <HiDocumentReport />
@@ -385,24 +389,43 @@ const AdminFichesControleScreen = () => {
           )}
 
           {/* ── KPI (08/12/2026) : l'essentiel en gros chiffres avant la
-              liste — comptés sur TOUTES les fiches, filtres ignorés. ── */}
+              liste — comptés sur TOUTES les fiches, filtres ignorés.
+              CLIQUABLES depuis le Lot 3 (09/12/2026) : ils PILOTENT la liste
+              (onglet À imprimer / Imprimées, filtre rééditions) — la rangée
+              d'onglets séparée a été fusionnée ici, l'écran passe de 4 barres
+              à 3 et plus aucun compteur n'est affiché deux fois. */}
           <div className="fiches-kpis">
             <div className="fiches-kpi">
               <b>{fiches.length}</b>
               <span>fiches</span>
             </div>
-            <div className="fiches-kpi attente">
+            <button
+              type="button"
+              className={`fiches-kpi attente ${onglet === "a_imprimer" ? "actif" : ""}`}
+              onClick={() => changerOnglet("a_imprimer")}
+              title="Afficher les fiches à imprimer"
+            >
               <b>{fiches.filter((f) => !f.printed).length}</b>
               <span>à imprimer</span>
-            </div>
-            <div className="fiches-kpi ok">
+            </button>
+            <button
+              type="button"
+              className={`fiches-kpi ok ${onglet === "imprimees" ? "actif" : ""}`}
+              onClick={() => changerOnglet("imprimees")}
+              title="Afficher les fiches déjà imprimées"
+            >
               <b>{fiches.filter((f) => f.printed).length}</b>
               <span>imprimées</span>
-            </div>
-            <div className="fiches-kpi reed">
+            </button>
+            <button
+              type="button"
+              className={`fiches-kpi reed ${filtreReedition ? "actif" : ""}`}
+              onClick={() => setFiltreReedition((v) => !v)}
+              title="N'afficher que les fiches rééditées après un ajout de bipage, une mise à 0 ou une suppression — non imprimées automatiquement"
+            >
               <b>{nbReeditions}</b>
               <span>rééditions</span>
-            </div>
+            </button>
           </div>
 
           {/* ── Recherche + filtre d'origine ── */}
@@ -428,40 +451,39 @@ const AdminFichesControleScreen = () => {
                   {fo.cle ? nbParOrigine[fo.cle] : fiches.length})
                 </button>
               ))}
-              {/* Filtre INDÉPENDANT de l'origine : les fiches rééditées
-                  (ajout de bipage, mise à 0, suppression) ne s'impriment plus
-                  automatiquement — ce chip les isole pour les traiter. */}
-              <button
-                type="button"
-                className={`fiches-chip reedition ${filtreReedition ? "on" : ""}`}
-                onClick={() => setFiltreReedition((v) => !v)}
-                title="Fiches rééditées après un ajout de bipage, une mise à 0 ou une suppression — non imprimées automatiquement : aperçu, téléchargement ou impression magasin depuis cette liste"
-              >
-                Ajouts / rééditions ({nbReeditions})
-              </button>
+              {/* (le filtre « Ajouts / rééditions » est devenu le KPI
+                  cliquable « rééditions » ci-dessus — Lot 3) */}
             </div>
             <span className="fiches-compteur">
               {fichesOnglet.length} fiche{fichesOnglet.length > 1 ? "s" : ""}{" "}
               affichée{fichesOnglet.length > 1 ? "s" : ""}
+              {/* Légende des repères de la colonne Anomalies (Lot 3) : elle
+                  n'existait que sur le Détail des bipages alors que les mêmes
+                  badges sortent ici. */}
+              <AideBulle titre="Que veulent dire D, A, XX, AJ et OK ?">
+                <p>
+                  <b>D</b> — article compté plusieurs fois sur la fiche
+                  (doublon à vérifier).
+                </p>
+                <p>
+                  <b>A</b> — article inconnu du catalogue.
+                </p>
+                <p>
+                  <b>XX</b> — surplus : quantité bipée supérieure au stock
+                  théorique.
+                </p>
+                <p>
+                  <b>AJ</b> — lignes issues d'un bipage d'ajout (zone
+                  complétée après un premier dépôt) — une provenance, pas une
+                  anomalie.
+                </p>
+                <p>
+                  <b>OK</b> — aucune anomalie sur la fiche.
+                </p>
+              </AideBulle>
             </span>
-          </div>
-
-          {/* ── Onglets À imprimer / Imprimées + action sur la sélection ── */}
-          <div className="fiches-onglets">
-            <button
-              type="button"
-              className={`fiches-onglet ${onglet === "a_imprimer" ? "actif" : ""}`}
-              onClick={() => changerOnglet("a_imprimer")}
-            >
-              À imprimer ({aImprimer.length})
-            </button>
-            <button
-              type="button"
-              className={`fiches-onglet ${onglet === "imprimees" ? "actif" : ""}`}
-              onClick={() => changerOnglet("imprimees")}
-            >
-              Imprimées ({imprimees.length})
-            </button>
+            {/* Action sur la sélection : rapatriée de l'ancienne rangée
+                d'onglets (fusionnée dans les KPI — Lot 3). */}
             {selection.length > 0 && (
               <button
                 type="button"

@@ -32,11 +32,18 @@ export const setVerifications = (verifications) =>
 
 // Statut d'avancement d'une zone (évalué de haut en bas) : 3 phases → complet ;
 // bipage → comptage ; papillonnage seul → papillonnage ; sinon pas commencé.
+// ⚠️ COULEURS ALIGNÉES SUR PHASE_META (09/12/2026, chantier visuel) : le
+// statut porte la couleur de la DERNIÈRE PHASE ATTEINTE — avant,
+// « Papillonnage » était orange ici et violet dans PHASE_META sur le même
+// écran. Seule source : les copies locales des écrans ont été supprimées.
 export const STATUTS = {
   complet: { label: "Complet", color: "#4ade80" },
-  comptage: { label: "Bipage", color: "#8b5cf6" },
-  papillonnage: { label: "Papillonnage", color: "#f59e0b" },
+  comptage: { label: "Bipage", color: "#4da6ff" },
+  papillonnage: { label: "Papillonnage", color: "#8b5cf6" },
   todo: { label: "Pas commencé", color: "#ff6b6b" },
+  // Hors avancement (rayon qui n'existe plus) — hors ORDRE_STATUTS, les
+  // écrans qui itèrent les 4 statuts actifs ne la voient pas.
+  neutralisee: { label: "Neutralisée (hors inventaire)", color: "#6b7280" },
 };
 export const ORDRE_STATUTS = ["todo", "papillonnage", "comptage", "complet"];
 

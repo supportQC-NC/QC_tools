@@ -207,6 +207,13 @@
   letter-spacing: 0.06em;
   color: var(--admin-text-secondary);
   border-bottom: 1px solid var(--admin-border);
+  /* Entêtes COLLANTES (Lot 4 ergonomie, 09/12/2026) : Bilans était le seul
+     écran du module sans thead sticky. Fond opaque obligatoire, sinon les
+     lignes défilent au travers. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--admin-bg-secondary);
 }
 
 .invb-table td {
@@ -217,6 +224,11 @@
 
 .invb-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+/* Zébrage, comme les autres tableaux du module (Lot 4). */
+.invb-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .invb-table tbody tr:hover td {

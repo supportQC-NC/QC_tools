@@ -34,7 +34,7 @@
   flex-wrap: wrap;
 }
 
-.filter-select {
+.admin-fiches .filter-select {
   padding: 8px 12px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
@@ -45,7 +45,7 @@
   cursor: pointer;
 }
 
-.btn-icon {
+.admin-fiches .btn-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -59,22 +59,22 @@
   transition: all 0.2s;
 }
 
-.btn-icon:hover:not(:disabled) {
+.admin-fiches .btn-icon:hover:not(:disabled) {
   color: #8b5cf6;
   border-color: #8b5cf6;
 }
 
-.btn-icon.danger:hover:not(:disabled) {
+.admin-fiches .btn-icon.danger:hover:not(:disabled) {
   color: var(--danger);
   border-color: var(--danger);
 }
 
-.btn-icon:disabled {
+.admin-fiches .btn-icon:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.btn-primary {
+.admin-fiches .btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -89,11 +89,11 @@
   transition: all 0.2s;
 }
 
-.btn-primary:hover:not(:disabled) {
+.admin-fiches .btn-primary:hover:not(:disabled) {
   background: #7c4ef0;
 }
 
-.btn-primary:disabled {
+.admin-fiches .btn-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -118,7 +118,7 @@
   opacity: 0.6;
 }
 
-.admin-loading {
+.admin-fiches .admin-loading {
   padding: 30px;
   text-align: center;
   color: var(--text-muted);
@@ -353,11 +353,11 @@
 /* Boutons « AJOUTS SEULS » (aperçu / impression des seules lignes ajoutées) :
    même bouton d'icône, avec un petit tag « AJ » bleu — la couleur du repère
    AJ du Détail des bipages. */
-.btn-icon.btn-aj {
+.admin-fiches .btn-icon.btn-aj {
   position: relative;
 }
 
-.btn-icon.btn-aj .aj-tag {
+.admin-fiches .btn-icon.btn-aj .aj-tag {
   position: absolute;
   top: -5px;
   right: -5px;
@@ -372,7 +372,7 @@
 }
 
 @media (max-width: 720px) {
-  .filter-select {
+  .admin-fiches .filter-select {
     min-width: 0;
     flex: 1;
   }
@@ -451,8 +451,8 @@
 }
 
 /* Boutons additionnels + surveillance */
-.btn-secondary,
-.btn-danger {
+.admin-fiches .btn-secondary,
+.admin-fiches .btn-danger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -465,28 +465,28 @@
   transition: all 0.2s;
 }
 
-.btn-secondary {
+.admin-fiches .btn-secondary {
   background: var(--bg-tertiary);
   color: var(--text-secondary);
   border-color: var(--border);
 }
 
-.btn-secondary:hover:not(:disabled) {
+.admin-fiches .btn-secondary:hover:not(:disabled) {
   color: var(--text-primary);
 }
 
-.btn-danger {
+.admin-fiches .btn-danger {
   background: transparent;
   color: var(--danger);
   border-color: var(--danger);
 }
 
-.btn-danger:hover:not(:disabled) {
+.admin-fiches .btn-danger:hover:not(:disabled) {
   background: rgba(255, 107, 107, 0.12);
 }
 
-.btn-secondary:disabled,
-.btn-danger:disabled {
+.admin-fiches .btn-secondary:disabled,
+.admin-fiches .btn-danger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -570,6 +570,8 @@
   gap: 0.6rem;
   margin: 0.8rem 0 0;
 }
+/* KPI : certains sont désormais des <button> qui PILOTENT la liste (onglet,
+   filtre rééditions — Lot 3 ergonomie 09/12/2026). Mêmes styles div/button. */
 .fiches-kpi {
   display: flex;
   flex-direction: column;
@@ -579,6 +581,8 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 10px;
+  color: inherit;
+  font: inherit;
 }
 .fiches-kpi b {
   font-size: 22px;
@@ -599,6 +603,20 @@
 }
 .fiches-kpi.reed b {
   color: #fb7185;
+}
+
+button.fiches-kpi {
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+button.fiches-kpi:hover {
+  border-color: var(--text-muted);
+}
+
+button.fiches-kpi.actif {
+  border-color: #8b5cf6;
+  box-shadow: inset 0 -2px 0 #8b5cf6;
 }
 
 .fiches-filtres {

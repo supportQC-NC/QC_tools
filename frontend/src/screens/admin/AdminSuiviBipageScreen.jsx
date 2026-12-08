@@ -33,6 +33,8 @@ import {
   useSetMiseAZeroBipageMutation,
 } from "../../slices/inventaireCollecteApiSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
+import "./InventaireZonesCommun.css";
 import "./AdminSuiviBipageScreen.css";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -259,12 +261,13 @@ const AdminSuiviBipageScreen = () => {
   };
 
   return (
-    <div className="suivi-bipage" ref={racineRef}>
-      <div className="suivi-bipage-header">
+    <div className="suivi-bipage inv-screen" ref={racineRef}>
+      <div className="suivi-bipage-header inv-head">
         <h1>
           <HiClock /> Suivi bipage inventaire
         </h1>
-        <div className="suivi-bipage-actions">
+        <div className="suivi-bipage-actions inv-head-actions">
+          <Link className="inv-lien" to="/admin/inventaire-dashboard" title="Revenir au tableau de bord de l'inventaire">Tableau de bord</Link>
           <button
             className="btn-icon"
             onClick={refetch}
@@ -282,7 +285,7 @@ const AdminSuiviBipageScreen = () => {
           <p>Sélectionnez une société pour voir le suivi des bipages.</p>
         </div>
       ) : isLoading ? (
-        <div className="admin-loading">Chargement…</div>
+        <div className="admin-loading inv-chargement">Chargement…</div>
       ) : (
         <>
           {msg && <div className="suivi-bipage-msg">{msg}</div>}
@@ -429,7 +432,15 @@ const AdminSuiviBipageScreen = () => {
                     <tr key={b._id} className={b.status === "en_cours" ? "en-cours" : ""}>
                       <td>
                         <div className="zone-code">
-                          {b.zoneCode}
+                          {/* Lien croisé (Lot 2) : le Détail des bipages
+                              s'ouvre déjà filtré sur cette zone. */}
+                          <Link
+                            className="inv-zone-lien"
+                            to={`/admin/bipages?zone=${encodeURIComponent(b.zoneCode)}${b.zoneType ? `&type=${encodeURIComponent(b.zoneType)}` : ""}`}
+                            title="Voir les bipages de cette zone (Détail des bipages)"
+                          >
+                            {b.zoneCode}
+                          </Link>
                           {/* Zone bipée en plusieurs fois : ce comptage s'est
                               AJOUTÉ à un bipage déjà déposé (le .dat et la fiche
                               de contrôle portent le cumul de la zone). */}
@@ -567,13 +578,24 @@ const AdminSuiviBipageScreen = () => {
             </table>
           </div>
 
+          {/* Légende repliée en bulle (Lot 4, 09/12/2026) : le paragraphe
+              permanent répétait mot pour mot les infobulles des colonnes
+              « Temps effectif » et « Temps brut ». */}
           <p className="suivi-bipage-legende">
-            Le <b>temps effectif</b> additionne les intervalles entre l'entrée dans
-            la zone, chaque article compté et le dépôt ; au-delà de{" "}
-            {Math.round((data?.seuilPauseMs || 0) / 60000)} minutes sans activité,
-            l'intervalle est considéré comme une pause et n'est pas compté. Le{" "}
-            <b>temps brut</b> va de l'entrée dans la zone au dépôt, pauses et
-            reprises comprises.
+            Temps effectif / temps brut : comment sont-ils mesurés ?
+            <AideBulle titre="Temps effectif et temps brut">
+              <p>
+                Le <b>temps effectif</b> additionne les intervalles entre
+                l'entrée dans la zone, chaque article compté et le dépôt ;
+                au-delà de {Math.round((data?.seuilPauseMs || 0) / 60000)}{" "}
+                minutes sans activité, l'intervalle est considéré comme une
+                pause et n'est pas compté.
+              </p>
+              <p>
+                Le <b>temps brut</b> va de l'entrée dans la zone au dépôt,
+                pauses et reprises comprises.
+              </p>
+            </AideBulle>
           </p>
         </>
       )}

@@ -1,0 +1,307 @@
+/* src/screens/admin/InventaireZonesCommun.css
+
+   SOCLE VISUEL COMMUN du module Inventaire par zone (Lot 1 du chantier
+   ergonomie, 09/12/2026). Avant lui : 4 échelles de h1, 5 styles de bouton
+   Rafraîchir, 4 copies divergentes de .btn-primary et 9 blocs « état vide »
+   différents selon l'écran.
+
+   MÉCANIQUE : chaque écran du module pose la classe racine `inv-screen` sur
+   son conteneur et importe ce fichier AVANT son CSS propre. Les règles
+   ci-dessous (spécificité `.inv-screen .x`, 0-2-0) battent donc les copies
+   historiques NON SCOPÉES (`.btn-primary`, 0-1-0) des autres écrans, quel que
+   soit l'ordre de chargement des chunks — et un écran du module qui veut
+   diverger volontairement garde la main : son CSS, importé après, gagne les
+   égalités de spécificité.
+
+   ⚠️ Purement visuel. Les COULEURS de statut/phase, elles, vivent dans
+   utils/progressionInventaire.js et config/inventaireVisuel.js. */
+
+/* ── En-tête de page : titre + actions, toujours la même ligne ──────────── */
+.inv-screen .inv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.inv-screen .inv-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.inv-screen .inv-head h1 svg {
+  color: #8b5cf6;
+  font-size: 22px;
+  flex: none;
+}
+
+.inv-screen .inv-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Boutons canoniques (mêmes valeurs partout : radius 8, padding 8/16) ── */
+.inv-screen .btn-primary,
+.inv-screen .btn-secondary,
+.inv-screen .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.inv-screen .btn-primary {
+  background: #8b5cf6;
+  color: #fff;
+}
+
+.inv-screen .btn-primary:hover:not(:disabled) {
+  background: #7c4ef0;
+}
+
+.inv-screen .btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+.inv-screen .btn-secondary:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+
+.inv-screen .btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.inv-screen .btn-danger:hover:not(:disabled) {
+  background: rgba(255, 107, 107, 0.12);
+}
+
+.inv-screen .btn-primary:disabled,
+.inv-screen .btn-secondary:disabled,
+.inv-screen .btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Bouton d'icône (Rafraîchir et consorts) : carré 34px, mêmes états. */
+.inv-screen .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 16px;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.inv-screen .btn-icon:hover:not(:disabled) {
+  color: #8b5cf6;
+  border-color: #8b5cf6;
+}
+
+.inv-screen .btn-icon.danger:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.inv-screen .btn-icon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Sélecteurs de filtre ───────────────────────────────────────────────── */
+.inv-screen .filter-select {
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.inv-screen .filter-select:focus {
+  outline: none;
+  border-color: #8b5cf6;
+}
+
+/* ── États vide / chargement (un seul langage pour les 9 variantes) ─────── */
+.inv-screen .inv-vide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 20px;
+  color: var(--text-muted);
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.inv-screen .inv-vide svg {
+  font-size: 40px;
+  color: #8b5cf6;
+  opacity: 0.6;
+}
+
+.inv-screen .inv-chargement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Spinner sans markup : un anneau en ::before, l'écran n'écrit que le texte. */
+.inv-screen .inv-chargement::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: #8b5cf6;
+  animation: inv-rotation 0.8s linear infinite;
+}
+
+.inv-screen .inv-spin {
+  animation: inv-rotation 0.9s linear infinite;
+}
+
+@keyframes inv-rotation {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Nombres en colonne : à droite, chiffres tabulaires ─────────────────── */
+.inv-screen .inv-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Pastille de statut (point coloré + libellé, couleur par style inline) ─ */
+.inv-screen .inv-pastille {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.inv-screen .inv-pastille i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ── Code de zone cliquable (Lot 2 : ouvre le Détail des bipages filtré) ── */
+.inv-screen a.inv-zone-lien {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--text-muted);
+  cursor: pointer;
+}
+
+.inv-screen a.inv-zone-lien:hover {
+  color: #a78bfa;
+  border-bottom-color: #a78bfa;
+}
+
+/* Lien de navigation discret (retour tableau de bord, écrans liés). */
+.inv-screen .inv-lien {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.inv-screen .inv-lien:hover {
+  color: #a78bfa;
+}
+
+.inv-screen .inv-lien svg {
+  font-size: 14px;
+}
+
+/* ── Retour en haut (listes longues) — même bouton flottant partout ─────── */
+.inv-screen .inv-retour-haut {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.inv-screen .inv-retour-haut:hover {
+  color: #a78bfa;
+  border-color: #8b5cf6;
+}
+
+@media (max-width: 768px) {
+  .inv-screen .inv-head h1 {
+    font-size: 18px;
+  }
+
+  .inv-screen .inv-retour-haut {
+    right: 14px;
+    bottom: 14px;
+  }
+}

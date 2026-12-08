@@ -29,12 +29,14 @@ import {
   HiRefresh,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import {
   useGenererBilanInventaireMutation,
   useGetBilansInventaireQuery,
   useGetComparaisonBilansQuery,
 } from "../../slices/inventaireZoneApiSlice";
+import "./InventaireZonesCommun.css";
 import "./AdminInventaireBilansScreen.css";
 
 const fmtInt = (v) =>
@@ -126,7 +128,7 @@ const AdminInventaireBilansScreen = () => {
 
   if (!entrepriseId) {
     return (
-      <div className="invb-screen">
+      <div className="invb-screen inv-screen">
         <div className="invb-vide">
           <HiArchive />
           <p>Sélectionnez une société dans l'en-tête.</p>
@@ -136,8 +138,8 @@ const AdminInventaireBilansScreen = () => {
   }
 
   return (
-    <div className="invb-screen">
-      <header className="invb-tete">
+    <div className="invb-screen inv-screen">
+      <header className="invb-tete inv-head">
         <div>
           <h1>
             <HiArchive /> Bilans d'inventaire
@@ -149,8 +151,16 @@ const AdminInventaireBilansScreen = () => {
             l'autre.
           </p>
         </div>
+        <div className="inv-head-actions">
+        <Link
+          className="inv-lien"
+          to="/admin/inventaire-dashboard"
+          title="Revenir au tableau de bord de l'inventaire"
+        >
+          Tableau de bord
+        </Link>
         <button
-          className="invb-icon-btn"
+          className="btn-icon"
           onClick={() => {
             bilansQ.refetch();
             compQ.refetch();
@@ -161,13 +171,14 @@ const AdminInventaireBilansScreen = () => {
             className={bilansQ.isFetching || compQ.isFetching ? "invb-spin" : ""}
           />
         </button>
+        </div>
       </header>
 
       {/* ── Inventaire actif : figer / clôturer ── */}
       <section className="invb-carte">
         <h2>Inventaire en cours</h2>
         {bilansQ.isLoading ? (
-          <p className="invb-attente">Chargement…</p>
+          <p className="invb-attente inv-chargement">Chargement…</p>
         ) : !active ? (
           <p className="invb-attente">
             Aucun inventaire actif. Les bilans ci-dessous restent consultables.
@@ -216,7 +227,7 @@ const AdminInventaireBilansScreen = () => {
       <section className="invb-carte">
         <h2>Bilans archivés</h2>
         {bilansQ.isLoading ? (
-          <p className="invb-attente">Chargement…</p>
+          <p className="invb-attente inv-chargement">Chargement…</p>
         ) : bilans.length === 0 ? (
           <p className="invb-attente">
             Aucun bilan pour l'instant. Figez celui de l'inventaire en cours,
@@ -340,7 +351,7 @@ const AdminInventaireBilansScreen = () => {
           voir (tenue du rayon, vols, erreurs de gisement récurrentes…).
         </p>
         {compQ.isLoading ? (
-          <p className="invb-attente">Chargement…</p>
+          <p className="invb-attente inv-chargement">Chargement…</p>
         ) : (compQ.data?.bilans || []).length < 2 ? (
           <p className="invb-attente">
             Il faut au moins deux bilans archivés pour comparer les

@@ -38,8 +38,10 @@ import {
   HiClock,
   HiCube,
   HiLightBulb,
+  HiRefresh,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
@@ -57,6 +59,7 @@ import {
 } from "../../config/planMagasin";
 import PlanMagasinSvg from "../../components/Admin/PlanMagasinSvg";
 import { fmtNombreLarge } from "../../utils/format";
+import "./InventaireZonesCommun.css";
 import "./AdminLocalisationInventaireScreen.css";
 
 const fmtDateHeure = (d) =>
@@ -176,7 +179,11 @@ const AdminLocalisationInventaireScreen = () => {
 
   // ── Plan de l'inventaire : chargé dès qu'un inventaire est choisi, il sert
   //    aussi de vue d'exploration avant toute recherche. ──
-  const { data: plan, isFetching: planEnCours } = useGetPlanLocalisationQuery(
+  const {
+    data: plan,
+    isFetching: planEnCours,
+    refetch: refetchPlan,
+  } = useGetPlanLocalisationQuery(
     { entrepriseId, sessionId },
     { skip: !entrepriseId || !sessionId },
   );
@@ -448,9 +455,9 @@ const AdminLocalisationInventaireScreen = () => {
   );
 
   return (
-    <div className="loc-inv">
+    <div className="loc-inv inv-screen">
       {/* ── En-tête : titre + inventaire interrogé, sur une seule ligne ── */}
-      <div className="li-header">
+      <div className="li-header inv-head">
         <h1>
           <HiLocationMarker /> Localisation inventaire
         </h1>
@@ -513,6 +520,24 @@ const AdminLocalisationInventaireScreen = () => {
                 </button>
               </>
             )}
+            <Link
+              className="inv-lien"
+              to="/admin/inventaire-dashboard"
+              title="Revenir au tableau de bord de l'inventaire"
+            >
+              Tableau de bord
+            </Link>
+            {/* Rafraîchir le plan (Lot 1 du chantier ergonomie) : cet écran
+                était l'un des deux du module sans ce bouton. */}
+            <button
+              className="btn-icon"
+              onClick={refetchPlan}
+              disabled={!sessionId || planEnCours}
+              title="Rafraîchir le plan de l'inventaire"
+              aria-label="Rafraîchir"
+            >
+              <HiRefresh className={planEnCours ? "inv-spin" : ""} />
+            </button>
           </div>
         )}
       </div>
