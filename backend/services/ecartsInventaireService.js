@@ -581,3 +581,156 @@ export const construireClasseurEcarts = async ({
 
   return wb;
 };
+
+/**
+ * Classeur Excel BRUT de la feuille d'écarts (demande client du 09/12/2026) :
+ * les MÊMES articles que la feuille groupée (mêmes filtres, même calcul), mais
+ * à plat — UNE LIGNE PAR ARTICLE ET PAR GISEMENT bipé, sans cellule fusionnée,
+ * sans bandeau de groupe ni sous-total, avec autofiltre sur les entêtes :
+ * l'utilisateur trie et filtre lui-même dans Excel.
+ *
+ * QTÉ = quantité bipée dans CE gisement ; QTÉ TOTALE = toutes zones
+ * confondues. STOCK, DIFF et DIFF (XPF) sont ceux de l'ARTICLE, répétés sur
+ * chacune de ses lignes (le stock ERP n'existe pas par gisement) : sommer DIFF
+ * dans Excel compterait donc un article multi-gisements plusieurs fois — la
+ * colonne QTÉ TOTALE est là pour lever l'ambiguïté. Un article du périmètre
+ * jamais bipé (périmètre « stock complet », liste de NART) sort en une ligne
+ * sans gisement.
+ */
+export const construireClasseurEcartsBrut = async ({
+  titre,
+  rows,
+  ordre = "design",
+}) => {
+  const ExcelMod = await import("exceljs").catch(() => {
+    throw new Error("Module 'exceljs' introuvable. Lancez : npm i exceljs");
+  });
+  const ExcelJS = ExcelMod.default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Écarts (brut)");
+
+  // Mêmes règles de colonnes que le classeur groupé : STOCK LIVE n'existe que
+  // si les lignes la portent (stock figé actif), et aucun indice en dur.
+  const avecLive = rows.some((r) => r.stockLive !== undefined);
+  const COLONNES = [
+    { key: "nart", header: "NART", width: 12 },
+    { key: "att", header: "ATT", width: 7 },
+    { key: "design", header: "DÉSIGNATION", width: 40 },
+    { key: "refer", header: "RÉFÉRENCE", width: 16 },
+    { key: "gencod", header: "GENCODE", width: 16 },
+    { key: "fourn", header: "FOURN.", width: 8 },
+    { key: "fournNom", header: "FOURNISSEUR", width: 28 },
+    { key: "stock", header: avecLive ? "STOCK FIGÉ" : "STOCK", width: 10 },
+    ...(avecLive
+      ? [{ key: "stockLive", header: "STOCK LIVE", width: 10 }]
+      : []),
+    { key: "qte", header: "QTÉ", width: 10 },
+    { key: "qteTotale", header: "QTÉ TOTALE", width: 11 },
+    { key: "diff", header: "DIFF", width: 10 },
+    { key: "diffval", header: "DIFF (XPF)", width: 16 },
+    { key: "gisement", header: "GISEMENT", width: 12 },
+    { key: "emplacement", header: "EMPLACEMENT", width: 13 },
+    { key: "ctl", header: "QTÉ CONTRÔLÉE", width: 16 },
+  ];
+  const nbCols = COLONNES.length;
+  const col = (key) => COLONNES.findIndex((c) => c.key === key) + 1;
+  ws.columns = COLONNES.map(({ key, width }) => ({ key, width }));
+
+  // Titre et date SANS fusion de cellules (le texte déborde, c'est voulu) :
+  // une fusion casserait le tri par autofiltre chez certains lecteurs Excel.
+  const tcell = ws.getCell(1, 1);
+  tcell.value = titre;
+  tcell.font = { bold: true, size: 13 };
+  const dcell = ws.getCell(2, 1);
+  dcell.value = `Généré le ${new Date().toLocaleString("fr-FR")}`;
+  dcell.font = { size: 9, color: { argb: "FF666666" } };
+
+  const numFmt = "#,##0";
+  const numFmtQte = "#,##0.###";
+  const fontColor = (v) =>
+    v > 0
+      ? { argb: "FF067D06" }
+      : v < 0
+        ? { argb: "FFCC0000" }
+        : { argb: "FF000000" };
+
+  const LIGNE_ENTETES = 4;
+  const hr = ws.getRow(LIGNE_ENTETES);
+  COLONNES.forEach((c, i) => {
+    const cell = hr.getCell(i + 1);
+    cell.value = c.header;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF333333" },
+    };
+    cell.alignment = {
+      horizontal:
+        i + 1 >= col("stock") && i + 1 < col("gisement") ? "right" : "left",
+    };
+  });
+
+  // Tri par défaut = celui de l'écran (désignation ou NART), puis gisement :
+  // l'autofiltre permet ensuite tous les autres tris.
+  const parNart = (a, b) => (a.nart || "").localeCompare(b.nart || "", "fr");
+  const parDesign = (a, b) =>
+    (a.design || "").localeCompare(b.design || "", "fr") || parNart(a, b);
+  const tries = [...rows].sort(ordre === "nart" ? parNart : parDesign);
+
+  let rownum = LIGNE_ENTETES + 1;
+  for (const r of tries) {
+    // `zonesBipees` est déjà trié (code puis emplacement) par l'appelant.
+    const zones =
+      Array.isArray(r.zonesBipees) && r.zonesBipees.length
+        ? r.zonesBipees
+        : [null];
+    for (const z of zones) {
+      const row = ws.getRow(rownum);
+      row.getCell(col("nart")).value = r.nart;
+      const ac = row.getCell(col("att"));
+      ac.value = r.att;
+      if (r.att) ac.font = { bold: true, color: { argb: "FFCC0000" } };
+      ac.alignment = { horizontal: "center" };
+      row.getCell(col("design")).value = r.design;
+      row.getCell(col("refer")).value = r.refer;
+      row.getCell(col("gencod")).value = r.gencod;
+      row.getCell(col("fourn")).value = r.fourn;
+      row.getCell(col("fournNom")).value = r.fournNom;
+      const sc = row.getCell(col("stock"));
+      sc.value = r.stock;
+      sc.numFmt = numFmtQte;
+      if (avecLive) {
+        const lc = row.getCell(col("stockLive"));
+        lc.value = r.stockLive;
+        lc.numFmt = numFmtQte;
+      }
+      const qc = row.getCell(col("qte"));
+      qc.value = z ? z.qte : r.qte;
+      qc.numFmt = numFmtQte;
+      const qt = row.getCell(col("qteTotale"));
+      qt.value = r.qte;
+      qt.numFmt = numFmtQte;
+      const dc = row.getCell(col("diff"));
+      dc.value = r.diff;
+      dc.numFmt = numFmtQte;
+      dc.font = { color: fontColor(r.diff) };
+      const vc = row.getCell(col("diffval"));
+      vc.value = r.diffval;
+      vc.numFmt = numFmt;
+      vc.font = { color: fontColor(r.diffval) };
+      row.getCell(col("gisement")).value = z ? z.code : "";
+      row.getCell(col("emplacement")).value = z ? z.type : "";
+      rownum++;
+    }
+  }
+
+  // Autofiltre sur les entêtes (tri/filtre dans Excel) + entêtes figées.
+  ws.autoFilter = {
+    from: { row: LIGNE_ENTETES, column: 1 },
+    to: { row: Math.max(LIGNE_ENTETES, rownum - 1), column: nbCols },
+  };
+  ws.views = [{ state: "frozen", ySplit: LIGNE_ENTETES }];
+
+  return wb;
+};

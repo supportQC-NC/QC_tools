@@ -44,6 +44,7 @@ import {
   grouperEcarts,
   dessinerDocInventaire,
   construireClasseurEcarts,
+  construireClasseurEcartsBrut,
 } from "../services/ecartsInventaireService.js";
 import {
   getProformasEligibles,
@@ -1410,6 +1411,26 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     });
     // Droits « champ par champ » appliqués avant l'envoi.
     await envoyerClasseur(req, res, wb, `${base}.xlsx`);
+    return;
+  }
+
+  // Excel BRUT (demande client du 09/12/2026) : les mêmes articles et les
+  // mêmes filtres que la feuille, mais à plat — une ligne par article ET PAR
+  // GISEMENT bipé, sans fusion ni groupe, triable par autofiltre. Le
+  // regroupement choisi à l'écran est donc sans effet ici (sauf « Liste de
+  // NART », qui reste le périmètre).
+  if (req.query.format === "xlsx-brut") {
+    const titreBrut = `Écarts d'inventaire (brut, une ligne par gisement) — ${
+      session.nom
+    }${filtreLabel ? ` — ${filtreLabel}` : ""} — ${perimetreLabel}${
+      seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""
+    }${figeLabel}`;
+    const wb = await construireClasseurEcartsBrut({
+      titre: titreBrut,
+      rows: rowsFiltres,
+      ordre,
+    });
+    await envoyerClasseur(req, res, wb, `${base}_brut.xlsx`);
     return;
   }
 

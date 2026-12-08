@@ -247,9 +247,6 @@
   font-size: 22px;
   flex-shrink: 0;
 }
-.ecarts-recalculer {
-  align-self: flex-end;
-}
 .ecarts-spin {
   animation: ecarts-rotation 0.9s linear infinite;
 }
@@ -792,12 +789,31 @@
   border-color: #8b5cf6;
 }
 
+/* Rangée d'actions : TOUJOURS une ligne dédiée, pleine largeur, sous les
+   filtres (08-09/12/2026). Avant, les boutons vivaient dans le flux flex-wrap
+   de la barre : l'apparition des boutons du mode « Calcul des écarts »
+   (Recalculer, Purger) les faisait sauter de ligne et changer de place. Les
+   boutons principaux (Calcul des écarts, PDF, Excel, Excel brut) gardent
+   maintenant la même position dans les deux modes ; les conditionnels
+   s'ajoutent à leur suite, et le groupe « stock figé » reste ancré à droite. */
 .ecarts-actions {
+  flex-basis: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding-bottom: 1px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bip-ligne);
+}
+
+/* Boutons Figer/Défiger/Reprendre + « Photo du … » : ancrés à droite de la
+   rangée, insensibles aux boutons conditionnels qui apparaissent à gauche. */
+.ecarts-fige-groupe {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .ecarts-hint {
@@ -1600,6 +1616,14 @@
     flex-direction: column;
     align-items: stretch;
     width: 100%;
+  }
+
+  /* Le groupe stock figé suit : empilé lui aussi, plus d'ancrage à droite. */
+  .ecarts-fige-groupe {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    margin-left: 0;
   }
 
   /* « Photo du … — N articles » : le nowrap desktop ferait déborder TOUTE la

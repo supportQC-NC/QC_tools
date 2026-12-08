@@ -569,7 +569,19 @@ const AdminBipagesScreen = () => {
         surstock: surstock ? "1" : "",
         verif,
       },
-      { skip: !selectedEntreprise },
+      {
+        skip: !selectedEntreprise,
+        // ⚠️ Les corrections de lignes sont des mises à jour LOCALES
+        // (updateBipage n'invalide pas la liste, décision perf du 27/11) :
+        // revenir sur une combinaison de filtres DÉJÀ visitée resservait son
+        // cache d'AVANT les corrections, et `setLignes(data.lignes)`
+        // écrasait l'état local — les corrections semblaient perdues
+        // (constaté client, 08/12/2026 : corriger sous filtre « zone +
+        // anomalies » puis retirer le filtre). On refetch à chaque
+        // changement d'arguments : le cache sert d'affichage immédiat, le
+        // réseau resynchronise avec les valeurs corrigées.
+        refetchOnMountOrArgChange: true,
+      },
     );
 
   // Feuille d'écarts en JSON (mode « Calcul des écarts ») : mêmes réglages et
@@ -1092,8 +1104,10 @@ const AdminBipagesScreen = () => {
     }
   };
 
-  // Feuille d'écarts (PDF ou Excel). Même document que « Inventaire proforma » :
-  // c'est le même générateur côté serveur, seule la source du comptage change.
+  // Feuille d'écarts (format = "pdf" | "xlsx" | "xlsx-brut"). PDF et Excel :
+  // même document que « Inventaire proforma » (même générateur serveur, seule
+  // la source du comptage change). "xlsx-brut" : les mêmes articles à plat,
+  // une ligne par gisement, sans fusion — triable par autofiltre dans Excel.
   const exporterEcarts = async (format) => {
     if (!selectedEntreprise) return;
     // Regroupement « Liste de NART » : rien à générer sans saisie.
@@ -1134,7 +1148,12 @@ const AdminBipagesScreen = () => {
         throw new Error(m);
       }
       const blob = await res.blob();
-      let filename = format === "xlsx" ? "ecarts.xlsx" : "ecarts.pdf";
+      let filename =
+        format === "xlsx-brut"
+          ? "ecarts_brut.xlsx"
+          : format === "xlsx"
+            ? "ecarts.xlsx"
+            : "ecarts.pdf";
       const cd = res.headers.get("Content-Disposition");
       if (cd) {
         const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^"\n;]+)"?/i);
@@ -1404,22 +1423,6 @@ const AdminBipagesScreen = () => {
               />
             </label>
 
-            {/* Recalcul MANUEL : les filtres recalculent déjà tout seuls, ce
-                bouton sert quand les DONNÉES ont bougé (dépôt, correction)
-                sans qu'aucun filtre n'ait changé. */}
-            {modeEcarts && (
-              <button
-                type="button"
-                className="btn-icon ecarts-recalculer"
-                onClick={refetchEcarts}
-                disabled={ecartsFetching}
-                title="Recalculer la feuille maintenant (si des bipages ont été déposés ou corrigés depuis l'affichage)"
-                aria-label="Recalculer la feuille d'écarts"
-              >
-                <HiRefresh className={ecartsFetching ? "ecarts-spin" : ""} />
-              </button>
-            )}
-
             <label>
               <span className="ecarts-label-aide">
                 Périmètre
@@ -1521,6 +1524,34 @@ const AdminBipagesScreen = () => {
                 <HiTable />{" "}
                 {ecartsLoading === "xlsx" ? "Génération…" : "Excel"}
               </button>
+              {/* Excel BRUT (demande client du 09/12/2026) : les mêmes
+                  articles et filtres que la feuille, mais à plat — une ligne
+                  par article ET PAR GISEMENT, sans fusion, triable par
+                  autofiltre dans Excel. */}
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("xlsx-brut")}
+                disabled={!!ecartsLoading}
+                title="Classeur Excel à plat : une ligne par article et par gisement bipé, sans cellule fusionnée, triable et filtrable dans Excel"
+              >
+                <HiTable />{" "}
+                {ecartsLoading === "xlsx-brut" ? "Génération…" : "Excel brut"}
+              </button>
+              {/* Recalcul MANUEL : les filtres recalculent déjà tout seuls, ce
+                  bouton sert quand les DONNÉES ont bougé (dépôt, correction)
+                  sans qu'aucun filtre n'ait changé. */}
+              {modeEcarts && (
+                <button
+                  type="button"
+                  className="btn-icon ecarts-recalculer"
+                  onClick={refetchEcarts}
+                  disabled={ecartsFetching}
+                  title="Recalculer la feuille maintenant (si des bipages ont été déposés ou corrigés depuis l'affichage)"
+                  aria-label="Recalculer la feuille d'écarts"
+                >
+                  <HiRefresh className={ecartsFetching ? "ecarts-spin" : ""} />
+                </button>
+              )}
               {/* Les lignes corrigées restent affichées même sous le seuil
                   (repère C) ; ce bouton lève ce forçage — portée = les filtres
                   courants de l'écran. La trace de correction est conservée. */}
@@ -1540,7 +1571,11 @@ const AdminBipagesScreen = () => {
                   indicative), pas au stock réel qui bouge pendant
                   l'inventaire. Défiger CONSERVE la photo (retour au live) ;
                   « Reprendre » la réactive telle quelle ; « Figer » prend
-                  toujours une photo neuve. */}
+                  toujours une photo neuve.
+                  Groupe ANCRÉ À DROITE de la rangée d'actions : les boutons
+                  conditionnels (Recalculer, Purger) qui apparaissent en mode
+                  écarts ne le font plus bouger. */}
+              <span className="ecarts-fige-groupe">
               {stockFige?.actif ? (
                 <button
                   className="btn-danger"
@@ -1599,6 +1634,7 @@ const AdminBipagesScreen = () => {
                     : `${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} articles en stock photographiés`}
                 </span>
               )}
+              </span>
             </div>
 
             <span className="ecarts-hint">
@@ -1606,8 +1642,8 @@ const AdminBipagesScreen = () => {
               <AideBulle titre="Quels filtres s'appliquent au document ?">
                 <p>
                   Emplacement, zone, provenance et recherche cadrent la feuille
-                  d'écarts (écran, PDF et Excel) en plus de la liste des
-                  lignes.
+                  d'écarts (écran, PDF, Excel et Excel brut) en plus de la
+                  liste des lignes.
                 </p>
                 <p>
                   Exception : le filtre « Vérif. » ne joue que sur la liste des
