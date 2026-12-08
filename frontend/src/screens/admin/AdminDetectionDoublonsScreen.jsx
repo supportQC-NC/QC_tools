@@ -1,15 +1,25 @@
 // src/screens/admin/AdminDetectionDoublonsScreen.jsx
 //
-// DÉTECTION DOUBLONS (demande client du 01/12/2026) : zones de l'inventaire
-// actif où un même article revient PLUSIEURS FOIS AVEC LA MÊME QUANTITÉ
-// bipée — la signature typique d'une zone re-bipée en entier par un agent qui
-// n'a pas vu qu'elle était déjà comptée. Un vrai complément (autre quantité)
-// ne ressort pas.
+// DÉTECTION DOUBLONS (01/12/2026, refonte du 08/12/2026) — trois lectures
+// complémentaires du comptage de l'inventaire actif :
 //
-// CONSULTATION SEULE (décision client) : la correction se fait depuis le
-// Suivi bipage (mise à 0 / suppression du bipage fautif) ou le Détail des
-// bipages. Les lignes à quantité nulle (bipages mis à 0) sont ignorées par le
-// serveur.
+//   1. BIPAGES EN DOUBLE (verdicts) : un bipage qui reprend ≥ 70 % des lignes
+//      d'un bipage antérieur de la MÊME zone, dans le MÊME ordre (LCS côté
+//      serveur) — la signature d'une zone re-bipée en entier par un agent qui
+//      n'a pas vu qu'elle était déjà comptée. ACTION DIRECTE : mise à 0
+//      (réversible) du bipage en double, comme sur le Suivi bipage ; la
+//      suppression définitive reste sur l'écran Danger.
+//   2. SÉQUENCES RÉPÉTÉES : blocs d'au moins 3 lignes consécutives identiques
+//      (article + quantité, même ordre) répétés dans le comptage — le re-scan
+//      partiel d'une étagère au milieu d'un bipage.
+//   3. DOUBLONS ISOLÉS (la vue historique) : même article + même quantité au
+//      moins deux fois dans la zone.
+//
+// Chaque occurrence affiche SES agents : l'agent est tracé LIGNE PAR LIGNE
+// (recomposition du cumul), donc « qui a bipé quoi » se lit directement.
+// Les bipages mis à 0 restent listés dans les verdicts, marqués « mis à 0 »
+// (les quantités comparées sont celles d'origine) ; leurs lignes à 0 sont
+// ignorées des séquences et des doublons isolés.
 //
 // Coque visuelle partagée avec « Écarts de stock par zone » (invd-* + zr-*).
 import React, { useMemo, useState } from "react";
@@ -21,10 +31,13 @@ import {
   HiArrowRight,
   HiChevronDown,
   HiChevronRight,
+  HiMinusCircle,
+  HiReply,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetDoublonsBipageQuery } from "../../slices/bipageApiSlice";
+import { useSetMiseAZeroBipageMutation } from "../../slices/inventaireCollecteApiSlice";
 import "./AdminInventaireDashboardScreen.css";
 import "./AdminZonesRetoucheesScreen.css";
 import "./AdminDetectionDoublonsScreen.css";
@@ -38,27 +51,86 @@ const fmtQte = (v) =>
     ? Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 3 })
     : "—";
 
+const fmtDate = (d) => {
+  if (!d) return "—";
+  try {
+    return new Date(d).toLocaleString("fr-FR", {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  } catch {
+    return "—";
+  }
+};
+
 const AdminDetectionDoublonsScreen = () => {
   const entrepriseId = useSelector(selectGlobalEntrepriseId) || "";
   const { data, isLoading, isFetching, refetch } = useGetDoublonsBipageQuery(
     entrepriseId,
     { skip: !entrepriseId },
   );
+  const [setMiseAZero, { isLoading: miseAZeroEnCours }] =
+    useSetMiseAZeroBipageMutation();
 
+  const [onglet, setOnglet] = useState("verdicts"); // verdicts | sequences | isoles
   const [recherche, setRecherche] = useState("");
   const [emplacement, setEmplacement] = useState("");
-  // Zones repliées (toutes dépliées par défaut : on vient ici pour VOIR).
+  // Zones repliées (vue isolés) et séquences dépliées (détail des lignes).
   const [replies, setReplies] = useState(() => new Set());
+  const [seqOuvertes, setSeqOuvertes] = useState(() => new Set());
+  const [msg, setMsg] = useState(null); // { tone: "ok"|"err", texte }
 
   const toutes = useMemo(() => data?.zones || [], [data]);
+  const verdicts = useMemo(() => data?.verdicts || [], [data]);
+  const sequences = useMemo(() => data?.sequences || [], [data]);
 
-  const emplacements = useMemo(
-    () => [...new Set(toutes.map((z) => z.zoneType).filter(Boolean))].sort(),
-    [toutes],
+  const emplacements = useMemo(() => {
+    const vus = new Set();
+    toutes.forEach((z) => z.zoneType && vus.add(z.zoneType));
+    verdicts.forEach((v) => v.zoneType && vus.add(v.zoneType));
+    sequences.forEach((s) => s.zoneType && vus.add(s.zoneType));
+    return [...vus].sort();
+  }, [toutes, verdicts, sequences]);
+
+  const q = recherche.trim().toLowerCase();
+
+  const verdictsFiltres = useMemo(
+    () =>
+      verdicts
+        .filter((v) => !emplacement || v.zoneType === emplacement)
+        .filter(
+          (v) =>
+            !q ||
+            [v.zoneCode, v.zoneLibelle, v.base?.agent, v.doublon?.agent]
+              .filter(Boolean)
+              .some((x) => String(x).toLowerCase().includes(q)),
+        ),
+    [verdicts, emplacement, q],
+  );
+
+  const sequencesFiltrees = useMemo(
+    () =>
+      sequences
+        .filter((s) => !emplacement || s.zoneType === emplacement)
+        .filter(
+          (s) =>
+            !q ||
+            [s.zoneCode, s.zoneLibelle].some((x) =>
+              String(x || "").toLowerCase().includes(q),
+            ) ||
+            s.lignes.some(
+              (l) =>
+                String(l.nart || "").toLowerCase().includes(q) ||
+                String(l.designation || "").toLowerCase().includes(q),
+            ) ||
+            s.occurrences.some((o) =>
+              o.agents.some((a) => a.toLowerCase().includes(q)),
+            ),
+        ),
+    [sequences, emplacement, q],
   );
 
   const zones = useMemo(() => {
-    const q = recherche.trim().toLowerCase();
     return toutes
       .filter((z) => !emplacement || z.zoneType === emplacement)
       .filter((z) => {
@@ -74,7 +146,7 @@ const AdminDetectionDoublonsScreen = () => {
           )
         );
       });
-  }, [toutes, emplacement, recherche]);
+  }, [toutes, emplacement, q]);
 
   const basculer = (cle) =>
     setReplies((prev) => {
@@ -83,6 +155,42 @@ const AdminDetectionDoublonsScreen = () => {
       else n.add(cle);
       return n;
     });
+
+  const basculerSeq = (cle) =>
+    setSeqOuvertes((prev) => {
+      const n = new Set(prev);
+      if (n.has(cle)) n.delete(cle);
+      else n.add(cle);
+      return n;
+    });
+
+  // MISE À 0 (réversible) du bipage EN DOUBLE d'un verdict — même action que
+  // le Suivi bipage : les lignes restent visibles avec une quantité nulle, la
+  // zone est recomposée, la fiche repasse « À imprimer ». La suppression
+  // définitive reste sur l'écran Danger (super-admin).
+  const basculerMiseAZero = async (v, actif) => {
+    setMsg(null);
+    try {
+      const r = await setMiseAZero({
+        entrepriseId,
+        id: v.doublon.id,
+        actif,
+      }).unwrap();
+      setMsg({
+        tone: "ok",
+        texte:
+          r?.message ||
+          (actif
+            ? `Bipage en double de ${v.zoneCode} mis à 0 (réversible).`
+            : `Mise à 0 annulée sur ${v.zoneCode}.`),
+      });
+    } catch (e) {
+      setMsg({
+        tone: "err",
+        texte: e?.data?.message || "Action impossible (droit en écriture requis).",
+      });
+    }
+  };
 
   if (!entrepriseId) {
     return (
@@ -94,6 +202,8 @@ const AdminDetectionDoublonsScreen = () => {
       </div>
     );
   }
+
+  const t = data?.totaux;
 
   return (
     <div className="invd-screen">
@@ -113,19 +223,43 @@ const AdminDetectionDoublonsScreen = () => {
 
       <p className="invd-sous">
         {data?.session?.nom ? `${data.session.nom} · ` : ""}
-        Zones où un même article revient <b>plusieurs fois avec la même
-        quantité</b> — souvent une zone re-bipée en entier par erreur.
+        Bipages qui se <b>répètent dans le même ordre</b> — zone re-bipée en
+        entier, étagère re-scannée, ou doublons isolés — avec, pour chaque
+        occurrence, <b>qui a bipé</b>.
       </p>
 
-      <p className="invd-carte-aide zr-aide">
-        Un <b>doublon</b> = le même NART répété avec la même quantité bipée
-        dans la même zone. Un vrai complément de comptage (quantité différente)
-        ne ressort pas ici, et les bipages <b>mis à 0</b> sont ignorés. Écran
-        de consultation : pour corriger, passez par le{" "}
-        <Link to="/admin/suivi-bipage">Suivi bipage</Link> (mettre à 0 ou
-        supprimer le bipage fautif) ou le{" "}
-        <Link to="/admin/bipages">Détail des bipages</Link>.
-      </p>
+      {msg && (
+        <p className={`dd-msg dd-msg-${msg.tone}`}>{msg.texte}</p>
+      )}
+
+      {/* ── Onglets des trois détections ── */}
+      <div className="dd-onglets">
+        <button
+          type="button"
+          className={`dd-onglet ${onglet === "verdicts" ? "actif" : ""}`}
+          onClick={() => setOnglet("verdicts")}
+          title="Bipages qui répètent un bipage antérieur de la même zone, dans le même ordre"
+        >
+          Bipages en double ({verdicts.length})
+        </button>
+        <button
+          type="button"
+          className={`dd-onglet ${onglet === "sequences" ? "actif" : ""}`}
+          onClick={() => setOnglet("sequences")}
+          title="Blocs d'au moins 3 lignes consécutives identiques répétés dans le comptage d'une zone"
+        >
+          Séquences répétées ({sequences.length}
+          {data?.sequencesTronquees ? "+" : ""})
+        </button>
+        <button
+          type="button"
+          className={`dd-onglet ${onglet === "isoles" ? "actif" : ""}`}
+          onClick={() => setOnglet("isoles")}
+          title="Même article + même quantité au moins deux fois dans la zone (vue historique)"
+        >
+          Doublons isolés ({t ? fmtInt(t.nbDoublons) : "…"})
+        </button>
+      </div>
 
       <div className="zr-barre">
         <div className="zr-search">
@@ -134,7 +268,7 @@ const AdminDetectionDoublonsScreen = () => {
             type="text"
             value={recherche}
             onChange={(e) => setRecherche(e.target.value)}
-            placeholder="Zone, NART ou désignation…"
+            placeholder="Zone, NART, désignation ou agent…"
           />
         </div>
 
@@ -154,137 +288,389 @@ const AdminDetectionDoublonsScreen = () => {
         </label>
 
         <span className="zr-compte">
-          {fmtInt(zones.length)} zone{zones.length > 1 ? "s" : ""} suspecte
-          {zones.length > 1 ? "s" : ""}
-          {data?.totaux
-            ? ` · ${fmtInt(data.totaux.lignesEnTrop)} ligne${
-                data.totaux.lignesEnTrop > 1 ? "s" : ""
-              } en trop (${fmtQte(data.totaux.unitesEnTrop)} u)`
-            : ""}
+          {onglet === "verdicts" &&
+            (t
+              ? `${fmtInt(verdictsFiltres.length)} verdict${verdictsFiltres.length > 1 ? "s" : ""} · ${fmtQte(t.unitesEnTropVerdicts)} u en double`
+              : "")}
+          {onglet === "sequences" &&
+            (t
+              ? `${fmtInt(sequencesFiltrees.length)} séquence${sequencesFiltrees.length > 1 ? "s" : ""} · ${fmtQte(t.unitesEnTropSequences)} u en trop`
+              : "")}
+          {onglet === "isoles" &&
+            (t
+              ? `${fmtInt(zones.length)} zone${zones.length > 1 ? "s" : ""} · ${fmtInt(t.lignesEnTrop)} ligne${t.lignesEnTrop > 1 ? "s" : ""} en trop (${fmtQte(t.unitesEnTrop)} u)`
+              : "")}
         </span>
       </div>
 
-      <div className="zr-table-wrap">
-        <table className="invd-table zr-table">
-          <thead>
-            <tr>
-              <th>NART</th>
-              <th>Désignation</th>
-              <th className="invd-num">Qté bipée</th>
-              <th
-                className="invd-num"
-                title="Nombre de fois où ce couple article + quantité apparaît dans la zone"
-              >
-                Fois
-              </th>
-              <th
-                className="invd-num"
-                title="Unités comptées en trop si une seule occurrence est la bonne : (fois − 1) × quantité"
-              >
-                En trop
-              </th>
-              <th title="Numéros de ligne (NL) sur la fiche de contrôle de la zone">
-                Lignes
-              </th>
-              <th>Agents</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={7} className="zr-vide">
-                  Analyse des lignes bipées…
-                </td>
-              </tr>
-            ) : data && !data.active ? (
-              <tr>
-                <td colSpan={7} className="zr-vide">
-                  Aucun inventaire actif.
-                </td>
-              </tr>
-            ) : !toutes.length ? (
-              <tr>
-                <td colSpan={7} className="zr-vide">
-                  Aucun doublon détecté : aucun article n'est répété avec la
-                  même quantité dans une même zone. 👍
-                </td>
-              </tr>
-            ) : zones.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="zr-vide">
-                  Aucune zone ne correspond à ce filtre.
-                </td>
-              </tr>
-            ) : (
-              zones.map((z) => {
-                const cle = `${z.zoneCode}|${z.zoneType}`;
-                const repliee = replies.has(cle);
-                return (
-                  <React.Fragment key={cle}>
-                    {/* Bandeau de zone, cliquable pour replier/déplier. */}
+      {/* ══ 1 · BIPAGES EN DOUBLE (verdicts bipage contre bipage) ══ */}
+      {onglet === "verdicts" && (
+        <>
+          <p className="invd-carte-aide zr-aide">
+            Un verdict = un bipage qui reprend au moins <b>70 %</b> des lignes
+            d'un bipage <b>antérieur de la même zone</b>, dans le <b>même
+            ordre</b> (article + quantité) : la zone a très probablement été
+            bipée deux fois. « <b>Mettre à 0</b> » neutralise le bipage en
+            double en gardant ses lignes visibles à quantité nulle —
+            <b> réversible</b>. La suppression définitive se fait depuis{" "}
+            <Link to="/admin/danger">l'écran Danger</Link>.
+          </p>
+          <div className="zr-table-wrap">
+            <table className="invd-table zr-table">
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Bipage d'origine</th>
+                  <th>Bipage en double</th>
+                  <th
+                    className="invd-num"
+                    title="Part des lignes du plus petit des deux bipages reprise dans le même ordre"
+                  >
+                    Similarité
+                  </th>
+                  <th className="invd-num">Lignes communes</th>
+                  <th
+                    className="invd-num"
+                    title="Somme des quantités des lignes du bipage en double qui répètent le bipage d'origine"
+                  >
+                    En double
+                  </th>
+                  <th aria-label="Action" />
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Analyse des bipages…
+                    </td>
+                  </tr>
+                ) : data && !data.active ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Aucun inventaire actif.
+                    </td>
+                  </tr>
+                ) : verdictsFiltres.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      {verdicts.length
+                        ? "Aucun verdict ne correspond à ce filtre."
+                        : "Aucun bipage en double détecté : aucun bipage ne répète un bipage antérieur de sa zone. 👍"}
+                    </td>
+                  </tr>
+                ) : (
+                  verdictsFiltres.map((v) => (
                     <tr
-                      className="dd-zone"
-                      onClick={() => basculer(cle)}
-                      title={repliee ? "Déplier la zone" : "Replier la zone"}
+                      key={`${v.zoneCode}|${v.zoneType}|${v.base.id}|${v.doublon.id}`}
+                      className={v.doublon.miseAZero ? "dd-verdict-traite" : ""}
                     >
-                      <td colSpan={7}>
-                        <span className="dd-zone-ligne">
-                          {repliee ? <HiChevronRight /> : <HiChevronDown />}
-                          <span className="invd-zone-code">{z.zoneCode}</span>
-                          {z.zoneType && (
-                            <span className="dd-zone-type">{z.zoneType}</span>
-                          )}
-                          {z.zoneLibelle && (
-                            <span className="dd-zone-lib">{z.zoneLibelle}</span>
-                          )}
-                          <span className="dd-zone-stats">
-                            {fmtInt(z.nbDoublons)} doublon
-                            {z.nbDoublons > 1 ? "s" : ""} ·{" "}
-                            {fmtInt(z.lignesEnTrop)} ligne
-                            {z.lignesEnTrop > 1 ? "s" : ""} en trop ·{" "}
-                            {fmtQte(z.unitesEnTrop)} u
-                          </span>
-                        </span>
+                      <td>
+                        <span className="invd-zone-code">{v.zoneCode}</span>
+                        {v.zoneType && (
+                          <span className="dd-zone-type">{v.zoneType}</span>
+                        )}
+                        {v.zoneLibelle && (
+                          <div className="dd-zone-lib">{v.zoneLibelle}</div>
+                        )}
+                      </td>
+                      <td>
+                        <div className="dd-bipage-agent">
+                          {v.base.agent || "—"}
+                        </div>
+                        <div className="dd-bipage-meta">
+                          {fmtInt(v.base.articles)} art. ·{" "}
+                          {fmtDate(v.base.deposeAt)}
+                          {v.base.estComplement ? " · ajout" : ""}
+                          {v.base.miseAZero ? " · mis à 0" : ""}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="dd-bipage-agent">
+                          {v.doublon.agent || "—"}
+                        </div>
+                        <div className="dd-bipage-meta">
+                          {fmtInt(v.doublon.articles)} art. ·{" "}
+                          {fmtDate(v.doublon.deposeAt)}
+                          {v.doublon.estComplement ? " · ajout" : ""}
+                        </div>
+                      </td>
+                      <td className="invd-num dd-fois">{v.similarite}%</td>
+                      <td className="invd-num">{fmtInt(v.lignesCommunes)}</td>
+                      <td className="invd-num invd-ec-plus">
+                        +{fmtQte(v.unitesEnTrop)}
+                      </td>
+                      <td className="dd-action-cell">
+                        {v.doublon.miseAZero ? (
+                          <>
+                            <span className="dd-badge-zero">mis à 0</span>
+                            <button
+                              type="button"
+                              className="dd-btn dd-btn-retablir"
+                              disabled={miseAZeroEnCours}
+                              title="Annuler la mise à 0 : rétablir les quantités d'origine du bipage en double"
+                              onClick={() => basculerMiseAZero(v, false)}
+                            >
+                              <HiReply /> Rétablir
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="dd-btn dd-btn-zero"
+                            disabled={miseAZeroEnCours}
+                            title="Mettre le bipage EN DOUBLE à 0 (réversible) : ses lignes restent visibles avec une quantité nulle, la zone est recomposée et sa fiche repasse « À imprimer »"
+                            onClick={() => basculerMiseAZero(v, true)}
+                          >
+                            <HiMinusCircle /> Mettre à 0
+                          </button>
+                        )}
                       </td>
                     </tr>
-                    {!repliee &&
-                      z.groupes.map((g) => (
-                        <tr key={`${cle}|${g.code}|${g.qte}`}>
-                          <td className="dd-nart">{g.nart || g.code}</td>
-                          <td className="dd-design" title={g.designation}>
-                            {g.designation || "—"}
-                          </td>
-                          <td className="invd-num">{fmtQte(g.qte)}</td>
-                          <td className="invd-num dd-fois">
-                            × {fmtInt(g.occurrences)}
-                          </td>
-                          <td className="invd-num invd-ec-plus">
-                            +{fmtQte((g.occurrences - 1) * g.qte)}
-                          </td>
-                          <td className="dd-ordres">
-                            {g.ordres.length
-                              ? g.ordres.map((o) => `NL ${o}`).join(" · ")
-                              : "—"}
-                          </td>
-                          <td className="dd-agents">
-                            {g.agents.length ? g.agents.join(", ") : "—"}
-                          </td>
-                        </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* ══ 2 · SÉQUENCES RÉPÉTÉES (blocs de lignes dans le même ordre) ══ */}
+      {onglet === "sequences" && (
+        <>
+          <p className="invd-carte-aide zr-aide">
+            Une séquence = un bloc d'au moins <b>3 lignes consécutives
+            identiques</b> (article + quantité, même ordre) qui apparaît{" "}
+            <b>plusieurs fois</b> dans le comptage d'une zone — souvent une
+            étagère re-scannée. Chaque occurrence indique ses numéros de ligne
+            (NL) et <b>son agent</b> : la suppression de la bonne moitié se
+            fait ligne à ligne depuis{" "}
+            <Link to="/admin/danger">l'écran Danger</Link> (dérouler le bipage,
+            cocher, supprimer).
+          </p>
+          <div className="zr-table-wrap">
+            {isLoading ? (
+              <p className="zr-vide">Analyse des séquences…</p>
+            ) : sequencesFiltrees.length === 0 ? (
+              <p className="zr-vide">
+                {sequences.length
+                  ? "Aucune séquence ne correspond à ce filtre."
+                  : "Aucune séquence répétée détectée. 👍"}
+              </p>
+            ) : (
+              sequencesFiltrees.map((s, idx) => {
+                const cle = `${s.zoneCode}|${s.zoneType}|${idx}`;
+                const ouverte = seqOuvertes.has(cle);
+                return (
+                  <div key={cle} className="dd-seq">
+                    <button
+                      type="button"
+                      className="dd-seq-head"
+                      onClick={() => basculerSeq(cle)}
+                      aria-expanded={ouverte}
+                    >
+                      {ouverte ? <HiChevronDown /> : <HiChevronRight />}
+                      <span className="invd-zone-code">{s.zoneCode}</span>
+                      {s.zoneType && (
+                        <span className="dd-zone-type">{s.zoneType}</span>
+                      )}
+                      {s.zoneLibelle && (
+                        <span className="dd-zone-lib">{s.zoneLibelle}</span>
+                      )}
+                      <span className="dd-zone-stats">
+                        bloc de {fmtInt(s.longueur)} ligne
+                        {s.longueur > 1 ? "s" : ""} × {fmtInt(s.repetitions)}{" "}
+                        · <b>+{fmtQte(s.unitesEnTrop)} u</b> en trop
+                      </span>
+                    </button>
+                    <div className="dd-seq-occurrences">
+                      {s.occurrences.map((o, i) => (
+                        <span
+                          key={`${o.nlDebut}-${i}`}
+                          className="dd-seq-occ"
+                          title={
+                            o.agents.length
+                              ? `Bipé par ${o.agents.join(", ")}`
+                              : "Agent inconnu"
+                          }
+                        >
+                          NL {o.nlDebut}–{o.nlFin}
+                          {o.agents.length ? ` · ${o.agents.join(", ")}` : ""}
+                        </span>
                       ))}
-                  </React.Fragment>
+                    </div>
+                    {ouverte && (
+                      <table className="invd-table zr-table dd-seq-lignes">
+                        <thead>
+                          <tr>
+                            <th>NART</th>
+                            <th>Désignation</th>
+                            <th className="invd-num">Qté</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {s.lignes.map((l, i) => (
+                            <tr key={`${l.nart}|${i}`}>
+                              <td className="dd-nart">{l.nart || "—"}</td>
+                              <td className="dd-design" title={l.designation}>
+                                {l.designation || "—"}
+                              </td>
+                              <td className="invd-num">{fmtQte(l.qte)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
                 );
               })
             )}
-          </tbody>
-        </table>
-      </div>
+            {data?.sequencesTronquees && (
+              <p className="zr-vide">
+                Liste limitée aux 200 séquences les plus importantes — traitez
+                celles-ci d'abord, les suivantes apparaîtront au
+                rafraîchissement.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ══ 3 · DOUBLONS ISOLÉS (la vue historique article + quantité) ══ */}
+      {onglet === "isoles" && (
+        <>
+          <p className="invd-carte-aide zr-aide">
+            Un <b>doublon isolé</b> = le même NART répété avec la même quantité
+            bipée dans la même zone. Un vrai complément de comptage (quantité
+            différente) ne ressort pas ici, et les bipages <b>mis à 0</b> sont
+            ignorés.
+          </p>
+          <div className="zr-table-wrap">
+            <table className="invd-table zr-table">
+              <thead>
+                <tr>
+                  <th>NART</th>
+                  <th>Désignation</th>
+                  <th className="invd-num">Qté bipée</th>
+                  <th
+                    className="invd-num"
+                    title="Nombre de fois où ce couple article + quantité apparaît dans la zone"
+                  >
+                    Fois
+                  </th>
+                  <th
+                    className="invd-num"
+                    title="Unités comptées en trop si une seule occurrence est la bonne : (fois − 1) × quantité"
+                  >
+                    En trop
+                  </th>
+                  <th title="Numéros de ligne (NL) sur la fiche de contrôle de la zone">
+                    Lignes
+                  </th>
+                  <th>Agents</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Analyse des lignes bipées…
+                    </td>
+                  </tr>
+                ) : data && !data.active ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Aucun inventaire actif.
+                    </td>
+                  </tr>
+                ) : !toutes.length ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Aucun doublon détecté : aucun article n'est répété avec la
+                      même quantité dans une même zone. 👍
+                    </td>
+                  </tr>
+                ) : zones.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="zr-vide">
+                      Aucune zone ne correspond à ce filtre.
+                    </td>
+                  </tr>
+                ) : (
+                  zones.map((z) => {
+                    const cle = `${z.zoneCode}|${z.zoneType}`;
+                    const repliee = replies.has(cle);
+                    return (
+                      <React.Fragment key={cle}>
+                        {/* Bandeau de zone, cliquable pour replier/déplier. */}
+                        <tr
+                          className="dd-zone"
+                          onClick={() => basculer(cle)}
+                          title={repliee ? "Déplier la zone" : "Replier la zone"}
+                        >
+                          <td colSpan={7}>
+                            <span className="dd-zone-ligne">
+                              {repliee ? <HiChevronRight /> : <HiChevronDown />}
+                              <span className="invd-zone-code">{z.zoneCode}</span>
+                              {z.zoneType && (
+                                <span className="dd-zone-type">{z.zoneType}</span>
+                              )}
+                              {z.zoneLibelle && (
+                                <span className="dd-zone-lib">{z.zoneLibelle}</span>
+                              )}
+                              <span className="dd-zone-stats">
+                                {fmtInt(z.nbDoublons)} doublon
+                                {z.nbDoublons > 1 ? "s" : ""} ·{" "}
+                                {fmtInt(z.lignesEnTrop)} ligne
+                                {z.lignesEnTrop > 1 ? "s" : ""} en trop ·{" "}
+                                {fmtQte(z.unitesEnTrop)} u
+                              </span>
+                            </span>
+                          </td>
+                        </tr>
+                        {!repliee &&
+                          z.groupes.map((g) => (
+                            <tr key={`${cle}|${g.code}|${g.qte}`}>
+                              <td className="dd-nart">{g.nart || g.code}</td>
+                              <td className="dd-design" title={g.designation}>
+                                {g.designation || "—"}
+                              </td>
+                              <td className="invd-num">{fmtQte(g.qte)}</td>
+                              <td className="invd-num dd-fois">
+                                × {fmtInt(g.occurrences)}
+                              </td>
+                              <td className="invd-num invd-ec-plus">
+                                +{fmtQte((g.occurrences - 1) * g.qte)}
+                              </td>
+                              <td className="dd-ordres">
+                                {g.ordres.length
+                                  ? g.ordres.map((o) => `NL ${o}`).join(" · ")
+                                  : "—"}
+                              </td>
+                              <td className="dd-agents">
+                                {g.agents.length ? g.agents.join(", ") : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <div className="invd-liens dd-liens">
+        <Link className="invd-lien" to="/admin/danger">
+          Supprimer un bipage ou des lignes (écran Danger) <HiArrowRight />
+        </Link>
         <Link className="invd-lien" to="/admin/suivi-bipage">
-          Corriger depuis le Suivi bipage <HiArrowRight />
+          Suivi bipage <HiArrowRight />
         </Link>
         <Link className="invd-lien" to="/admin/bipages">
-          Voir le détail des bipages <HiArrowRight />
+          Détail des bipages <HiArrowRight />
         </Link>
       </div>
     </div>

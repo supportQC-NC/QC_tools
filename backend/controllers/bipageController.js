@@ -3162,14 +3162,63 @@ const getStatsZonesRetouchees = asyncHandler(async (req, res) => {
  * @route   GET /api/bipages/:entrepriseId/stats-proformas-zones
  * @access  Private (module inventaire ou bipage, read)
  */
+// ─── Détection doublons : helpers d'analyse de séquences (08/12/2026) ───────
+
+// LCS (plus longue sous-suite commune, ORDRE conservé) entre deux listes de
+// jetons « NART|qté » — c'est la mesure du « ce bipage répète le précédent » :
+// un re-bipage reproduit le même parcours physique, donc les mêmes lignes dans
+// le même ordre, même si quelques articles diffèrent. Renvoie la longueur et
+// les indices appariés CÔTÉ B (pour sommer les unités en double).
+const lcsJetons = (A, B) => {
+  const n = A.length;
+  const m = B.length;
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] =
+        A[i] === B[j]
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const idxB = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) {
+      idxB.push(j);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return { longueur: dp[0][0], idxB };
+};
+
+// Seuils de la détection : un verdict « bipage en double » exige au moins
+// MIN_LIGNES_VERDICT lignes communes ET un taux de reprise ≥ SEUIL_SIMILARITE
+// du plus petit des deux bipages ; une séquence répétée exige MIN_BLOC lignes
+// consécutives identiques (article + quantité, même ordre).
+const MIN_LIGNES_VERDICT = 5;
+const SEUIL_SIMILARITE = 0.7;
+const MIN_BLOC = 3;
+// Garde-fou : au-delà, la comparaison LCS (O(n×m)) coûterait trop cher.
+const MAX_LIGNES_COMPARAISON = 1500;
+
 /**
- * @desc    DÉTECTION DOUBLONS (demande client du 01/12/2026) : zones où un même
- *          article revient PLUSIEURS FOIS AVEC LA MÊME QUANTITÉ bipée — la
- *          signature typique d'une zone re-bipée en entier par un agent qui
- *          n'a pas vu qu'elle était déjà comptée. Un vrai complément (autre
- *          quantité) ne ressort pas. CONSULTATION SEULE : la correction se
- *          fait depuis le Suivi bipage (mise à 0 / suppression du bipage
- *          fautif) ou le Détail des bipages.
+ * @desc    DÉTECTION DOUBLONS (01/12/2026, refonte du 08/12/2026) — trois
+ *          lectures complémentaires de l'inventaire actif :
+ *          1. VERDICTS « bipage en double » : comparaison bipage contre bipage
+ *             d'une même zone (LCS sur les lignes ordonnées NART+qté) — un
+ *             bipage qui reprend ≥ 70 % d'un bipage antérieur dans le même
+ *             ordre est très probablement une zone re-bipée par erreur. La
+ *             mise à 0 (réversible) se déclenche depuis l'écran.
+ *          2. SÉQUENCES RÉPÉTÉES : blocs d'au moins 3 lignes consécutives
+ *             identiques (article + quantité, même ordre) répétés dans le
+ *             comptage d'une zone — le re-scan partiel d'une étagère.
+ *          3. DOUBLONS ISOLÉS (historique) : même article + même quantité au
+ *             moins deux fois dans la zone.
+ *          Chaque occurrence porte SES agents (l'agent est tracé par ligne).
  *          Les lignes à quantité nulle sont ignorées (bipages mis à 0 : toutes
  *          leurs lignes sortiraient en faux doublons de 0).
  * @route   GET /api/bipages/:entrepriseId/doublons
@@ -3186,7 +3235,7 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
 
   const lignes = await LigneBipage.find({ session: session._id })
     .select(
-      "zoneCode zoneType nart codeScanne eanArticle gencod designation qteScan ordre agentNom source",
+      "zoneCode zoneType nart codeScanne eanArticle gencod designation qteScan ordre agentNom source datFileName",
     )
     .lean();
 
@@ -3286,6 +3335,188 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
         a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }),
     );
 
+  // ── 1) VERDICTS « bipage en double » : bipage contre bipage d'une même
+  //       zone, dans l'ordre de dépôt. Les quantités comparées sont celles
+  //       D'ORIGINE des collectes (une mise à 0 ne les touche pas) : un bipage
+  //       déjà mis à 0 reste listé, marqué « traité ». ───────────────────────
+  const collectes = await InventaireCollecte.find({
+    session: session._id,
+    status: "exporte",
+    annulee: { $ne: true },
+  })
+    .select(
+      "zoneCode zoneType user estComplement miseAZero exportedAt " +
+        "totalArticles totalQuantite lignes.nart lignes.quantite",
+    )
+    .populate("user", "nom prenom email")
+    .sort({ exportedAt: 1, createdAt: 1 })
+    .lean();
+
+  const collectesParZone = new Map();
+  for (const c of collectes) {
+    const cle = `${String(c.zoneCode || "").trim()}|${String(c.zoneType || "").trim()}`;
+    if (!collectesParZone.has(cle)) collectesParZone.set(cle, []);
+    collectesParZone.get(cle).push(c);
+  }
+
+  // Jetons ordonnés d'une collecte (+ quantités parallèles, lignes à 0 exclues).
+  const jetonsDe = (c) => {
+    const jetons = [];
+    const qtes = [];
+    for (const l of c.lignes || []) {
+      const q = round3(l.quantite);
+      if (!q) continue;
+      const art = String(l.nart || "").trim().toUpperCase();
+      if (!art) continue;
+      jetons.push(`${art}|${q}`);
+      qtes.push(q);
+    }
+    return { jetons, qtes };
+  };
+  const resumeCollecte = (c, nbLignes) => ({
+    id: c._id,
+    agent: nomUtilisateur(c.user),
+    deposeAt: c.exportedAt || null,
+    articles: nbLignes,
+    quantite: round3(c.totalQuantite || 0),
+    estComplement: !!c.estComplement,
+    miseAZero: !!c.miseAZero,
+  });
+
+  const verdicts = [];
+  for (const [cleZone, liste] of collectesParZone) {
+    if (liste.length < 2) continue;
+    const flux = liste.map(jetonsDe);
+    for (let j = 1; j < liste.length; j++) {
+      for (let i = 0; i < j; i++) {
+        const A = flux[i].jetons;
+        const B = flux[j].jetons;
+        if (A.length < MIN_LIGNES_VERDICT || B.length < MIN_LIGNES_VERDICT)
+          continue;
+        if (A.length > MAX_LIGNES_COMPARAISON || B.length > MAX_LIGNES_COMPARAISON)
+          continue;
+        const { longueur, idxB } = lcsJetons(A, B);
+        const ratio = longueur / Math.min(A.length, B.length);
+        if (longueur < MIN_LIGNES_VERDICT || ratio < SEUIL_SIMILARITE) continue;
+        const [zoneCode, zoneType] = cleZone.split("|");
+        verdicts.push({
+          zoneCode,
+          zoneType,
+          zoneLibelle: libelles.get(cleZone) || "",
+          similarite: Math.round(ratio * 100),
+          lignesCommunes: longueur,
+          // Unités en double = la somme des quantités des lignes du bipage le
+          // plus RÉCENT qui répètent le précédent (c'est lui le suspect).
+          unitesEnTrop: round3(
+            idxB.reduce((s, k) => s + (flux[j].qtes[k] || 0), 0),
+          ),
+          base: resumeCollecte(liste[i], A.length),
+          doublon: resumeCollecte(liste[j], B.length),
+        });
+      }
+    }
+  }
+  verdicts.sort((a, b) => b.unitesEnTrop - a.unitesEnTrop);
+
+  // ── 2) SÉQUENCES RÉPÉTÉES à l'intérieur du comptage d'une zone : blocs de
+  //       MIN_BLOC lignes consécutives identiques (article + quantité, même
+  //       ordre) répétés — le re-scan partiel d'une étagère. Analysé par flux
+  //       (zone × référence de fichier) : c'est l'ordre réel de la fiche. ────
+  const parFlux = new Map();
+  for (const l of lignes) {
+    const q = round3(l.qteScan);
+    if (!q) continue;
+    const art = String(l.nart || l.codeScanne || l.eanArticle || "")
+      .trim()
+      .toUpperCase();
+    if (!art) continue;
+    const cle = `${String(l.zoneCode || "").trim()}|${String(l.zoneType || "").trim()}|${l.datFileName || ""}`;
+    if (!parFlux.has(cle)) parFlux.set(cle, []);
+    parFlux.get(cle).push({
+      jeton: `${art}|${q}`,
+      qte: q,
+      ordre: Number(l.ordre) || 0,
+      nart: String(l.nart || "").trim(),
+      designation: l.designation || "",
+      agent: l.agentNom || "",
+    });
+  }
+
+  const sequences = [];
+  for (const [cleFlux, brut] of parFlux) {
+    const flux = brut.sort((a, b) => a.ordre - b.ordre);
+    const n = flux.length;
+    if (n < MIN_BLOC * 2 || n > MAX_LIGNES_COMPARAISON) continue;
+
+    // Blocs répétés : chaque paire de départs (i, j) partageant le même jeton
+    // est étendue au maximum ; `vus` consomme les diagonales déjà couvertes
+    // pour ne pas re-sortir tous les sous-blocs d'un même bloc.
+    const vus = new Set();
+    const parSignature = new Map();
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (flux[i].jeton !== flux[j].jeton || vus.has(`${i}|${j}`)) continue;
+        let l = 0;
+        while (i + l < j && j + l < n && flux[i + l].jeton === flux[j + l].jeton) {
+          vus.add(`${i + l}|${j + l}`);
+          l += 1;
+        }
+        if (l < MIN_BLOC) continue;
+        const signature = flux
+          .slice(i, i + l)
+          .map((t) => t.jeton)
+          .join("→");
+        let g = parSignature.get(signature);
+        if (!g) {
+          g = { depart: i, longueur: l, debuts: new Set() };
+          parSignature.set(signature, g);
+        }
+        g.debuts.add(i);
+        g.debuts.add(j);
+        if (l > g.longueur) {
+          g.longueur = l;
+          g.depart = i;
+        }
+      }
+    }
+
+    if (!parSignature.size) continue;
+    const [zoneCode, zoneType] = cleFlux.split("|");
+    for (const g of parSignature.values()) {
+      const bloc = flux.slice(g.depart, g.depart + g.longueur);
+      const qteBloc = round3(bloc.reduce((s, t) => s + t.qte, 0));
+      const debuts = [...g.debuts].sort((a, b) => a - b);
+      sequences.push({
+        zoneCode,
+        zoneType,
+        zoneLibelle: libelles.get(`${zoneCode}|${zoneType}`) || "",
+        longueur: g.longueur,
+        repetitions: debuts.length,
+        unitesEnTrop: round3(qteBloc * (debuts.length - 1)),
+        lignes: bloc.map((t) => ({
+          nart: t.nart,
+          designation: t.designation,
+          qte: t.qte,
+        })),
+        occurrences: debuts.map((d) => {
+          const tranche = flux.slice(d, d + g.longueur);
+          return {
+            nlDebut: tranche[0]?.ordre || 0,
+            nlFin: tranche[tranche.length - 1]?.ordre || 0,
+            agents: [...new Set(tranche.map((t) => t.agent).filter(Boolean))],
+          };
+        }),
+      });
+    }
+  }
+  sequences.sort(
+    (a, b) =>
+      b.unitesEnTrop - a.unitesEnTrop ||
+      b.longueur * b.repetitions - a.longueur * a.repetitions,
+  );
+  // Plafond de réponse : au-delà, la liste n'est plus lisible de toute façon.
+  const sequencesLimitees = sequences.slice(0, 200);
+
   res.json({
     active: true,
     session: { _id: session._id, nom: session.nom },
@@ -3294,8 +3525,20 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       nbDoublons: zones.reduce((s, z) => s + z.nbDoublons, 0),
       lignesEnTrop: zones.reduce((s, z) => s + z.lignesEnTrop, 0),
       unitesEnTrop: round3(zones.reduce((s, z) => s + z.unitesEnTrop, 0)),
+      // Refonte 08/12/2026 : compteurs des deux nouvelles détections.
+      nbVerdicts: verdicts.length,
+      unitesEnTropVerdicts: round3(
+        verdicts.reduce((s, v) => s + v.unitesEnTrop, 0),
+      ),
+      nbSequences: sequences.length,
+      unitesEnTropSequences: round3(
+        sequences.reduce((s, v) => s + v.unitesEnTrop, 0),
+      ),
     },
     zones,
+    verdicts,
+    sequences: sequencesLimitees,
+    sequencesTronquees: sequences.length > sequencesLimitees.length,
   });
 });
 
