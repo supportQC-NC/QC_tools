@@ -335,25 +335,31 @@ const AdminDetectionDoublonsScreen = () => {
                   >
                     En double
                   </th>
+                  <th
+                    className="invd-num"
+                    title="Parmi les articles dupliqués, combien dépassent leur stock théorique (total bipé toutes zones > stock figé ou réel) — la confirmation chiffrée que le double bipage a gonflé le stock"
+                  >
+                    Surstock
+                  </th>
                   <th aria-label="Action" />
                 </tr>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Analyse des bipages…
                     </td>
                   </tr>
                 ) : data && !data.active ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Aucun inventaire actif.
                     </td>
                   </tr>
                 ) : verdictsFiltres.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       {verdicts.length
                         ? "Aucun verdict ne correspond à ce filtre."
                         : "Aucun bipage en double détecté : aucun bipage ne répète un bipage antérieur de sa zone. 👍"}
@@ -399,6 +405,24 @@ const AdminDetectionDoublonsScreen = () => {
                       <td className="invd-num">{fmtInt(v.lignesCommunes)}</td>
                       <td className="invd-num invd-ec-plus">
                         +{fmtQte(v.unitesEnTrop)}
+                      </td>
+                      <td className="invd-num">
+                        {v.articlesSurstock > 0 ? (
+                          <span
+                            className="dd-badge-surstock"
+                            title={`${v.articlesSurstock} des ${v.articlesCompares} articles dupliqués dépassent leur stock théorique au total de la session`}
+                          >
+                            {fmtInt(v.articlesSurstock)}/
+                            {fmtInt(v.articlesCompares)} art.
+                          </span>
+                        ) : (
+                          <span
+                            className="dd-badge-dans-stock"
+                            title="Aucun des articles dupliqués ne dépasse son stock théorique : le doublon PEUT être légitime (articles réellement présents en plusieurs exemplaires)"
+                          >
+                            dans le stock
+                          </span>
+                        )}
                       </td>
                       <td className="dd-action-cell">
                         {v.doublon.miseAZero ? (
@@ -481,6 +505,15 @@ const AdminDetectionDoublonsScreen = () => {
                         bloc de {fmtInt(s.longueur)} ligne
                         {s.longueur > 1 ? "s" : ""} × {fmtInt(s.repetitions)}{" "}
                         · <b>+{fmtQte(s.unitesEnTrop)} u</b> en trop
+                        {s.articlesSurstock > 0 && (
+                          <span
+                            className="dd-badge-surstock"
+                            title={`${s.articlesSurstock} des ${s.articlesCompares} articles du bloc dépassent leur stock théorique au total de la session`}
+                          >
+                            {fmtInt(s.articlesSurstock)}/
+                            {fmtInt(s.articlesCompares)} art. en surstock
+                          </span>
+                        )}
                       </span>
                     </button>
                     <div className="dd-seq-occurrences">
@@ -506,6 +539,12 @@ const AdminDetectionDoublonsScreen = () => {
                             <th>NART</th>
                             <th>Désignation</th>
                             <th className="invd-num">Qté</th>
+                            <th
+                              className="invd-num"
+                              title="Stock théorique de l'article (photo figée si active, sinon stock réel) et total bipé toutes zones de la session"
+                            >
+                              Stock / bipé
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
@@ -516,6 +555,17 @@ const AdminDetectionDoublonsScreen = () => {
                                 {l.designation || "—"}
                               </td>
                               <td className="invd-num">{fmtQte(l.qte)}</td>
+                              <td className="invd-num dd-stock-cell">
+                                {fmtQte(l.stock)} / {fmtQte(l.totalBipe)}
+                                {l.surstock && (
+                                  <span
+                                    className="dd-badge-surstock"
+                                    title={`Surstock : ${fmtQte(l.excedent)} unité(s) bipée(s) au-delà du stock théorique`}
+                                  >
+                                    +{fmtQte(l.excedent)}
+                                  </span>
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -541,9 +591,14 @@ const AdminDetectionDoublonsScreen = () => {
         <>
           <p className="invd-carte-aide zr-aide">
             Un <b>doublon isolé</b> = le même NART répété avec la même quantité
-            bipée dans la même zone. Un vrai complément de comptage (quantité
-            différente) ne ressort pas ici, et les bipages <b>mis à 0</b> sont
-            ignorés.
+            bipée dans la même zone ; les <b>lignes en trop</b> sont les
+            répétitions au-delà de la première (× 3 = 2 lignes en trop). La
+            colonne <b>Stock / bipé</b> tranche : si le total bipé de l'article
+            (toutes zones) dépasse son stock théorique, c'est du{" "}
+            <b>surstock</b> — le doublon est quasi certainement un comptage en
+            trop ; sinon le doublon peut être légitime. Un vrai complément
+            (quantité différente) ne ressort pas ici, et les bipages{" "}
+            <b>mis à 0</b> sont ignorés.
           </p>
           <div className="zr-table-wrap">
             <table className="invd-table zr-table">
@@ -564,6 +619,12 @@ const AdminDetectionDoublonsScreen = () => {
                   >
                     En trop
                   </th>
+                  <th
+                    className="invd-num"
+                    title="Stock théorique de l'article (photo figée si active, sinon stock réel) et total bipé TOUTES zones de la session — si le total dépasse le stock, le doublon est quasi certainement un comptage en trop"
+                  >
+                    Stock / bipé
+                  </th>
                   <th title="Numéros de ligne (NL) sur la fiche de contrôle de la zone">
                     Lignes
                   </th>
@@ -573,26 +634,26 @@ const AdminDetectionDoublonsScreen = () => {
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Analyse des lignes bipées…
                     </td>
                   </tr>
                 ) : data && !data.active ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Aucun inventaire actif.
                     </td>
                   </tr>
                 ) : !toutes.length ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Aucun doublon détecté : aucun article n'est répété avec la
                       même quantité dans une même zone. 👍
                     </td>
                   </tr>
                 ) : zones.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="zr-vide">
+                    <td colSpan={8} className="zr-vide">
                       Aucune zone ne correspond à ce filtre.
                     </td>
                   </tr>
@@ -608,7 +669,7 @@ const AdminDetectionDoublonsScreen = () => {
                           onClick={() => basculer(cle)}
                           title={repliee ? "Déplier la zone" : "Replier la zone"}
                         >
-                          <td colSpan={7}>
+                          <td colSpan={8}>
                             <span className="dd-zone-ligne">
                               {repliee ? <HiChevronRight /> : <HiChevronDown />}
                               <span className="invd-zone-code">{z.zoneCode}</span>
@@ -618,7 +679,10 @@ const AdminDetectionDoublonsScreen = () => {
                               {z.zoneLibelle && (
                                 <span className="dd-zone-lib">{z.zoneLibelle}</span>
                               )}
-                              <span className="dd-zone-stats">
+                              <span
+                                className="dd-zone-stats"
+                                title="Doublons = couples article + quantité répétés dans la zone. Lignes en trop = les répétitions au-delà de la première (si une seule occurrence est le vrai comptage). Unités = la somme des quantités de ces lignes en trop."
+                              >
                                 {fmtInt(z.nbDoublons)} doublon
                                 {z.nbDoublons > 1 ? "s" : ""} ·{" "}
                                 {fmtInt(z.lignesEnTrop)} ligne
@@ -641,6 +705,24 @@ const AdminDetectionDoublonsScreen = () => {
                               </td>
                               <td className="invd-num invd-ec-plus">
                                 +{fmtQte((g.occurrences - 1) * g.qte)}
+                              </td>
+                              <td className="invd-num dd-stock-cell">
+                                {fmtQte(g.stock)} / {fmtQte(g.totalBipe)}
+                                {g.surstock ? (
+                                  <span
+                                    className="dd-badge-surstock"
+                                    title={`SURSTOCK : ${fmtQte(g.excedent)} unité(s) bipée(s) au-delà du stock théorique, toutes zones confondues — le doublon est quasi certainement un comptage en trop`}
+                                  >
+                                    +{fmtQte(g.excedent)}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="dd-badge-dans-stock"
+                                    title="Le total bipé ne dépasse pas le stock théorique : le doublon PEUT être légitime (article réellement présent en plusieurs exemplaires)"
+                                  >
+                                    ok
+                                  </span>
+                                )}
                               </td>
                               <td className="dd-ordres">
                                 {g.ordres.length

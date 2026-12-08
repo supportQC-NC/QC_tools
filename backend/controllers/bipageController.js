@@ -3248,6 +3248,62 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
     ]),
   );
 
+  // ── SURSTOCK par article (08/12/2026, demande client) : le juge de paix
+  //    d'un doublon. Total bipé TOUTES ZONES de la session > stock théorique
+  //    → le comptage en trop est quasi certain ; total ≤ stock → le
+  //    « doublon » peut être légitime (l'article existe réellement en
+  //    plusieurs exemplaires). Même référence de stock que la feuille
+  //    d'écarts et le filtre « Qté bipée > stock » du Détail des bipages :
+  //    photo FIGÉE si active, sinon stock réel du cache ; article inconnu du
+  //    catalogue → stock 0 (tout comptage est un sur-comptage). ─────────────
+  const cleArticle = (l) =>
+    String(l.nart || l.codeScanne || l.eanArticle || "")
+      .trim()
+      .toUpperCase();
+  const totalParArticle = new Map();
+  for (const l of lignes) {
+    const art = cleArticle(l);
+    if (!art) continue;
+    totalParArticle.set(
+      art,
+      round3((totalParArticle.get(art) || 0) + (Number(l.qteScan) || 0)),
+    );
+  }
+  const fige = await chargerStockFige(session);
+  let acache = null;
+  if (!fige) {
+    await articleCacheService.preload(req.entreprise).catch(() => {});
+    acache = await articleCacheService
+      .getArticles(req.entreprise)
+      .catch(() => null);
+  }
+  const stockMemo = new Map();
+  const stockDe = (art) => {
+    if (stockMemo.has(art)) return stockMemo.get(art);
+    let s = 0;
+    if (fige) s = fige.get(art) ?? 0;
+    else if (acache) {
+      const idx = articleCacheService.lookupNart(acache, art);
+      s =
+        idx !== undefined
+          ? articleCacheService.calculateStockTotal(acache.records[idx])
+          : 0;
+    }
+    s = round3(s);
+    stockMemo.set(art, s);
+    return s;
+  };
+  const infoSurstock = (art) => {
+    const stock = stockDe(art);
+    const totalBipe = totalParArticle.get(art) || 0;
+    return {
+      stock,
+      totalBipe,
+      surstock: totalBipe > stock,
+      excedent: round3(totalBipe - stock),
+    };
+  };
+
   // Groupes (zone, article, quantité) : un doublon = le MÊME article avec la
   // MÊME quantité, au moins deux fois dans la même zone.
   const groupes = new Map();
@@ -3266,6 +3322,7 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       g = {
         zoneCode,
         zoneType,
+        art,
         nart: String(l.nart || "").trim(),
         code: String(l.nart || l.codeScanne || l.eanArticle || "").trim(),
         gencod: String(l.gencod || "").trim(),
@@ -3316,6 +3373,8 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       ordres: g.ordres.sort((a, b) => a - b),
       agents: [...g.agents],
       sources: [...g.sources],
+      // Surstock : stock théorique, total bipé toutes zones, verdict.
+      ...infoSurstock(g.art),
     });
   }
 
@@ -3399,6 +3458,15 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
         const ratio = longueur / Math.min(A.length, B.length);
         if (longueur < MIN_LIGNES_VERDICT || ratio < SEUIL_SIMILARITE) continue;
         const [zoneCode, zoneType] = cleZone.split("|");
+        // Surstock parmi les articles DUPLIQUÉS : combien dépassent leur
+        // stock théorique au total de la session — la confirmation chiffrée
+        // que le double bipage a gonflé le stock.
+        const artsDoubles = [
+          ...new Set(idxB.map((k) => B[k].split("|")[0])),
+        ];
+        const artsSurstock = artsDoubles.filter(
+          (a) => infoSurstock(a).surstock,
+        ).length;
         verdicts.push({
           zoneCode,
           zoneType,
@@ -3410,6 +3478,8 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
           unitesEnTrop: round3(
             idxB.reduce((s, k) => s + (flux[j].qtes[k] || 0), 0),
           ),
+          articlesCompares: artsDoubles.length,
+          articlesSurstock: artsSurstock,
           base: resumeCollecte(liste[i], A.length),
           doublon: resumeCollecte(liste[j], B.length),
         });
@@ -3486,6 +3556,7 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
       const bloc = flux.slice(g.depart, g.depart + g.longueur);
       const qteBloc = round3(bloc.reduce((s, t) => s + t.qte, 0));
       const debuts = [...g.debuts].sort((a, b) => a - b);
+      const artsBloc = [...new Set(bloc.map((t) => t.jeton.split("|")[0]))];
       sequences.push({
         zoneCode,
         zoneType,
@@ -3493,10 +3564,14 @@ const getDoublonsBipage = asyncHandler(async (req, res) => {
         longueur: g.longueur,
         repetitions: debuts.length,
         unitesEnTrop: round3(qteBloc * (debuts.length - 1)),
+        articlesSurstock: artsBloc.filter((a) => infoSurstock(a).surstock)
+          .length,
+        articlesCompares: artsBloc.length,
         lignes: bloc.map((t) => ({
           nart: t.nart,
           designation: t.designation,
           qte: t.qte,
+          ...infoSurstock(t.jeton.split("|")[0]),
         })),
         occurrences: debuts.map((d) => {
           const tranche = flux.slice(d, d + g.longueur);
