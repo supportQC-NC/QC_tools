@@ -13,9 +13,12 @@
 //      cases à cocher — 08/12/2026)                                 [Suivi bipage]
 //   4. Supprimer un IMPORT proforma / Excel (un document précis sur une zone,
 //      ou tous les imports d'une zone) — ajouté le 08/12/2026
-//   5. Supprimer une fiche de contrôle (et son PDF)                 [Fiches de contrôle]
-//   6. Supprimer un bilan de clôture                                [Bilans]
-//   7. Supprimer un inventaire ARCHIVÉ (cascade complète)           [Progression + Localisation]
+//   5. Supprimer un bilan de clôture                                [Bilans]
+//   6. Supprimer un inventaire ARCHIVÉ (cascade complète)           [Progression + Localisation]
+//
+// ⚠️ La suppression des FICHES DE CONTRÔLE (et leur PDF) a été RETIRÉE de cet
+// écran le 08/12/2026 (demande client) : la route serveur superAdmin existe
+// toujours, aucun écran ne l'appelle.
 //
 // DÉPLACER LE COMPTAGE d'une zone vers une autre (08/12/2026, demande client —
 // rayon rangé au mauvais emplacement) vit aussi ici : réétiquetage complet
@@ -64,6 +67,7 @@ import {
   HiEye,
   HiEyeOff,
   HiSwitchHorizontal,
+  HiArchive,
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
@@ -91,10 +95,9 @@ import {
   useGetImportsBipageQuery,
   useSupprimerImportsBipageMutation,
 } from "../../slices/bipageApiSlice";
-import {
-  useGetFichesQuery,
-  useDeleteFicheMutation,
-} from "../../slices/ficheControleApiSlice";
+// (la suppression des fiches de contrôle a été RETIRÉE de cet écran le
+// 08/12/2026, demande client — la route serveur superAdmin existe toujours)
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import "./AdminDangerScreen.css";
 
 const fmtDate = (d) => {
@@ -334,9 +337,6 @@ const AdminDangerScreen = () => {
     { entrepriseId },
     { skip: !entrepriseId },
   );
-  const { data: fichesData } = useGetFichesQuery(entrepriseId, {
-    skip: !entrepriseId,
-  });
   // Imports proformas / Excel de l'inventaire actif (un par document × zone ×
   // mode) : { active, imports }.
   const { data: importsData } = useGetImportsBipageQuery(entrepriseId, {
@@ -350,8 +350,6 @@ const AdminDangerScreen = () => {
     useRecommencerZoneMutation();
   const [supprimerBipage, { isLoading: suppressionBipage }] =
     useSupprimerBipageMutation();
-  const [deleteFiche, { isLoading: suppressionFiche }] =
-    useDeleteFicheMutation();
   const [deleteBilan, { isLoading: suppressionBilan }] =
     useDeleteBilanInventaireMutation();
   const [deleteSession, { isLoading: suppressionSession }] =
@@ -381,7 +379,6 @@ const AdminDangerScreen = () => {
     reinitialisation ||
     neutralisation ||
     deplacement ||
-    suppressionFiche ||
     suppressionBilan ||
     suppressionSession;
 
@@ -391,7 +388,16 @@ const AdminDangerScreen = () => {
   const [saisie, setSaisie] = useState("");
   const [message, setMessage] = useState(null); // { type: "ok"|"err", texte }
   const [rechercheComptage, setRechercheComptage] = useState("");
-  const [rechercheFiche, setRechercheFiche] = useState("");
+  // Groupes de zones REPLIABLES (section Comptages, 08/12/2026) : sur un gros
+  // inventaire la table est interminable — chaque bandeau de zone se replie.
+  const [zonesRepliees, setZonesRepliees] = useState(() => new Set());
+  const basculerZonePli = (cle) =>
+    setZonesRepliees((prev) => {
+      const n = new Set(prev);
+      if (n.has(cle)) n.delete(cle);
+      else n.add(cle);
+      return n;
+    });
   const [zoneARecommencer, setZoneARecommencer] = useState("");
   // Zone à neutraliser / réactiver (clé « code||type »).
   const [zoneANeutraliser, setZoneANeutraliser] = useState("");
@@ -459,17 +465,6 @@ const AdminDangerScreen = () => {
       ) || null,
     [zonesActives, zoneANeutraliser],
   );
-
-  const fichesFiltrees = useMemo(() => {
-    const liste = fichesData?.fiches || [];
-    const q = rechercheFiche.trim().toLowerCase();
-    if (!q) return liste;
-    return liste.filter((f) =>
-      `${f.zoneCode || ""} ${f.zoneLibelle || ""} ${f.datFileName || ""}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [fichesData, rechercheFiche]);
 
   // ── Comptages PAR ZONE : bipages collecteur + imports réunis ───────────
   // La question du terrain est « qu'est-ce qui compose le comptage de CETTE
@@ -627,7 +622,6 @@ const AdminDangerScreen = () => {
             {[
               ["dz-sec-actif", "Inventaire actif", null],
               ["dz-sec-comptages", "Comptages par zone", totalComptages],
-              ["dz-sec-fiches", "Fiches", (fichesData?.fiches || []).length],
               ["dz-sec-bilans", "Bilans", bilans.length],
               ["dz-sec-archives", "Archivés", historiqueArchives.length],
             ].map(([id, libelle, nb]) => (
@@ -651,354 +645,409 @@ const AdminDangerScreen = () => {
 
       {entrepriseId && (
         <>
-          {/* ── 1 · Inventaire actif ─────────────────────────────────── */}
+          {/* ── 1 · Inventaire actif — CARTES D'ACTION par gravité
+              (08/12/2026, refonte design) : ambre = réversible / réorganise,
+              rouge = irréversible. La logique de chaque action est INCHANGÉE,
+              seuls les habillages bougent ; les longues explications vivent
+              derrière les bulles « ? ». */}
           <section className="dz-section" id="dz-sec-actif">
-            <h2>Inventaire actif</h2>
+            <h2>
+              Inventaire actif
+              {sessionActive && (
+                <span className="dz-sec-badge">{sessionActive.nom}</span>
+              )}
+            </h2>
             {!sessionActive ? (
               <p className="dz-vide">Aucun inventaire en cours.</p>
             ) : (
-              <>
-                {/* Neutraliser / réactiver une zone — RÉVERSIBLE (rien n'est
-                    supprimé), déplacée ici depuis la Progression le
-                    08/12/2026 : l'état « Neutralisée » reste affiché là-bas,
-                    seule l'action vit ici. `confirmer: true` d'office — la
-                    modale à mot retapé remplace la confirmation en deux temps
-                    de l'ancien écran. */}
-                <div className="dz-ligne-action">
-                  <div>
-                    <h3>Neutraliser / réactiver une zone</h3>
-                    <p>
-                      Une zone neutralisée (rayon qui n'existe plus
-                      physiquement) sort de l'avancement, du récap et des
-                      écarts, et ses coupons sont refusés au scan.{" "}
-                      <strong>Rien n'est supprimé</strong> — réversible à tout
-                      moment.
-                    </p>
+              <div className="dz-actions-grille">
+                {/* Neutraliser / réactiver — RÉVERSIBLE. */}
+                <div className="dz-carte dz-carte-warn">
+                  <div className="dz-carte-head">
+                    <h3>
+                      <HiEyeOff aria-hidden="true" /> Neutraliser / réactiver
+                      une zone
+                    </h3>
+                    <span className="dz-pill dz-pill-warn">réversible</span>
+                  </div>
+                  <p className="dz-carte-desc">
+                    Sortir du comptage un rayon qui n'existe plus — rien n'est
+                    supprimé.
+                    <AideBulle titre="Que fait la neutralisation ?">
+                      <p>
+                        La zone sort de l'avancement, du récap et des écarts,
+                        et ses coupons sont refusés au scan.
+                      </p>
+                      <p>
+                        Ses phases et bipages sont intégralement conservés :
+                        la réactiver rend tout tel quel.
+                      </p>
+                    </AideBulle>
+                  </p>
+                  <select
+                    className="dz-select"
+                    value={zoneANeutraliser}
+                    onChange={(e) => setZoneANeutraliser(e.target.value)}
+                    aria-label="Zone à neutraliser ou réactiver"
+                  >
+                    <option value="">— Choisir la zone —</option>
+                    {zonesActives.map((z) => (
+                      <option
+                        key={`${z.code}||${z.type || ""}`}
+                        value={`${z.code}||${z.type || ""}`}
+                      >
+                        {z.code}
+                        {z.type ? ` · ${z.type}` : ""}
+                        {z.libelle ? ` — ${z.libelle}` : ""}
+                        {z.neutralisee ? " (neutralisée)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="dz-carte-pied">
+                    <button
+                      type="button"
+                      className={zoneNeutra?.neutralisee ? "dz-btn-ok" : "dz-btn-warn"}
+                      disabled={!zoneNeutra || occupe}
+                      onClick={() =>
+                        zoneNeutra &&
+                        demander({
+                          titre: zoneNeutra.neutralisee
+                            ? `Réactiver la zone « ${zoneNeutra.code} »`
+                            : `Neutraliser la zone « ${zoneNeutra.code} »`,
+                          intro: "Action RÉVERSIBLE — elle va :",
+                          pertes: zoneNeutra.neutralisee
+                            ? [
+                                "réintégrer la zone dans l'avancement, le récap et les écarts",
+                                "réaccepter ses coupons au scan",
+                                "ses phases et bipages ressortent tels quels",
+                              ]
+                            : [
+                                "sortir la zone de l'avancement, du récap et des écarts",
+                                "refuser ses coupons au scan",
+                                "conserver intégralement ses phases et bipages (réactivable à tout moment)",
+                              ],
+                          mot: zoneNeutra.code,
+                          verbe: zoneNeutra.neutralisee
+                            ? "Réactiver"
+                            : "Neutraliser",
+                          reversible: true,
+                          action: async () => {
+                            await setZoneNeutralisee({
+                              entrepriseId,
+                              code: zoneNeutra.code,
+                              emplacement: zoneNeutra.type || "",
+                              neutralisee: !zoneNeutra.neutralisee,
+                              confirmer: true,
+                            }).unwrap();
+                            setZoneANeutraliser("");
+                          },
+                        })
+                      }
+                    >
+                      {zoneNeutra?.neutralisee ? (
+                        <>
+                          <HiEye aria-hidden="true" /> Réactiver…
+                        </>
+                      ) : (
+                        <>
+                          <HiEyeOff aria-hidden="true" /> Neutraliser…
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Déplacer le comptage — réorganisation (données conservées). */}
+                <div className="dz-carte dz-carte-warn">
+                  <div className="dz-carte-head">
+                    <h3>
+                      <HiSwitchHorizontal aria-hidden="true" /> Déplacer le
+                      comptage d'une zone
+                    </h3>
+                    <span className="dz-pill dz-pill-warn">réorganisation</span>
+                  </div>
+                  <p className="dz-carte-desc">
+                    Réétiqueter tout le comptage d'une zone vers une autre
+                    (mauvais emplacement, mauvais code).
+                    <AideBulle titre="Que fait le déplacement ?">
+                      <p>
+                        Bipages collecteur, imports proforma/Excel et ajouts de
+                        la source sont réétiquetés vers la cible — provenances
+                        et agents conservés.
+                      </p>
+                      <p>
+                        La source se vide (fiche retirée, phase bipage remise à
+                        zéro). Si la cible a déjà un comptage, le comptage
+                        déplacé <b>s'ajoute à la suite</b> (marqué « ajout »,
+                        doublons signalés D comme un re-bipage).
+                      </p>
+                    </AideBulle>
+                  </p>
+                  <div className="dz-deplacer-selects">
                     <select
                       className="dz-select"
-                      value={zoneANeutraliser}
-                      onChange={(e) => setZoneANeutraliser(e.target.value)}
-                      aria-label="Zone à neutraliser ou réactiver"
+                      value={deplacerSourceCle}
+                      onChange={(e) => setDeplacerSourceCle(e.target.value)}
+                      aria-label="Zone source (comptage à déplacer)"
                     >
-                      <option value="">— Choisir la zone —</option>
-                      {zonesActives.map((z) => (
-                        <option
-                          key={`${z.code}||${z.type || ""}`}
-                          value={`${z.code}||${z.type || ""}`}
-                        >
-                          {z.code}
-                          {z.type ? ` · ${z.type}` : ""}
-                          {z.libelle ? ` — ${z.libelle}` : ""}
-                          {z.neutralisee ? " (neutralisée)" : ""}
+                      <option value="">— Source (comptage à déplacer) —</option>
+                      {zonesAvecComptage.map((z) => (
+                        <option key={z.cle} value={z.cle}>
+                          {z.zoneCode}
+                          {z.zoneType ? ` · ${z.zoneType}` : ""} — {z.nb}{" "}
+                          comptage{z.nb > 1 ? "s" : ""}
                         </option>
                       ))}
                     </select>
-                  </div>
-                  <button
-                    type="button"
-                    className={zoneNeutra?.neutralisee ? "dz-btn-ok" : "dz-btn-warn"}
-                    disabled={!zoneNeutra || occupe}
-                    onClick={() =>
-                      zoneNeutra &&
-                      demander({
-                        titre: zoneNeutra.neutralisee
-                          ? `Réactiver la zone « ${zoneNeutra.code} »`
-                          : `Neutraliser la zone « ${zoneNeutra.code} »`,
-                        intro: "Action RÉVERSIBLE — elle va :",
-                        pertes: zoneNeutra.neutralisee
-                          ? [
-                              "réintégrer la zone dans l'avancement, le récap et les écarts",
-                              "réaccepter ses coupons au scan",
-                              "ses phases et bipages ressortent tels quels",
-                            ]
-                          : [
-                              "sortir la zone de l'avancement, du récap et des écarts",
-                              "refuser ses coupons au scan",
-                              "conserver intégralement ses phases et bipages (réactivable à tout moment)",
-                            ],
-                        mot: zoneNeutra.code,
-                        verbe: zoneNeutra.neutralisee
-                          ? "Réactiver"
-                          : "Neutraliser",
-                        reversible: true,
-                        action: async () => {
-                          await setZoneNeutralisee({
-                            entrepriseId,
-                            code: zoneNeutra.code,
-                            emplacement: zoneNeutra.type || "",
-                            neutralisee: !zoneNeutra.neutralisee,
-                            confirmer: true,
-                          }).unwrap();
-                          setZoneANeutraliser("");
-                        },
-                      })
-                    }
-                  >
-                    {zoneNeutra?.neutralisee ? (
-                      <>
-                        <HiEye aria-hidden="true" /> Réactiver…
-                      </>
-                    ) : (
-                      <>
-                        <HiEyeOff aria-hidden="true" /> Neutraliser…
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Déplacer le comptage d'une zone vers une autre (08/12/2026,
-                    demande client) : le cas du rayon rangé au mauvais
-                    EMPLACEMENT (dictionnaire disait MAGASIN, c'est un DOCK).
-                    La source liste les zones qui PORTENT du comptage — y
-                    compris un comptage orphelin dont la fiche de zone a déjà
-                    changé d'emplacement. */}
-                <div className="dz-ligne-action">
-                  <div>
-                    <h3>Déplacer le comptage d'une zone</h3>
-                    <p>
-                      Tout le comptage de la source (bipages collecteur,
-                      imports proforma/Excel, ajouts) est réétiqueté vers la
-                      cible — provenances et agents conservés. La source se
-                      vide ; si la cible a déjà un comptage, le comptage
-                      déplacé <strong>s'ajoute à la suite</strong> (marqué
-                      « ajout », doublons signalés D comme un re-bipage).
-                    </p>
-                    <div className="dz-deplacer-selects">
-                      <select
-                        className="dz-select"
-                        value={deplacerSourceCle}
-                        onChange={(e) => setDeplacerSourceCle(e.target.value)}
-                        aria-label="Zone source (comptage à déplacer)"
-                      >
-                        <option value="">— Source (comptage à déplacer) —</option>
-                        {zonesAvecComptage.map((z) => (
-                          <option key={z.cle} value={z.cle}>
-                            {z.zoneCode}
-                            {z.zoneType ? ` · ${z.zoneType}` : ""} — {z.nb}{" "}
-                            comptage{z.nb > 1 ? "s" : ""}
+                    <HiSwitchHorizontal
+                      aria-hidden="true"
+                      className="dz-deplacer-fleche"
+                    />
+                    <select
+                      className="dz-select"
+                      value={deplacerCibleCle}
+                      onChange={(e) => setDeplacerCibleCle(e.target.value)}
+                      aria-label="Zone cible"
+                    >
+                      <option value="">— Cible (zone de l'inventaire) —</option>
+                      {zonesActives
+                        .filter(
+                          (z) =>
+                            `${z.code}||${z.type || ""}` !== deplacerSourceCle,
+                        )
+                        .map((z) => (
+                          <option
+                            key={`${z.code}||${z.type || ""}`}
+                            value={`${z.code}||${z.type || ""}`}
+                          >
+                            {z.code}
+                            {z.type ? ` · ${z.type}` : ""}
+                            {z.libelle ? ` — ${z.libelle}` : ""}
+                            {z.neutralisee ? " (neutralisée)" : ""}
                           </option>
                         ))}
-                      </select>
-                      <HiSwitchHorizontal
-                        aria-hidden="true"
-                        className="dz-deplacer-fleche"
-                      />
-                      <select
-                        className="dz-select"
-                        value={deplacerCibleCle}
-                        onChange={(e) => setDeplacerCibleCle(e.target.value)}
-                        aria-label="Zone cible"
-                      >
-                        <option value="">— Cible (zone de l'inventaire) —</option>
-                        {zonesActives
-                          .filter(
-                            (z) =>
-                              `${z.code}||${z.type || ""}` !==
-                              deplacerSourceCle,
-                          )
-                          .map((z) => (
-                            <option
-                              key={`${z.code}||${z.type || ""}`}
-                              value={`${z.code}||${z.type || ""}`}
-                            >
-                              {z.code}
-                              {z.type ? ` · ${z.type}` : ""}
-                              {z.libelle ? ` — ${z.libelle}` : ""}
-                              {z.neutralisee ? " (neutralisée)" : ""}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="dz-btn-warn"
-                    disabled={!deplacerSource || !deplacerCible || occupe}
-                    onClick={() =>
-                      deplacerSource &&
-                      deplacerCible &&
-                      demander({
-                        titre: `Déplacer le comptage de « ${deplacerSource.zoneCode}${
-                          deplacerSource.zoneType
-                            ? ` (${deplacerSource.zoneType})`
-                            : ""
-                        } » vers « ${deplacerCible.code}${
-                          deplacerCible.type ? ` (${deplacerCible.type})` : ""
-                        } »`,
-                        intro: "Cette action va :",
-                        pertes: [
-                          "réétiqueter vers la cible TOUT le comptage de la source (bipages collecteur, imports, ajouts) — provenances et agents conservés",
-                          "si la cible porte déjà un comptage, le comptage déplacé S'AJOUTE à la suite (marqué « ajout », doublons D)",
-                          "vider la zone source : fiche et fichiers retirés, phase bipage remise à zéro (papillonnage conservé)",
-                          "régénérer la fiche de contrôle de la cible (à réimprimer depuis l'écran Fiches de contrôle)",
-                        ],
-                        mot: deplacerSource.zoneCode,
-                        verbe: "Déplacer le comptage",
-                        action: async () => {
-                          await deplacerComptage({
-                            entrepriseId,
-                            source: {
-                              code: deplacerSource.zoneCode,
-                              type: deplacerSource.zoneType,
-                            },
-                            cible: {
-                              code: deplacerCible.code,
-                              type: deplacerCible.type || "",
-                            },
-                          }).unwrap();
-                          setDeplacerSourceCle("");
-                          setDeplacerCibleCle("");
-                        },
-                      })
-                    }
-                  >
-                    <HiSwitchHorizontal aria-hidden="true" /> Déplacer…
-                  </button>
-                </div>
-
-                <div className="dz-ligne-action">
-                  <div>
-                    <h3>Recommencer une zone</h3>
-                    <p>
-                      Table rase du comptage d'UNE zone : lignes bipées,
-                      comptages importés (proformas / Excel), statut imprimé et
-                      fichiers .DAT/PDF archivés. La zone redevient bipable.
-                    </p>
-                    <select
-                      className="dz-select"
-                      value={zoneARecommencer}
-                      onChange={(e) => setZoneARecommencer(e.target.value)}
-                      aria-label="Zone à recommencer"
-                    >
-                      <option value="">— Choisir la zone —</option>
-                      {zonesActives.map((z) => (
-                        <option
-                          key={`${z.code}||${z.type || ""}`}
-                          value={z.code}
-                        >
-                          {z.code}
-                          {z.type ? ` · ${z.type}` : ""}
-                          {z.libelle ? ` — ${z.libelle}` : ""}
-                        </option>
-                      ))}
                     </select>
                   </div>
-                  <button
-                    type="button"
-                    className="dz-btn-danger"
-                    disabled={!zoneARecommencer || occupe}
-                    onClick={() =>
-                      demander({
-                        titre: `Recommencer la zone « ${zoneARecommencer} »`,
-                        pertes: [
-                          "toutes les lignes bipées de la zone (tous agents)",
-                          "les comptages importés (proformas / Excel, ajouts et déductions)",
-                          "le statut imprimé et les fichiers .DAT / PDF archivés",
-                        ],
-                        mot: zoneARecommencer,
-                        action: async () => {
-                          await recommencerZone({
-                            entrepriseId,
-                            zoneCode: zoneARecommencer,
-                          }).unwrap();
-                          setZoneARecommencer("");
-                        },
-                      })
-                    }
-                  >
-                    <HiRefresh aria-hidden="true" /> Recommencer…
-                  </button>
+                  <div className="dz-carte-pied">
+                    <button
+                      type="button"
+                      className="dz-btn-warn"
+                      disabled={!deplacerSource || !deplacerCible || occupe}
+                      onClick={() =>
+                        deplacerSource &&
+                        deplacerCible &&
+                        demander({
+                          titre: `Déplacer le comptage de « ${deplacerSource.zoneCode}${
+                            deplacerSource.zoneType
+                              ? ` (${deplacerSource.zoneType})`
+                              : ""
+                          } » vers « ${deplacerCible.code}${
+                            deplacerCible.type ? ` (${deplacerCible.type})` : ""
+                          } »`,
+                          intro: "Cette action va :",
+                          pertes: [
+                            "réétiqueter vers la cible TOUT le comptage de la source (bipages collecteur, imports, ajouts) — provenances et agents conservés",
+                            "si la cible porte déjà un comptage, le comptage déplacé S'AJOUTE à la suite (marqué « ajout », doublons D)",
+                            "vider la zone source : fiche et fichiers retirés, phase bipage remise à zéro (papillonnage conservé)",
+                            "régénérer la fiche de contrôle de la cible (à réimprimer depuis l'écran Fiches de contrôle)",
+                          ],
+                          mot: deplacerSource.zoneCode,
+                          verbe: "Déplacer le comptage",
+                          action: async () => {
+                            await deplacerComptage({
+                              entrepriseId,
+                              source: {
+                                code: deplacerSource.zoneCode,
+                                type: deplacerSource.zoneType,
+                              },
+                              cible: {
+                                code: deplacerCible.code,
+                                type: deplacerCible.type || "",
+                              },
+                            }).unwrap();
+                            setDeplacerSourceCle("");
+                            setDeplacerCibleCle("");
+                          },
+                        })
+                      }
+                    >
+                      <HiSwitchHorizontal aria-hidden="true" /> Déplacer…
+                    </button>
+                  </div>
                 </div>
 
-                {/* Réinitialiser — déplacé ici depuis la Progression le
-                    08/12/2026. Le nouvel inventaire reprend les RÉGLAGES de
-                    l'actuel (dossier, sélection de proformas, date cible) :
-                    le formulaire complet d'initialisation reste sur la
-                    Progression, pour le PREMIER inventaire. */}
-                <div className="dz-ligne-action">
-                  <div>
-                    <h3>Réinitialiser l'inventaire « {sessionActive.nom} »</h3>
-                    <p>
-                      Archive l'inventaire en cours (consultable dans
-                      l'historique) et en recrée un nouveau à partir des zones
-                      actuelles, avec les mêmes réglages — dossier{" "}
-                      {sessionActive.destination === "collect_sec"
-                        ? "collect_sec"
-                        : "partage STOCK"}
-                      , sélection de proformas et date cible. L'avancement
-                      repart de zéro.
-                    </p>
+                {/* Recommencer une zone — IRRÉVERSIBLE. */}
+                <div className="dz-carte dz-carte-danger">
+                  <div className="dz-carte-head">
+                    <h3>
+                      <HiRefresh aria-hidden="true" /> Recommencer une zone
+                    </h3>
+                    <span className="dz-pill dz-pill-danger">irréversible</span>
                   </div>
-                  <button
-                    type="button"
-                    className="dz-btn-danger"
-                    disabled={occupe}
-                    onClick={() =>
-                      demander({
-                        titre: `Réinitialiser l'inventaire « ${sessionActive.nom} »`,
-                        intro: "Cette action va :",
-                        pertes: [
-                          "archiver l'inventaire en cours (bilan de clôture conservé, consultable dans l'historique)",
-                          "faire repartir de zéro l'avancement, le scan des coupons et les dépôts des collecteurs",
-                          "recréer un inventaire avec les mêmes zones et les mêmes réglages (dossier, proformas, date cible)",
-                        ],
-                        mot: trigramme,
-                        verbe: "Réinitialiser",
-                        action: async () => {
-                          await initInventaire({
-                            entrepriseId,
-                            filtreProformas: {
-                              dateDebut:
-                                sessionActive.filtreProformas?.dateDebut || "",
-                              dateFin:
-                                sessionActive.filtreProformas?.dateFin || "",
-                              clients:
-                                sessionActive.filtreProformas?.clients || "",
-                            },
-                            destination:
-                              sessionActive.destination || "rcommun",
-                            dateCible: sessionActive.dateCible || null,
-                          }).unwrap();
-                        },
-                      })
-                    }
+                  <p className="dz-carte-desc">
+                    Table rase du comptage d'UNE zone — elle redevient bipable.
+                    <AideBulle titre="Ce qui est effacé">
+                      <p>
+                        Toutes les lignes bipées de la zone (tous agents), les
+                        comptages importés (proformas / Excel, ajouts et
+                        déductions), le statut imprimé et les fichiers
+                        .DAT / PDF archivés.
+                      </p>
+                    </AideBulle>
+                  </p>
+                  <select
+                    className="dz-select"
+                    value={zoneARecommencer}
+                    onChange={(e) => setZoneARecommencer(e.target.value)}
+                    aria-label="Zone à recommencer"
                   >
-                    <HiRefresh aria-hidden="true" /> Réinitialiser…
-                  </button>
+                    <option value="">— Choisir la zone —</option>
+                    {zonesActives.map((z) => (
+                      <option key={`${z.code}||${z.type || ""}`} value={z.code}>
+                        {z.code}
+                        {z.type ? ` · ${z.type}` : ""}
+                        {z.libelle ? ` — ${z.libelle}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="dz-carte-pied">
+                    <button
+                      type="button"
+                      className="dz-btn-danger"
+                      disabled={!zoneARecommencer || occupe}
+                      onClick={() =>
+                        demander({
+                          titre: `Recommencer la zone « ${zoneARecommencer} »`,
+                          pertes: [
+                            "toutes les lignes bipées de la zone (tous agents)",
+                            "les comptages importés (proformas / Excel, ajouts et déductions)",
+                            "le statut imprimé et les fichiers .DAT / PDF archivés",
+                          ],
+                          mot: zoneARecommencer,
+                          action: async () => {
+                            await recommencerZone({
+                              entrepriseId,
+                              zoneCode: zoneARecommencer,
+                            }).unwrap();
+                            setZoneARecommencer("");
+                          },
+                        })
+                      }
+                    >
+                      <HiRefresh aria-hidden="true" /> Recommencer…
+                    </button>
+                  </div>
                 </div>
 
-                <div className="dz-ligne-action">
-                  <div>
-                    <h3>Annuler l'inventaire « {sessionActive.nom} »</h3>
-                    <p>
-                      Table rase de la session : zones, bipages, fiches de
-                      contrôle, dossier de dépôt et miroir FTP. Irréversible.
-                    </p>
+                {/* Réinitialiser — IRRÉVERSIBLE (archive + recrée, réglages
+                    repris de la session active). */}
+                <div className="dz-carte dz-carte-danger">
+                  <div className="dz-carte-head">
+                    <h3>
+                      <HiArchive aria-hidden="true" /> Réinitialiser
+                      l'inventaire
+                    </h3>
+                    <span className="dz-pill dz-pill-danger">irréversible</span>
                   </div>
-                  <button
-                    type="button"
-                    className="dz-btn-danger"
-                    disabled={occupe}
-                    onClick={() =>
-                      demander({
-                        titre: `Annuler l'inventaire « ${sessionActive.nom} »`,
-                        pertes: [
-                          "toutes les zones et leurs phases",
-                          "tous les bipages de la session",
-                          "les fiches de contrôle et les fichiers .DAT / PDF",
-                          "le dossier de dépôt et le miroir FTP",
-                        ],
-                        mot: trigramme,
-                        action: async () => {
-                          await annulerInventaire(entrepriseId).unwrap();
-                        },
-                      })
-                    }
-                  >
-                    <HiTrash aria-hidden="true" /> Annuler l'inventaire…
-                  </button>
+                  <p className="dz-carte-desc">
+                    Archiver « {sessionActive.nom} » et repartir de zéro —
+                    mêmes zones, mêmes réglages.
+                    <AideBulle titre="Que fait la réinitialisation ?">
+                      <p>
+                        L'inventaire en cours est archivé (bilan de clôture
+                        conservé, consultable dans l'historique) et un nouveau
+                        est recréé à partir des zones actuelles.
+                      </p>
+                      <p>
+                        Les réglages sont repris tels quels : dossier{" "}
+                        {sessionActive.destination === "collect_sec"
+                          ? "collect_sec"
+                          : "partage STOCK"}
+                        , sélection de proformas et date cible. L'avancement,
+                        le scan des coupons et les dépôts repartent de zéro.
+                      </p>
+                    </AideBulle>
+                  </p>
+                  <div className="dz-carte-pied">
+                    <button
+                      type="button"
+                      className="dz-btn-danger"
+                      disabled={occupe}
+                      onClick={() =>
+                        demander({
+                          titre: `Réinitialiser l'inventaire « ${sessionActive.nom} »`,
+                          intro: "Cette action va :",
+                          pertes: [
+                            "archiver l'inventaire en cours (bilan de clôture conservé, consultable dans l'historique)",
+                            "faire repartir de zéro l'avancement, le scan des coupons et les dépôts des collecteurs",
+                            "recréer un inventaire avec les mêmes zones et les mêmes réglages (dossier, proformas, date cible)",
+                          ],
+                          mot: trigramme,
+                          verbe: "Réinitialiser",
+                          action: async () => {
+                            await initInventaire({
+                              entrepriseId,
+                              filtreProformas: {
+                                dateDebut:
+                                  sessionActive.filtreProformas?.dateDebut ||
+                                  "",
+                                dateFin:
+                                  sessionActive.filtreProformas?.dateFin || "",
+                                clients:
+                                  sessionActive.filtreProformas?.clients || "",
+                              },
+                              destination:
+                                sessionActive.destination || "rcommun",
+                              dateCible: sessionActive.dateCible || null,
+                            }).unwrap();
+                          },
+                        })
+                      }
+                    >
+                      <HiArchive aria-hidden="true" /> Réinitialiser…
+                    </button>
+                  </div>
                 </div>
-              </>
+
+                {/* Annuler l'inventaire — LA table rase, carte pleine largeur. */}
+                <div className="dz-carte dz-carte-danger dz-carte-large">
+                  <div className="dz-carte-head">
+                    <h3>
+                      <HiTrash aria-hidden="true" /> Annuler l'inventaire
+                      « {sessionActive.nom} »
+                    </h3>
+                    <span className="dz-pill dz-pill-danger">irréversible</span>
+                  </div>
+                  <p className="dz-carte-desc">
+                    Table rase complète de la session : zones, bipages, fiches
+                    de contrôle, dossier de dépôt et miroir FTP.
+                  </p>
+                  <div className="dz-carte-pied">
+                    <button
+                      type="button"
+                      className="dz-btn-danger"
+                      disabled={occupe}
+                      onClick={() =>
+                        demander({
+                          titre: `Annuler l'inventaire « ${sessionActive.nom} »`,
+                          pertes: [
+                            "toutes les zones et leurs phases",
+                            "tous les bipages de la session",
+                            "les fiches de contrôle et les fichiers .DAT / PDF",
+                            "le dossier de dépôt et le miroir FTP",
+                          ],
+                          mot: trigramme,
+                          action: async () => {
+                            await annulerInventaire(entrepriseId).unwrap();
+                          },
+                        })
+                      }
+                    >
+                      <HiTrash aria-hidden="true" /> Annuler l'inventaire…
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
           </section>
 
@@ -1015,12 +1064,28 @@ const AdminDangerScreen = () => {
               contrôle) ; la mise à 0 — <strong>réversible</strong> — conserve
               les lignes avec une quantité nulle.
             </p>
-            <input
-              className="dz-recherche"
-              placeholder="Filtrer par zone, agent, n° proforma, client…"
-              value={rechercheComptage}
-              onChange={(e) => setRechercheComptage(e.target.value)}
-            />
+            <div className="dz-comptages-outils">
+              <input
+                className="dz-recherche"
+                placeholder="Filtrer par zone, agent, n° proforma, client…"
+                value={rechercheComptage}
+                onChange={(e) => setRechercheComptage(e.target.value)}
+              />
+              <button
+                type="button"
+                className="dz-btn-retour dz-plier-tout"
+                onClick={() =>
+                  setZonesRepliees((prev) =>
+                    prev.size
+                      ? new Set()
+                      : new Set(comptagesParZone.map((g) => g.cle)),
+                  )
+                }
+                title="Replier ou déplier tous les bandeaux de zone"
+              >
+                {zonesRepliees.size ? "Tout déplier" : "Tout replier"}
+              </button>
+            </div>
             {!totalComptages ? (
               <p className="dz-vide">
                 {rechercheComptage.trim()
@@ -1043,10 +1108,24 @@ const AdminDangerScreen = () => {
                 <tbody>
                   {comptagesParZone.map((g) => (
                     <Fragment key={g.cle}>
-                      {/* En-tête de zone : composition + suppression de TOUS
-                          ses imports en une action. */}
+                      {/* En-tête de zone REPLIABLE : composition + suppression
+                          de TOUS ses imports en une action. */}
                       <tr className="dz-zone-row">
-                        <td colSpan={5}>
+                        <td
+                          colSpan={5}
+                          className="dz-zone-pliable"
+                          onClick={() => basculerZonePli(g.cle)}
+                          title={
+                            zonesRepliees.has(g.cle)
+                              ? "Déplier la zone"
+                              : "Replier la zone"
+                          }
+                        >
+                          {zonesRepliees.has(g.cle) ? (
+                            <HiChevronRight aria-hidden="true" />
+                          ) : (
+                            <HiChevronDown aria-hidden="true" />
+                          )}{" "}
                           Zone <b>{g.zoneCode}</b>
                           {g.zoneType ? ` (${g.zoneType})` : ""} —{" "}
                           {g.nbBipages} bipage{g.nbBipages > 1 ? "s" : ""}{" "}
@@ -1087,7 +1166,8 @@ const AdminDangerScreen = () => {
                         </td>
                       </tr>
 
-                      {g.entrees.map((e) =>
+                      {!zonesRepliees.has(g.cle) &&
+                      g.entrees.map((e) =>
                         e.genre === "bipage" ? (
                           <Fragment key={e.id}>
                             <tr
@@ -1335,69 +1415,6 @@ const AdminDangerScreen = () => {
           {/* ── 3-4-5 · Fiches / Bilans / Archivés : sections COURTES, en
               colonnes sur grand écran plutôt qu'empilées pleine largeur. */}
           <div className="dz-grille">
-          {/* ── 3 · Fiches de contrôle ───────────────────────────────── */}
-          <section className="dz-section" id="dz-sec-fiches">
-            <h2>Fiches de contrôle</h2>
-            <p>Supprime la fiche ET son PDF sur le partage.</p>
-            <input
-              className="dz-recherche"
-              placeholder="Filtrer par zone ou fichier…"
-              value={rechercheFiche}
-              onChange={(e) => setRechercheFiche(e.target.value)}
-            />
-            {!fichesFiltrees.length ? (
-              <p className="dz-vide">Aucune fiche.</p>
-            ) : (
-              <table className="dz-table">
-                <thead>
-                  <tr>
-                    <th>Zone</th>
-                    <th>Fichier</th>
-                    <th>Date</th>
-                    <th aria-label="Action" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {fichesFiltrees.map((f) => (
-                    <tr key={f._id}>
-                      <td>
-                        {f.zoneCode || "—"}
-                        {f.zoneLibelle ? ` — ${f.zoneLibelle}` : ""}
-                      </td>
-                      <td className="dz-fichier">{f.datFileName || "—"}</td>
-                      <td>{fmtDate(f.date || f.createdAt)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="dz-btn-mini"
-                          title="Supprimer cette fiche et son PDF"
-                          disabled={occupe}
-                          onClick={() =>
-                            demander({
-                              titre: `Supprimer la fiche « ${
-                                f.zoneCode || f.datFileName || f._id
-                              } »`,
-                              pertes: ["la fiche et son PDF sur le partage"],
-                              mot: f.zoneCode || "SUPPRIMER",
-                              action: async () => {
-                                await deleteFiche({
-                                  entrepriseId,
-                                  id: f._id,
-                                }).unwrap();
-                              },
-                            })
-                          }
-                        >
-                          <HiTrash aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-
           {/* ── 4 · Bilans de clôture ────────────────────────────────── */}
           <section className="dz-section" id="dz-sec-bilans">
             <h2>Bilans de clôture</h2>
@@ -1527,6 +1544,17 @@ const AdminDangerScreen = () => {
             <h3 className="dz-modale-titre">
               <HiExclamation aria-hidden="true" /> {confirmation.titre}
             </h3>
+            {/* Gravité annoncée AVANT de lire le détail : pastille réversible
+                (ambre) ou irréversible (rouge). */}
+            <span
+              className={`dz-pill ${
+                confirmation.reversible ? "dz-pill-warn" : "dz-pill-danger"
+              } dz-modale-pill`}
+            >
+              {confirmation.reversible
+                ? "action réversible"
+                : "action irréversible"}
+            </span>
             <p>
               {confirmation.intro || "Cette action va supprimer définitivement :"}
             </p>
@@ -1543,6 +1571,12 @@ const AdminDangerScreen = () => {
               className="dz-modale-input"
               value={saisie}
               onChange={(e) => setSaisie(e.target.value)}
+              onKeyDown={(e) => {
+                // Entrée confirme — seulement si le mot correspond (executer
+                // revérifie de toute façon) ; Échap ferme.
+                if (e.key === "Enter" && !occupe) executer();
+                if (e.key === "Escape") fermer();
+              }}
               autoFocus
               autoComplete="off"
             />

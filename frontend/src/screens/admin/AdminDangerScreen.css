@@ -96,9 +96,143 @@
   background: var(--admin-card-bg, #111827);
 }
 .dz-section > h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   margin: 0 0 6px;
   font-size: 1.1rem;
   color: #fca5a5;
+}
+.dz-sec-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--admin-border, #374151);
+  background: var(--admin-input-bg, #1f2937);
+  color: var(--admin-text, #e5e7eb);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+/* ── Cartes d'action (section Inventaire actif, 08/12/2026) ────────────────
+   Une carte par action, codée par GRAVITÉ : ambre = réversible / réorganise,
+   rouge = irréversible. Grille 2 colonnes, l'annulation en pleine largeur. */
+.dz-actions-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  gap: 14px;
+}
+.dz-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--admin-border, #374151);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: var(--admin-input-bg, #1f2937);
+}
+.dz-carte-warn {
+  border-left-color: #b45309;
+}
+.dz-carte-danger {
+  border-left-color: #b91c1c;
+}
+.dz-carte-large {
+  grid-column: 1 / -1;
+}
+.dz-carte-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dz-carte-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.98rem;
+}
+.dz-carte-warn .dz-carte-head h3 svg {
+  color: #fbbf24;
+}
+.dz-carte-danger .dz-carte-head h3 svg {
+  color: #f87171;
+}
+.dz-carte-desc {
+  margin: 0;
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.dz-carte-pied {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+.dz-carte .dz-select {
+  min-width: 0;
+  width: 100%;
+}
+.dz-carte .dz-deplacer-selects .dz-select {
+  flex: 1 1 150px;
+}
+
+/* Pastille de gravité (cartes ET modale de confirmation). */
+.dz-pill {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.dz-pill-warn {
+  color: #fbbf24;
+  border-color: #92600a;
+  background: rgba(251, 191, 36, 0.1);
+}
+.dz-pill-danger {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+  background: rgba(248, 113, 113, 0.1);
+}
+.dz-modale-pill {
+  display: inline-block;
+  margin-bottom: 10px;
+}
+
+/* Barre d'outils des Comptages : recherche + plier/déplier côte à côte. */
+.dz-comptages-outils {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.dz-comptages-outils .dz-recherche {
+  margin-bottom: 0;
+  flex: 1 1 260px;
+}
+.dz-plier-tout {
+  white-space: nowrap;
+  font-size: 0.85rem;
+  padding: 8px 12px;
+}
+.dz-zone-pliable {
+  cursor: pointer;
+  user-select: none;
+}
+.dz-zone-pliable svg {
+  vertical-align: -2px;
+  color: var(--admin-text-muted, #9ca3af);
+}
+.dz-zone-row:hover .dz-zone-pliable {
+  color: var(--admin-text, #e5e7eb);
 }
 .dz-section > p {
   color: var(--admin-text-muted, #9ca3af);
@@ -481,5 +615,9 @@
   }
   .dz-table-wrap {
     max-height: none;
+  }
+  /* Cartes d'action en une colonne (minmax(400px) déborderait). */
+  .dz-actions-grille {
+    grid-template-columns: 1fr;
   }
 }
