@@ -131,6 +131,82 @@ const variantesRecherche = (code, nartResolu) => {
  * lignes trouvées et total — un article re-bipé sort en plusieurs lignes,
  * c'est le TOTAL de la zone que l'agent compare au scotch.
  */
+/**
+ * Cherche le code dans les bipages de TOUTE L'ALLÉE, détaillés PAR RAYON
+ * (évolution client du 09/12/2026 : plus de bip du QR de rayon — l'agent
+ * vérifie « à la volée », le serveur renvoie le détail rayon par rayon).
+ * Un seul rayon → le client tranche directement contre lui ; plusieurs →
+ * l'agent désigne à l'écran le rayon devant lequel il se trouve (un scotch ne
+ * porte que la quantité de SON rayon — comparer au total de l'allée referait
+ * les faux écarts d'avant le 26/11). Les zones neutralisées et les
+ * pseudo-zones (CONTROLE…) sont hors du croisement.
+ */
+export const rechercherDansAllee = async ({
+  session,
+  allee,
+  code,
+  nartResolu,
+}) => {
+  const zonesAllee = (session.zones || [])
+    .filter((z) => !z.neutralisee && cleAllee(z.code) === allee)
+    .map((z) => ({
+      code: z.code,
+      libelle: z.libelle || "",
+      type: String(z.type || "").trim(),
+    }));
+
+  const variantes = variantesRecherche(code, nartResolu);
+  if (!variantes.length) return { parZone: [], totalQte: 0, zonesAllee };
+
+  const cles = new Map(zonesAllee.map((z) => [`${z.code}||${z.type}`, z]));
+
+  const lignes = await LigneBipage.find({
+    session: session._id,
+    $or: [
+      { nart: { $in: variantes } },
+      { gencod: { $in: variantes } },
+      { codeScanne: { $in: variantes } },
+      { eanArticle: { $in: variantes } },
+    ],
+  })
+    .select("zoneCode zoneType qteScan source agentNom designation nart gencod")
+    .lean();
+
+  const parZoneMap = new Map();
+  for (const l of lignes) {
+    const type = String(l.zoneType || "").trim();
+    const k = `${l.zoneCode}||${type}`;
+    const zone = cles.get(k);
+    if (!zone) continue; // ligne hors de l'allée (ou pseudo-zone)
+    let g = parZoneMap.get(k);
+    if (!g) {
+      g = { zone, lignes: [], qte: 0 };
+      parZoneMap.set(k, g);
+    }
+    g.lignes.push({
+      zoneCode: l.zoneCode,
+      zoneType: type,
+      qteScan: l.qteScan,
+      source: l.source,
+      agentNom: l.agentNom || "",
+      designation: l.designation || "",
+    });
+    g.qte += Number(l.qteScan) || 0;
+  }
+
+  const parZone = [...parZoneMap.values()]
+    .map((g) => ({ ...g, qte: Math.round(g.qte * 1000) / 1000 }))
+    .sort(
+      (a, b) =>
+        a.zone.code.localeCompare(b.zone.code, "fr", { numeric: true }) ||
+        a.zone.type.localeCompare(b.zone.type, "fr"),
+    );
+  const totalQte =
+    Math.round(parZone.reduce((s, g) => s + g.qte, 0) * 1000) / 1000;
+
+  return { parZone, totalQte, zonesAllee };
+};
+
 export const rechercherDansZone = async ({
   session,
   zoneCode,

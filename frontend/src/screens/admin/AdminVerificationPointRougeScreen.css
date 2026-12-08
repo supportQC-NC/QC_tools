@@ -192,8 +192,20 @@
   border-color: var(--accent);
 }
 
-.vpr-rayon-ambigu {
-  border-color: #f59e0b;
+/* Choix du rayon au VERDICT (09/12/2026, parcours « à la volée ») : l'article
+   est bipé dans plusieurs rayons de l'allée, l'agent tape sur le sien. */
+.vpr-choix-rayons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vpr-btn-autre-rayon {
+  margin-left: 10px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 /* ── Bip ── */

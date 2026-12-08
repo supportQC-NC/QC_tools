@@ -2,18 +2,22 @@
 //
 // VÉRIFICATION POINT ROUGE (module `verification_inventaire`, 24/11/2026).
 // L'agent balaye une allée ENTIÈREMENT CONTRÔLÉE à la recherche des scotchs
-// sans point rouge : il bipe d'abord le QR DU RAYON (l'étiquette de zone),
-// puis chaque scotch, et le système croise avec les bipages DE CE RAYON :
+// sans point rouge, et le système croise avec les bipages :
 //   - trouvé à la bonne quantité → point rouge oublié, on TRACE (conforme) ;
 //   - absent → ligne ajoutée au bipage (quantité du scotch) ;
 //   - quantité différente → ligne de DELTA (le scotch fait foi).
 //
-// ⚠️ Croisement STRICT PAR ZONE depuis le 26/11/2026 (demande client — avant,
-// le croisement portait sur l'allée entière et la zone de l'ajout était
-// désignée à la main) : un article présent à PLUSIEURS endroits de l'allée
-// faisait mentir le total, et la ligne de delta pouvait partir dans la
-// mauvaise zone. Le bip du QR de rayon est OBLIGATOIRE : une app qui appelle
-// encore /verifier sans zone reçoit un 400 explicite (mise à jour requise).
+// ⚠️ PARCOURS « À LA VOLÉE » depuis le 09/12/2026 (demande client — remplace
+// le bip OBLIGATOIRE du QR de rayon du 26/11, impraticable : une zone compte
+// plusieurs rayons physiques) : l'agent choisit l'allée puis bipe les scotchs
+// directement. `/verifier` SANS zone renvoie le détail PAR RAYON (`parZone`) —
+// un seul rayon → verdict direct contre lui ; plusieurs → l'agent désigne à
+// l'écran le rayon devant lequel il se trouve ; aucun (oubli pur) → il choisit
+// la zone de rattachement parmi `zonesAllee`. Le verdict reste donc TOUJOURS
+// tranché contre UN rayon précis (jamais le total de l'allée, qui refaisait
+// les faux écarts d'avant le 26/11) et `/confirmer` comme `/ajouter` exigent
+// toujours la zone. `/verifier` AVEC zone garde la réponse historique : les
+// apps collecteur déjà déployées (parcours QR de rayon) continuent de marcher.
 //
 // ⚠️ Décision client : ces ajouts NE TOUCHENT NI les fiches de contrôle NI
 // les .dat de zones (aucune régénération, aucune impression). Ils n'existent
@@ -31,6 +35,7 @@ import {
   construireAllees,
   resoudreZoneAllee,
   rechercherDansZone,
+  rechercherDansAllee,
   cleAllee,
 } from "../services/verificationInventaireService.js";
 
@@ -70,15 +75,16 @@ const alleeVerifiable = (session, allee, res) => {
   return a;
 };
 
-// Garde de rayon : le QR bipé doit désigner une zone de l'ALLÉE vérifiée,
-// présente dans l'inventaire et non neutralisée. C'est elle qui porte le
-// croisement ET la ligne de delta éventuelle.
+// Garde de rayon : la zone désignée (à l'écran depuis le 09/12/2026, ou par
+// le QR de rayon des apps déjà déployées) doit appartenir à l'ALLÉE vérifiée,
+// être dans l'inventaire et non neutralisée. C'est elle qui porte le verdict
+// ET la ligne de delta éventuelle.
 const zoneDeLAllee = (session, allee, zoneCode, zoneType, res) => {
   if (!zoneCode || !zoneType) {
     res.status(400);
     throw new Error(
-      "Bipez d'abord le QR du rayon : le croisement se fait rayon par rayon " +
-        "(mise à jour de l'application requise si ce message persiste).",
+      "Désignez le rayon : le verdict et la ligne de delta se rattachent " +
+        "toujours à un rayon précis de l'allée.",
     );
   }
   const zone = (session.zones || []).find(
@@ -149,8 +155,15 @@ export const resoudreRayon = asyncHandler(async (req, res) => {
   res.json({ found: true, zones });
 });
 
-// GET /api/verification-inventaire/:entrepriseId/verifier?allee=&zoneCode=&zoneType=&code=
-// Le croisement : l'article bipé est-il dans les bipages du RAYON, combien ?
+// GET /api/verification-inventaire/:entrepriseId/verifier?allee=&code=[&zoneCode=&zoneType=]
+// Le croisement. DEUX MODES depuis le 09/12/2026 (évolution client — plus de
+// bip du QR de rayon à l'écran, l'agent vérifie « à la volée ») :
+//   - SANS zone : le serveur renvoie le détail PAR RAYON de l'allée
+//     (`parZone`) — un seul rayon, le client tranche directement ; plusieurs,
+//     l'agent désigne le rayon devant lequel il se trouve. `zonesAllee` sert
+//     au choix de zone d'un oubli (article bipé nulle part).
+//   - AVEC zone (apps collecteur déjà déployées, parcours QR de rayon) :
+//     croisement strict sur CE rayon, réponse historique inchangée.
 export const verifierCode = asyncHandler(async (req, res) => {
   const allee = String(req.query.allee || "").trim().toUpperCase();
   const zoneCode = String(req.query.zoneCode || "").trim();
@@ -162,26 +175,15 @@ export const verifierCode = asyncHandler(async (req, res) => {
   }
   const session = await sessionActive(req, res);
   alleeVerifiable(session, allee, res);
-  const zone = zoneDeLAllee(session, allee, zoneCode, zoneType, res);
 
   const { record, renvoye } = await resoudreArticleActif(req.entreprise, code);
-  const { lignes, totalQte } = await rechercherDansZone({
-    session,
-    zoneCode,
-    zoneType,
-    code,
-    nartResolu: record ? String(record.NART || "").trim() : "",
-  });
-
-  res.json({
-    allee,
-    zone: { code: zone.code, libelle: zone.libelle || "", type: zoneType },
-    code,
-    article: record
+  const nartResolu = record ? String(record.NART || "").trim() : "";
+  const article = (premiereDesignation) =>
+    record
       ? {
           found: true,
           renvoye,
-          nart: String(record.NART || "").trim(),
+          nart: nartResolu,
           gencod: String(record.GENCOD || "").trim(),
           designation: String(record.DESIGN || "").trim(),
         }
@@ -189,10 +191,44 @@ export const verifierCode = asyncHandler(async (req, res) => {
           found: false,
           nart: "",
           gencod: "",
-          // Une ligne du rayon peut porter la désignation d'un code que le
+          // Une ligne bipée peut porter la désignation d'un code que le
           // catalogue ne connaît plus — mieux que rien à l'écran.
-          designation: lignes[0]?.designation || "",
-        },
+          designation: premiereDesignation || "",
+        };
+
+  // ── Mode « à la volée » : pas de zone — détail par rayon de l'allée. ──
+  if (!zoneCode && !zoneType) {
+    const { parZone, totalQte, zonesAllee } = await rechercherDansAllee({
+      session,
+      allee,
+      code,
+      nartResolu,
+    });
+    return res.json({
+      allee,
+      code,
+      article: article(parZone[0]?.lignes?.[0]?.designation),
+      parZone,
+      totalQte,
+      zonesAllee,
+    });
+  }
+
+  // ── Mode historique (zone fournie) : croisement strict sur le rayon. ──
+  const zone = zoneDeLAllee(session, allee, zoneCode, zoneType, res);
+  const { lignes, totalQte } = await rechercherDansZone({
+    session,
+    zoneCode,
+    zoneType,
+    code,
+    nartResolu,
+  });
+
+  res.json({
+    allee,
+    zone: { code: zone.code, libelle: zone.libelle || "", type: zoneType },
+    code,
+    article: article(lignes[0]?.designation),
     lignes: lignes.map((l) => ({
       zoneCode: l.zoneCode,
       zoneType: String(l.zoneType || "").trim(),

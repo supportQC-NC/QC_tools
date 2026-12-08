@@ -4,15 +4,18 @@
 // parcours que la version collecteur). Dernière passe de l'inventaire : au
 // papillonnage l'agent écrit la quantité comptée sur un scotch, au bipage un
 // point rouge est collé après chaque scan. Quand TOUTES les zones d'une allée
-// sont contrôlées, un agent balaye l'allée RAYON PAR RAYON : il bipe le QR du
-// rayon (l'étiquette de zone), puis chaque scotch SANS point rouge, et l'écran
-// croise avec les bipages de CE RAYON :
+// sont contrôlées, un agent balaye l'allée et bipe chaque scotch SANS point
+// rouge « À LA VOLÉE » (09/12/2026 — remplace le bip obligatoire du QR de
+// rayon du 26/11, impraticable : une zone compte plusieurs rayons physiques).
+// Le serveur détaille le croisement PAR RAYON de l'allée :
+//   - article bipé dans UN rayon → verdict direct contre lui ;
+//   - dans PLUSIEURS rayons → l'agent désigne à l'écran celui devant lequel
+//     il se trouve (un scotch ne porte que la quantité de SON rayon —
+//     comparer au total de l'allée referait les faux écarts d'avant) ;
+//   - nulle part (oubli pur) → il choisit le rayon au moment de l'ajout.
 //   - trouvé à la bonne quantité → « Conforme » (point rouge oublié, tracé) ;
 //   - absent ou quantité différente → ajout au bipage, LE SCOTCH FAIT FOI
-//     (ligne de delta, négatif accepté, rattachée au rayon bipé).
-// ⚠️ Croisement STRICT PAR ZONE (26/11/2026) : un article peut être à
-// plusieurs endroits de la même allée — le total de l'allée faisait mentir le
-// verdict, et la zone de l'ajout était désignée à la main.
+//     (ligne de delta, négatif accepté, rattachée au rayon désigné).
 // ⚠️ Rien n'est réimprimé, aucun .dat de zone n'est touché : la ligne entre
 // seulement au Détail des bipages (source « verification », filtrable) et
 // compte dans les écarts et l'intégration Stock XL.
@@ -26,7 +29,6 @@ import {
   HiX,
   HiExclamationCircle,
   HiInformationCircle,
-  HiQrcode,
   HiRefresh,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
@@ -36,7 +38,6 @@ import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
   useGetContexteVerificationQuery,
-  useLazyResoudreRayonVerificationQuery,
   useLazyVerifierCodeAlleeQuery,
   useConfirmerVerificationMutation,
   useAjouterAuBipageMutation,
@@ -53,13 +54,17 @@ const AdminVerificationPointRougeScreen = () => {
   const entrepriseObj = entreprises?.find((e) => e._id === entrepriseId);
 
   const [allee, setAllee] = useState("");
-  // Rayon en cours de balayage (QR bipé). Tant qu'il est nul, le champ de
-  // scan sert à biper le QR du rayon ; ensuite il sert aux scotchs.
-  const [rayon, setRayon] = useState(null); // null | { code, libelle, type }
-  const [rayonChoix, setRayonChoix] = useState(null); // null | zones[] (ambigu MAGASIN/DOCK)
   const [code, setCode] = useState("");
-  const [resultat, setResultat] = useState(null); // réponse de /verifier
-  const [ajout, setAjout] = useState(null); // null | { qte, obs }
+  // Réponse de /verifier en mode « à la volée » (09/12/2026) : plus de bip du
+  // QR de rayon — `parZone` détaille les bipages PAR RAYON de l'allée.
+  const [resultat, setResultat] = useState(null);
+  // Rayon contre lequel le verdict se joue : auto quand l'article n'est bipé
+  // que dans UN rayon de l'allée, désigné par l'agent quand il y en a
+  // plusieurs (un scotch ne porte que la quantité de SON rayon), null tant
+  // qu'il n'a pas choisi — et null aussi sur un oubli pur (article bipé nulle
+  // part : la zone se choisit au moment de l'ajout).
+  const [zoneChoisie, setZoneChoisie] = useState(null); // null | { code, libelle, type }
+  const [ajout, setAjout] = useState(null); // null | { qte, obs, zoneKey }
   const [message, setMessage] = useState(null); // { tone, texte }
   const inputRef = useRef(null);
 
@@ -67,8 +72,6 @@ const AdminVerificationPointRougeScreen = () => {
     useGetContexteVerificationQuery(entrepriseId, {
       skip: !entrepriseId,
     });
-  const [resoudreRayon, { isFetching: rayonEnCours }] =
-    useLazyResoudreRayonVerificationQuery();
   const [verifier, { isFetching: verifEnCours }] =
     useLazyVerifierCodeAlleeQuery();
   const [confirmer, { isLoading: confirmEnCours }] =
@@ -78,10 +81,9 @@ const AdminVerificationPointRougeScreen = () => {
   // Changement de société : tout remettre à zéro.
   useEffect(() => {
     setAllee("");
-    setRayon(null);
-    setRayonChoix(null);
     setCode("");
     setResultat(null);
+    setZoneChoisie(null);
     setAjout(null);
     setMessage(null);
   }, [entrepriseId]);
@@ -90,68 +92,35 @@ const AdminVerificationPointRougeScreen = () => {
 
   const raz = () => {
     setResultat(null);
+    setZoneChoisie(null);
     setAjout(null);
     setCode("");
     inputRef.current?.focus();
   };
 
-  // Changement de rayon : on garde l'allée, on rebipe un QR.
-  const changerRayon = () => {
-    setRayon(null);
-    setRayonChoix(null);
-    setResultat(null);
-    setAjout(null);
-    setCode("");
+  // Groupe (rayon) du verdict : les lignes et la quantité du rayon désigné.
+  const cleZone = (z) => `${z.code}||${z.type}`;
+  const groupeChoisi =
+    resultat && zoneChoisie
+      ? (resultat.parZone || []).find(
+          (g) => cleZone(g.zone) === cleZone(zoneChoisie),
+        ) || null
+      : null;
+
+  // Bip d'un scotch : croisement « à la volée » (09/12/2026) — pas de zone,
+  // le serveur détaille par rayon et on tranche ici.
+  const biper = async () => {
+    const c = code.trim();
+    if (!c || !allee) return;
     setMessage(null);
-    setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
-  const choisirRayon = (z) => {
-    setRayon(z);
-    setRayonChoix(null);
-    setCode("");
-    setMessage(null);
-    setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
-  const biperRayon = async (c) => {
-    try {
-      const r = await resoudreRayon({ entrepriseId, allee, code: c }).unwrap();
-      if (!r.found || !r.zones?.length) {
-        setMessage({
-          tone: "err",
-          texte:
-            r.message || `Aucun rayon de l'allée ${allee} ne correspond à ce code.`,
-        });
-        return;
-      }
-      if (r.zones.length === 1) {
-        choisirRayon(r.zones[0]);
-      } else {
-        // Code brut bipé : le même code existe à plusieurs emplacements
-        // (MAGASIN/DOCK) — l'agent choisit.
-        setRayonChoix(r.zones);
-        setCode("");
-      }
-    } catch (err) {
-      setMessage({
-        tone: "err",
-        texte: err?.data?.message || "Résolution du rayon impossible.",
-      });
-    }
-  };
-
-  const biperArticle = async (c) => {
     setAjout(null);
+    setZoneChoisie(null);
     try {
-      const r = await verifier({
-        entrepriseId,
-        allee,
-        zoneCode: rayon.code,
-        zoneType: rayon.type,
-        code: c,
-      }).unwrap();
+      const r = await verifier({ entrepriseId, allee, code: c }).unwrap();
       setResultat(r);
+      // Un seul rayon porte l'article : le verdict se joue directement
+      // contre lui, sans étape de choix.
+      if ((r.parZone || []).length === 1) setZoneChoisie(r.parZone[0].zone);
     } catch (err) {
       setResultat(null);
       setMessage({
@@ -162,26 +131,15 @@ const AdminVerificationPointRougeScreen = () => {
     inputRef.current?.select();
   };
 
-  const biper = async () => {
-    const c = code.trim();
-    if (!c || !allee) return;
-    setMessage(null);
-    if (!rayon) {
-      await biperRayon(c);
-    } else {
-      await biperArticle(c);
-    }
-  };
-
   const validerConforme = async () => {
-    if (!resultat || !rayon) return;
+    if (!resultat || !zoneChoisie) return;
     setMessage(null);
     try {
       await confirmer({
         entrepriseId,
         allee,
-        zoneCode: rayon.code,
-        zoneType: rayon.type,
+        zoneCode: zoneChoisie.code,
+        zoneType: zoneChoisie.type,
         code: resultat.code,
       }).unwrap();
       setMessage({
@@ -200,7 +158,20 @@ const AdminVerificationPointRougeScreen = () => {
   };
 
   const validerAjout = async () => {
-    if (!resultat || !ajout || !rayon) return;
+    if (!resultat || !ajout) return;
+    // Zone du delta : le rayon du verdict, ou — oubli pur (article bipé nulle
+    // part dans l'allée) — la zone choisie dans la liste de l'allée.
+    const zone =
+      zoneChoisie ||
+      (resultat.zonesAllee || []).find((z) => cleZone(z) === ajout.zoneKey) ||
+      null;
+    if (!zone) {
+      setMessage({
+        tone: "err",
+        texte: "Choisissez le rayon où se trouve le scotch.",
+      });
+      return;
+    }
     setMessage(null);
     try {
       const r = await ajouter({
@@ -208,8 +179,8 @@ const AdminVerificationPointRougeScreen = () => {
         allee,
         code: resultat.code,
         qteScotch: Number(String(ajout.qte).replace(",", ".")),
-        zoneCode: rayon.code,
-        zoneType: rayon.type,
+        zoneCode: zone.code,
+        zoneType: zone.type,
         observation: ajout.obs || "",
       }).unwrap();
       if (r.verdict === "conforme") {
@@ -224,10 +195,10 @@ const AdminVerificationPointRougeScreen = () => {
           tone: "ok",
           texte:
             r.verdict === "ajout"
-              ? `Oubli rattrapé : ${fmtQte(r.delta)} ajouté au bipage dans ${rayon.code}.`
+              ? `Oubli rattrapé : ${fmtQte(r.delta)} ajouté au bipage dans ${zone.code}.`
               : `Écart corrigé (le scotch fait foi) : ligne de ${fmtQte(
                   r.delta,
-                )} dans ${rayon.code} — total ramené à la quantité du scotch.`,
+                )} dans ${zone.code} — total ramené à la quantité du scotch.`,
         });
       }
       raz();
@@ -240,7 +211,7 @@ const AdminVerificationPointRougeScreen = () => {
   };
 
   const stats = contexte?.stats;
-  const busyScan = rayonEnCours || verifEnCours;
+  const busyScan = verifEnCours;
 
   return (
     <div className="verif-pr inv-screen">
@@ -310,9 +281,8 @@ const AdminVerificationPointRougeScreen = () => {
                 }
                 onClick={() => {
                   setAllee(a.lettre);
-                  setRayon(null);
-                  setRayonChoix(null);
                   setResultat(null);
+                  setZoneChoisie(null);
                   setAjout(null);
                   setMessage(null);
                   setCode("");
@@ -328,52 +298,19 @@ const AdminVerificationPointRougeScreen = () => {
             ))}
           </div>
 
-          {/* ── Rayon en cours : le croisement est STRICT sur le rayon bipé ── */}
-          {allee && rayon && (
-            <div className="vpr-rayon">
-              <span className="vpr-rayon-chip">
-                <HiQrcode />
-                <b>{rayon.code}</b>
-                {rayon.libelle && <span>{rayon.libelle}</span>}
-                <small>{rayon.type}</small>
-              </span>
-              <button className="vpr-btn-rayon" onClick={changerRayon}>
-                <HiRefresh /> Changer de rayon
-              </button>
-            </div>
-          )}
-
-          {/* Code brut bipé, présent aux deux emplacements : choisir. */}
-          {allee && !rayon && rayonChoix && (
-            <div className="vpr-rayon vpr-rayon-ambigu">
-              <span className="vpr-allees-lbl">
-                Ce code existe à plusieurs emplacements — choisissez :
-              </span>
-              {rayonChoix.map((z) => (
-                <button
-                  key={`${z.code}||${z.type}`}
-                  className="vpr-btn-rayon"
-                  onClick={() => choisirRayon(z)}
-                >
-                  <b>{z.code}</b> — {z.libelle || "?"} ({z.type})
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* ── Bip : QR du rayon d'abord, puis les scotchs sans point rouge ── */}
+          {/* ── Bip « à la volée » (09/12/2026) : plus de QR de rayon — on
+              bipe directement les scotchs sans point rouge, le serveur
+              détaille le croisement rayon par rayon. ── */}
           <div className="vpr-scan">
             <div className="vpr-search">
-              {rayon ? <HiSearch /> : <HiQrcode />}
+              <HiSearch />
               <input
                 ref={inputRef}
                 type="text"
                 placeholder={
                   !allee
                     ? "Choisissez d'abord une allée contrôlée"
-                    : !rayon
-                      ? `Bipez le QR du rayon (allée ${allee})…`
-                      : `Bipez l'article (rayon ${rayon.code})…`
+                    : `Bipez un scotch sans point rouge (allée ${allee})…`
                 }
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -386,11 +323,7 @@ const AdminVerificationPointRougeScreen = () => {
               onClick={biper}
               disabled={!code.trim() || !allee || busyScan}
             >
-              {busyScan
-                ? "Croisement…"
-                : rayon
-                  ? "Vérifier"
-                  : "Choisir le rayon"}
+              {busyScan ? "Croisement…" : "Vérifier"}
             </button>
           </div>
 
@@ -406,7 +339,7 @@ const AdminVerificationPointRougeScreen = () => {
           )}
 
           {/* ── Verdict ── */}
-          {resultat && rayon && !verifEnCours && (
+          {resultat && !verifEnCours && (
             <div className="vpr-resultat">
               <div className="vpr-article">
                 <strong>
@@ -431,15 +364,47 @@ const AdminVerificationPointRougeScreen = () => {
                 </div>
               </div>
 
-              {resultat.totalQte !== 0 || resultat.lignes.length > 0 ? (
+              {/* Bipé dans PLUSIEURS rayons de l'allée et aucun désigné : un
+                  scotch ne porte que la quantité de SON rayon — l'agent tape
+                  sur celui devant lequel il se trouve. */}
+              {(resultat.parZone || []).length > 1 && !zoneChoisie ? (
                 <div className="vpr-verdict vpr-trouve">
                   <div className="vpr-verdict-titre">
-                    Bipé dans le rayon {rayon.code} —{" "}
-                    <b>total {fmtQte(resultat.totalQte)}</b>
+                    Bipé dans {resultat.parZone.length} rayons de l'allée{" "}
+                    {resultat.allee} — devant quel rayon êtes-vous ?
                   </div>
-                  {/* Vrai tableau depuis le Lot 4 (09/12/2026) : la liste
-                      <ul> n'alignait ni les quantités ni les agents, et
-                      n'avait pas d'en-têtes. */}
+                  <div className="vpr-choix-rayons">
+                    {resultat.parZone.map((g) => (
+                      <button
+                        key={cleZone(g.zone)}
+                        className="vpr-btn-rayon"
+                        onClick={() => setZoneChoisie(g.zone)}
+                      >
+                        <b>{g.zone.code}</b> — {g.zone.libelle || "?"} (
+                        {g.zone.type}) · qté {fmtQte(g.qte)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : groupeChoisi ? (
+                <div className="vpr-verdict vpr-trouve">
+                  <div className="vpr-verdict-titre">
+                    Bipé dans le rayon {groupeChoisi.zone.code} —{" "}
+                    <b>total {fmtQte(groupeChoisi.qte)}</b>
+                    {(resultat.parZone || []).length > 1 && (
+                      <button
+                        className="vpr-btn-rayon vpr-btn-autre-rayon"
+                        onClick={() => {
+                          setZoneChoisie(null);
+                          setAjout(null);
+                        }}
+                        title="Revenir au choix du rayon"
+                      >
+                        <HiRefresh /> Autre rayon
+                      </button>
+                    )}
+                  </div>
+                  {/* Vrai tableau (Lot 4) : quantités et agents alignés. */}
                   <table className="vpr-lignes-table">
                     <thead>
                       <tr>
@@ -450,7 +415,7 @@ const AdminVerificationPointRougeScreen = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {resultat.lignes.map((l, i) => (
+                      {groupeChoisi.lignes.map((l, i) => (
                         <tr key={i}>
                           <td>
                             <b>{l.zoneCode}</b>
@@ -470,16 +435,17 @@ const AdminVerificationPointRougeScreen = () => {
                 </div>
               ) : (
                 <div className="vpr-verdict vpr-absent">
-                  <HiExclamationCircle /> Jamais bipé dans le rayon {rayon.code}{" "}
-                  : c'est un oubli — ajoutez-le au bipage avec la quantité du
-                  scotch.
+                  <HiExclamationCircle /> Jamais bipé dans l'allée{" "}
+                  {resultat.allee} : c'est un oubli — ajoutez-le au bipage avec
+                  la quantité du scotch, en précisant le rayon.
                 </div>
               )}
 
-              {/* Actions */}
+              {/* Actions — pas encore de rayon désigné (cas multi-rayons) :
+                  on attend le choix ci-dessus. */}
               {ajout === null ? (
                 <div className="vpr-actions">
-                  {resultat.totalQte !== 0 && (
+                  {groupeChoisi && groupeChoisi.qte !== 0 && (
                     <button
                       className="vpr-btn-conforme"
                       onClick={validerConforme}
@@ -488,15 +454,17 @@ const AdminVerificationPointRougeScreen = () => {
                       <HiCheckCircle /> Conforme — je pose le point rouge
                     </button>
                   )}
-                  <button
-                    className="vpr-btn-ajout"
-                    onClick={() => setAjout({ qte: "", obs: "" })}
-                  >
-                    <HiPlusCircle />{" "}
-                    {resultat.totalQte !== 0
-                      ? "Le scotch indique une autre quantité…"
-                      : "Ajouter au bipage"}
-                  </button>
+                  {((resultat.parZone || []).length === 0 || zoneChoisie) && (
+                    <button
+                      className="vpr-btn-ajout"
+                      onClick={() => setAjout({ qte: "", obs: "", zoneKey: "" })}
+                    >
+                      <HiPlusCircle />{" "}
+                      {groupeChoisi && groupeChoisi.qte !== 0
+                        ? "Le scotch indique une autre quantité…"
+                        : "Ajouter au bipage"}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="vpr-ajout">
@@ -517,12 +485,31 @@ const AdminVerificationPointRougeScreen = () => {
                     </label>
                     <label>
                       Rayon
-                      <input
-                        type="text"
-                        value={`${rayon.code} — ${rayon.libelle || "?"} (${rayon.type})`}
-                        readOnly
-                        disabled
-                      />
+                      {zoneChoisie ? (
+                        <input
+                          type="text"
+                          value={`${zoneChoisie.code} — ${zoneChoisie.libelle || "?"} (${zoneChoisie.type})`}
+                          readOnly
+                          disabled
+                        />
+                      ) : (
+                        /* Oubli pur : l'agent désigne le rayon du scotch
+                           parmi les zones de l'allée (c'est lui qui portera
+                           la ligne de delta). */
+                        <select
+                          value={ajout.zoneKey}
+                          onChange={(e) =>
+                            setAjout({ ...ajout, zoneKey: e.target.value })
+                          }
+                        >
+                          <option value="">— Choisir le rayon —</option>
+                          {(resultat.zonesAllee || []).map((z) => (
+                            <option key={cleZone(z)} value={cleZone(z)}>
+                              {z.code} — {z.libelle || "?"} ({z.type})
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </label>
                     <label>
                       Observation (facultatif)
@@ -539,7 +526,11 @@ const AdminVerificationPointRougeScreen = () => {
                     <button
                       className="vpr-btn-conforme"
                       onClick={validerAjout}
-                      disabled={ajoutEnCours || !String(ajout.qte).trim()}
+                      disabled={
+                        ajoutEnCours ||
+                        !String(ajout.qte).trim() ||
+                        (!zoneChoisie && !ajout.zoneKey)
+                      }
                     >
                       <HiCheckCircle /> Valider (le scotch fait foi)
                     </button>
@@ -559,11 +550,13 @@ const AdminVerificationPointRougeScreen = () => {
               permanent sur un écran de geste rapide — l'essentiel tient en
               une phrase, le reste au clic sur le « ? ». */}
           <p className="vpr-note">
-            <HiInformationCircle /> Le croisement est strict sur le rayon bipé.
+            <HiInformationCircle /> Le verdict se joue toujours rayon par rayon.
             <AideBulle titre="Ce que fait (et ne fait pas) cet écran">
               <p>
                 Un article peut être à plusieurs endroits de la même allée :
-                chaque scotch se vérifie dans SON rayon.
+                chaque scotch se vérifie dans SON rayon. Quand l'article a été
+                bipé dans plusieurs rayons, l'écran vous fait désigner celui
+                devant lequel vous êtes.
               </p>
               <p>
                 Les fiches de contrôle et les .dat de zones ne sont jamais
