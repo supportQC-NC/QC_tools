@@ -373,6 +373,13 @@
   color: #34d399;
   font-variant-numeric: tabular-nums;
 }
+/* Base du calcul (« · 9 min de scan ») : discrète mais présente — sans elle,
+   on divise par le temps d'ouverture et le rythme semble faux. */
+.si-live-rythme-base {
+  font-size: clamp(10.5px, 1vw, 14px);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
 
 .si-live-etat {
   display: inline-flex;

@@ -724,16 +724,23 @@ const AdminSuiviInventaireScreen = () => {
                       {fmtDuree(z.ouvertureMs)}
                     </div>
                     {/* Rythme de CE bipage seulement : articles / minute
-                        active (pauses > 3 min exclues). */}
+                        ACTIVE (pauses > 3 min exclues) — la base du calcul
+                        est affichée à côté, sinon on divise mentalement par
+                        le temps d'ouverture et le chiffre semble faux
+                        (constaté client, 08/12/2026). */}
                     {z.rythmeParMin != null && (
                       <div
                         className="si-live-rythme"
-                        title="Rythme de ce bipage : articles comptés par minute de travail actif (les pauses de plus de 3 minutes ne comptent pas)"
+                        title="Rythme de ce bipage : articles comptés par minute de SCAN RÉEL — les silences de plus de 3 minutes (pause, trajet, zone laissée ouverte) ne comptent pas, c'est la même règle que le temps effectif du Suivi bipage"
                       >
                         {z.rythmeParMin.toLocaleString("fr-FR", {
                           maximumFractionDigits: 1,
                         })}{" "}
                         art/min
+                        <span className="si-live-rythme-base">
+                          {" "}
+                          · {fmtDuree(z.tempsActifMs)} de scan
+                        </span>
                       </div>
                     )}
                     <div className="si-live-etat">
