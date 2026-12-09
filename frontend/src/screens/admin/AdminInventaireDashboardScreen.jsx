@@ -501,50 +501,6 @@ const AdminInventaireDashboardScreen = () => {
     return points;
   }, [zones, doc]);
 
-  // ── Projection vers la date cible (09/12/2026) ──
-  // La courbe « Contrôle » (zones au bout du parcours scanné) prolongée en
-  // POINTILLÉ au rythme réel (zones complètes/jour de l'ETA) : on VOIT si la
-  // trajectoire atteint le total avant la date cible, au lieu de le lire dans
-  // une phrase. Cap à 45 jours — au-delà la projection n'informe plus.
-  const serieProjetee = useMemo(() => {
-    if (serieCumulative.length < 2) {
-      return { points: serieCumulative, labelCible: null };
-    }
-    const points = serieCumulative.map((pt) => ({ ...pt }));
-    const labelControle = PHASES[PHASES.length - 1].label;
-    const dernier = points[points.length - 1];
-    const depart = Number(dernier[labelControle]) || 0;
-    const rythme = eta?.rythme || 0;
-    const cible = objectif?.cible || null;
-    if (eta?.terminee || !rythme || depart >= stats.total) {
-      return { points, labelCible: null };
-    }
-    const JOUR_MS = 24 * 3600 * 1000;
-    const joursCible = cible
-      ? Math.ceil((cible.getTime() - maintenant) / JOUR_MS) + 1
-      : 0;
-    const joursFin = Math.ceil((stats.total - depart) / rythme) + 1;
-    const nbJours = Math.min(45, Math.max(joursCible, Math.min(joursFin, 45)));
-    if (nbJours <= 0) return { points, labelCible: null };
-    dernier.Projection = depart;
-    let labelCible = null;
-    for (let i = 1; i <= nbJours; i += 1) {
-      const d = new Date(maintenant + i * JOUR_MS);
-      const label = fmtJourCourt(d.toISOString().slice(0, 10));
-      points.push({
-        jour: label,
-        Projection: Math.min(stats.total, Math.round(depart + rythme * i)),
-      });
-      if (
-        cible &&
-        d.toISOString().slice(0, 10) === cible.toISOString().slice(0, 10)
-      ) {
-        labelCible = label;
-      }
-    }
-    return { points, labelCible };
-  }, [serieCumulative, eta, objectif, stats.total, maintenant]);
-
   // ── Activité de comptage par jour ──
   // Unités comptées par jour de dépôt (ou d'ouverture si pas encore déposé) :
   // le rythme réel du terrain, pas seulement le total.
@@ -854,6 +810,53 @@ const AdminInventaireDashboardScreen = () => {
       depassee: joursRestants <= 0 && restantes > 0,
     };
   }, [doc, stats, eta, maintenant]);
+
+  // ── Projection vers la date cible (09/12/2026) ──
+  // ⚠️ DOIT rester déclaré APRÈS le memo `objectif` qu'il lit : placé plus
+  // haut, c'est un ReferenceError TDZ au rendu (« Cannot access before
+  // initialization ») — constaté en prod le 09/12.
+  // La courbe « Contrôle » (zones au bout du parcours scanné) prolongée en
+  // POINTILLÉ au rythme réel (zones complètes/jour de l'ETA) : on VOIT si la
+  // trajectoire atteint le total avant la date cible, au lieu de le lire dans
+  // une phrase. Cap à 45 jours — au-delà la projection n'informe plus.
+  const serieProjetee = useMemo(() => {
+    if (serieCumulative.length < 2) {
+      return { points: serieCumulative, labelCible: null };
+    }
+    const points = serieCumulative.map((pt) => ({ ...pt }));
+    const labelControle = PHASES[PHASES.length - 1].label;
+    const dernier = points[points.length - 1];
+    const depart = Number(dernier[labelControle]) || 0;
+    const rythme = eta?.rythme || 0;
+    const cible = objectif?.cible || null;
+    if (eta?.terminee || !rythme || depart >= stats.total) {
+      return { points, labelCible: null };
+    }
+    const JOUR_MS = 24 * 3600 * 1000;
+    const joursCible = cible
+      ? Math.ceil((cible.getTime() - maintenant) / JOUR_MS) + 1
+      : 0;
+    const joursFin = Math.ceil((stats.total - depart) / rythme) + 1;
+    const nbJours = Math.min(45, Math.max(joursCible, Math.min(joursFin, 45)));
+    if (nbJours <= 0) return { points, labelCible: null };
+    dernier.Projection = depart;
+    let labelCible = null;
+    for (let i = 1; i <= nbJours; i += 1) {
+      const d = new Date(maintenant + i * JOUR_MS);
+      const label = fmtJourCourt(d.toISOString().slice(0, 10));
+      points.push({
+        jour: label,
+        Projection: Math.min(stats.total, Math.round(depart + rythme * i)),
+      });
+      if (
+        cible &&
+        d.toISOString().slice(0, 10) === cible.toISOString().slice(0, 10)
+      ) {
+        labelCible = label;
+      }
+    }
+    return { points, labelCible };
+  }, [serieCumulative, eta, objectif, stats.total, maintenant]);
 
   // ── Bandeau « à surveiller » : les anomalies déjà calculées, réunies ──
   const alertes = useMemo(() => {
