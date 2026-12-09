@@ -26,10 +26,11 @@ const safe = (v) => String(v ?? "").trim();
 
 // Collecte des articles sans photo, triés par NART. `search` filtre sur
 // NART / GENCOD / DESIGN / REFER (insensible à la casse).
-// ⚠️ PÉRIMÈTRE : seulement les NART commençant par « 00 » (demande client du
-// 09/12/2026) — les autres préfixes (articles techniques, séries spéciales)
-// sont hors campagne photo. Les compteurs (totalArticles) portent sur ce même
-// périmètre, pour que le % de couverture reste cohérent.
+// ⚠️ PÉRIMÈTRE : les NART commençant par « 00 » sont EXCLUS (demande client
+// du 09/12/2026, précisée dans la foulée — « ne pas voir ces articles mais
+// tous les autres ») : ils sont hors campagne photo. Les compteurs
+// (totalArticles) portent sur ce même périmètre, pour que le % de couverture
+// reste cohérent.
 const collecterSansPhoto = async (entreprise, search = "") => {
   await articleCacheService.preload(entreprise).catch(() => {});
   const cache = await articleCacheService.getArticles(entreprise);
@@ -39,7 +40,7 @@ const collecterSansPhoto = async (entreprise, search = "") => {
   let totalArticles = 0;
   for (const rec of cache.records) {
     const nart = safe(rec.NART);
-    if (!nart.startsWith("00")) continue;
+    if (!nart || nart.startsWith("00")) continue;
     totalArticles += 1;
     // F = photo présente (convention ERP) : tout le reste est « sans photo ».
     if (safe(rec.FOTO).toUpperCase() === "F") continue;

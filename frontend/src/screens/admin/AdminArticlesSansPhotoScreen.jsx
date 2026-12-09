@@ -3,8 +3,8 @@
 // ARTICLES SANS PHOTO (module `articles_sans_photo_admin`, 09/12/2026).
 // Pour la société sélectionnée : tous les articles dont la fiche n'a pas de
 // photo (champ DBF `article.FOTO` ≠ "F" — F = photo présente, même convention
-// que la recherche articles), PÉRIMÈTRE restreint aux NART commençant par
-// « 00 » (demande client). Sert à piloter les campagnes de prise de vue :
+// que la recherche articles), les NART commençant par « 00 » étant EXCLUS
+// (demande client). Sert à piloter les campagnes de prise de vue :
 // la liste s'exporte en Excel (NART, GENCOD, DESIGN, STOCK, REFER,
 // FOURNISSEUR) pour être distribuée.
 //
@@ -160,7 +160,7 @@ const AdminArticlesSansPhotoScreen = () => {
           </div>
           <div className="asp-kpi">
             <b>{fmtInt(data.totalArticles)}</b>
-            <span>articles (NART en 00…)</span>
+            <span>articles (hors NART en 00…)</span>
           </div>
           {couverture !== null && (
             <div className="asp-kpi ok">
