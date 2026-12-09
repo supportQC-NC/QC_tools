@@ -381,6 +381,8 @@
 }
 
 /* ══ FICHE DE L'ARTICLE TROUVÉ ══════════════════════════════════════════ */
+/* Refonte 09/12/2026 : la synthèse devient LA carte-réponse — tuiles par
+   emplacement (MAGASIN/DOCK en tête), rayon en très gros, puis les KPI. */
 .li-synthese {
   display: flex;
   flex-wrap: wrap;
@@ -439,6 +441,146 @@
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--accent);
+}
+
+/* ── Tuiles de réponse par emplacement ────────────────────────────────── */
+.li-reponse {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.li-rep-empl {
+  flex: 1 1 260px;
+  min-width: 240px;
+  padding: 12px 14px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+/* MAGASIN et DOCK : les deux emplacements où l'on cherche d'abord. */
+.li-rep-empl.li-rep-prioritaire {
+  border-color: #8b5cf6;
+  box-shadow: inset 3px 0 0 #8b5cf6;
+}
+
+.li-rep-empl h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+}
+
+.li-rep-empl h3 svg {
+  color: #a78bfa;
+}
+
+.li-rep-empl h3 small {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: normal;
+}
+
+.li-rep-zones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Une zone-réponse : le CODE en très gros — lisible à deux mètres. */
+.li-rep-zone {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s;
+}
+
+.li-rep-zone:hover {
+  border-color: #8b5cf6;
+}
+
+.li-rep-zone b {
+  font-size: 24px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.li-rep-zone-lib {
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.li-rep-zone-qte {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #34d399;
+  white-space: nowrap;
+}
+
+.li-rep-fiche-ok {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  color: #34d399;
+  white-space: nowrap;
+}
+
+/* Tuile « fiche article » (article jamais bipé) : même langage, non cliquable. */
+.li-rep-zone-statique {
+  cursor: default;
+}
+
+.li-rep-fiche h3 small {
+  color: #fbbf24;
+}
+
+.li-fiche-note {
+  flex-basis: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.li-fiche-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: #fbbf24;
+}
+
+.li-fiche-note-seule {
+  background: transparent;
+  border-color: var(--border);
 }
 
 .li-synthese-chiffres {
@@ -1681,5 +1823,16 @@
   .li-mezz {
     flex-basis: 100%;
     min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .li-rep-empl {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .li-rep-zone b {
+    font-size: 20px;
   }
 }

@@ -348,6 +348,63 @@ const AdminLocalisationInventaireScreen = () => {
     [resultat],
   );
 
+  // ── LA RÉPONSE, groupée par emplacement (refonte 09/12/2026) ──
+  // MAGASIN d'abord, DOCK ensuite, le reste après : l'ordre dans lequel on
+  // cherche physiquement. Chaque groupe porte ses zones dans l'ordre de
+  // parcours (totalParZone est déjà trié) — c'est la carte que l'agent lit
+  // sans toucher au plan.
+  const reponseParEmplacement = useMemo(() => {
+    const rang = (t) =>
+      t === "MAGASIN" ? 0 : t === "DOCK" ? 1 : t === "—" ? 3 : 2;
+    const grp = new Map();
+    for (const z of resultat?.totalParZone || []) {
+      if (!grp.has(z.zoneType)) grp.set(z.zoneType, []);
+      grp.get(z.zoneType).push(z);
+    }
+    return [...grp.entries()]
+      .map(([type, zones]) => ({
+        type,
+        zones,
+        totalQte: zones.reduce((s, z) => s + (Number(z.totalQte) || 0), 0),
+      }))
+      .sort(
+        (a, b) =>
+          rang(a.type) - rang(b.type) || a.type.localeCompare(b.type, "fr"),
+      );
+  }, [resultat]);
+
+  // Gisement de FICHE concordant avec une zone bipée : l'agent sait que le
+  // rangement théorique et le comptage disent la même chose.
+  const fiche = resultat?.fiche || null;
+  const codesBipes = useMemo(
+    () =>
+      new Set(
+        (resultat?.totalParZone || []).map((z) =>
+          String(z.zoneCode).toUpperCase(),
+        ),
+      ),
+    [resultat],
+  );
+
+  // ── MODE DOUCHETTE / COMPTOIR (09/12/2026) : taper ou scanner n'importe
+  // où ramène le focus sur la recherche — l'écran est toujours prêt à
+  // recevoir un code, comme un écran de caisse. On ne vole jamais le focus
+  // d'un autre champ (renommage, filtre…). ──
+  useEffect(() => {
+    const surTouche = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      const tag = (t?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (t?.isContentEditable) return;
+      // Caractère imprimable (une douchette tape des chiffres très vite).
+      if (e.key.length !== 1) return;
+      inputRef.current?.focus();
+    };
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, []);
+
   // Clic sur une zone du plan → on bascule sur ses séquences de bipage et on
   // l'amène sous les yeux. Le plan répond « où », les séquences « à côté de
   // quoi » : l'enchaînement des deux est le parcours naturel.
@@ -557,7 +614,10 @@ const AdminLocalisationInventaireScreen = () => {
                 <input
                   ref={inputRef}
                   type="text"
-                  placeholder="Désignation, NART ou code-barres — ex. « marteau » ou 122041"
+                  // Douchette-first : prêt à scanner dès l'arrivée, et le
+                  // listener global ramène le focus ici à la moindre frappe.
+                  autoFocus
+                  placeholder="Scannez un code-barres, ou tapez désignation / NART — ex. « marteau » ou 122041"
                   value={code}
                   onChange={(e) => {
                     setCode(e.target.value);
@@ -709,7 +769,10 @@ const AdminLocalisationInventaireScreen = () => {
             </p>
           )}
 
-          {/* ── Article trouvé : la fiche de réponse ── */}
+          {/* ── Article trouvé : LA RÉPONSE en grandes tuiles (09/12/2026) —
+              MAGASIN puis DOCK puis le reste, le rayon en très gros. Le plan
+              et les séquences restent le détail ; ici l'agent lit la réponse
+              sans un clic de plus. ── */}
           {aCherche && articleTrouve && (
             <div className="li-synthese">
               <div className="li-article">
@@ -725,8 +788,103 @@ const AdminLocalisationInventaireScreen = () => {
                       {articleTrouve.gencod}
                     </span>
                   )}
+                  {fiche?.stock != null && (
+                    <span className="li-code-chip">
+                      <label>STOCK ERP</label>
+                      {fmtQte(fiche.stock)}
+                    </span>
+                  )}
                 </div>
               </div>
+
+              <div className="li-reponse">
+                {reponseParEmplacement.map((g) => (
+                  <div
+                    key={g.type}
+                    className={`li-rep-empl ${
+                      g.type === "MAGASIN" || g.type === "DOCK"
+                        ? "li-rep-prioritaire"
+                        : ""
+                    }`}
+                  >
+                    <h3>
+                      <HiCube /> {g.type}
+                      <small>
+                        {fmtQte(g.totalQte)} compté{g.totalQte > 1 ? "s" : ""}
+                      </small>
+                    </h3>
+                    <div className="li-rep-zones">
+                      {g.zones.map((z) => {
+                        const ficheOk =
+                          (g.type === "MAGASIN" &&
+                            fiche?.gism1 &&
+                            fiche.gism1.toUpperCase() ===
+                              String(z.zoneCode).toUpperCase()) ||
+                          (g.type === "DOCK" &&
+                            fiche?.gism2 &&
+                            fiche.gism2.toUpperCase() ===
+                              String(z.zoneCode).toUpperCase());
+                        return (
+                          <button
+                            key={cleZone(z.zoneCode, z.zoneType)}
+                            className="li-rep-zone"
+                            onClick={() =>
+                              allerAuxSequences(z.zoneCode, z.zoneType)
+                            }
+                            title="Voir la séquence de bipage (les articles voisins sur le rayon)"
+                          >
+                            <b>{z.zoneCode}</b>
+                            <span className="li-rep-zone-lib">
+                              {z.zoneLibelle || "—"}
+                            </span>
+                            <span className="li-rep-zone-qte">
+                              {fmtQte(z.totalQte)}
+                            </span>
+                            {ficheOk && (
+                              <span
+                                className="li-rep-fiche-ok"
+                                title="Concordant avec le gisement de la fiche article"
+                              >
+                                ✓ fiche
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Gisement de FICHE non retrouvé dans les bipages : l'article
+                  devrait être là d'après l'ERP — à vérifier aussi. */}
+              {fiche &&
+                ((fiche.gism1 && !codesBipes.has(fiche.gism1.toUpperCase())) ||
+                  (fiche.gism2 &&
+                    !codesBipes.has(fiche.gism2.toUpperCase()))) && (
+                  <p className="li-fiche-note">
+                    <HiLightBulb /> Gisement de la fiche article non retrouvé
+                    dans les bipages :{" "}
+                    {fiche.gism1 && !codesBipes.has(fiche.gism1.toUpperCase())
+                      ? `magasin ${fiche.gism1}${
+                          fiche.rayonMagasin ? ` (${fiche.rayonMagasin})` : ""
+                        }`
+                      : ""}
+                    {fiche.gism1 &&
+                    !codesBipes.has(fiche.gism1.toUpperCase()) &&
+                    fiche.gism2 &&
+                    !codesBipes.has(fiche.gism2.toUpperCase())
+                      ? " · "
+                      : ""}
+                    {fiche.gism2 && !codesBipes.has(fiche.gism2.toUpperCase())
+                      ? `dock ${fiche.gism2}${
+                          fiche.rayonDock ? ` (${fiche.rayonDock})` : ""
+                        }`
+                      : ""}{" "}
+                    — l'article devrait aussi s'y trouver d'après l'ERP.
+                  </p>
+                )}
+
               <div className="li-synthese-chiffres">
                 <div className="li-kpi">
                   <b>{resultat.totalParZone.length}</b>
@@ -748,7 +906,74 @@ const AdminLocalisationInventaireScreen = () => {
             </div>
           )}
 
-          {aCherche && !articleTrouve && (
+          {/* ── Jamais bipé : le gisement de la FICHE ERP devient la réponse
+              de repli (09/12/2026 — avant, c'était une impasse). ── */}
+          {aCherche && !articleTrouve && fiche && (
+            <div className="li-synthese">
+              <div className="li-article">
+                <strong>{fiche.designation || "Article"}</strong>
+                <div className="li-article-codes">
+                  <span className="li-code-chip">
+                    <label>NART</label>
+                    {fiche.nart || "—"}
+                  </span>
+                  {fiche.gencod && (
+                    <span className="li-code-chip">
+                      <label>GENCODE</label>
+                      {fiche.gencod}
+                    </span>
+                  )}
+                  <span className="li-code-chip">
+                    <label>STOCK ERP</label>
+                    {fmtQte(fiche.stock)}
+                  </span>
+                </div>
+              </div>
+              <p className="li-fiche-note li-fiche-note-seule">
+                <HiExclamationCircle /> Jamais bipé dans cet inventaire — voici
+                le <b>gisement de la fiche article</b> (ERP) :
+              </p>
+              <div className="li-reponse">
+                {fiche.gism1 && (
+                  <div className="li-rep-empl li-rep-prioritaire li-rep-fiche">
+                    <h3>
+                      <HiCube /> MAGASIN <small>fiche article</small>
+                    </h3>
+                    <div className="li-rep-zones">
+                      <span className="li-rep-zone li-rep-zone-statique">
+                        <b>{fiche.gism1}</b>
+                        <span className="li-rep-zone-lib">
+                          {fiche.rayonMagasin || "—"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {fiche.gism2 && (
+                  <div className="li-rep-empl li-rep-prioritaire li-rep-fiche">
+                    <h3>
+                      <HiCube /> DOCK <small>fiche article</small>
+                    </h3>
+                    <div className="li-rep-zones">
+                      <span className="li-rep-zone li-rep-zone-statique">
+                        <b>{fiche.gism2}</b>
+                        <span className="li-rep-zone-lib">
+                          {fiche.rayonDock || "—"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {!fiche.gism1 && !fiche.gism2 && (
+                  <p className="li-placeholder-aide">
+                    La fiche article ne porte aucun gisement — rien à proposer.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {aCherche && !articleTrouve && !fiche && (
             <div className="li-placeholder li-placeholder-vide">
               <HiExclamationCircle />
               <p>
@@ -756,7 +981,7 @@ const AdminLocalisationInventaireScreen = () => {
                 {entrepriseObj?.trigramme
                   ? ` chez ${entrepriseObj.trigramme}`
                   : ""}
-                .
+                , et aucune fiche article ne correspond.
               </p>
               <p className="li-placeholder-aide">
                 Le plan ci-dessous montre les zones qui n'ont enregistré aucun

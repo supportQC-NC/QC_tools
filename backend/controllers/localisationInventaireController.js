@@ -13,6 +13,14 @@ import {
   suggererArticles,
   construirePlan,
 } from "../services/localisationInventaireService.js";
+import articleCacheService from "../services/articleService.js";
+// Même résolution que partout (zéros de tête, renvois GENDOUBL suivis vers la
+// fiche active) — exportée par le contrôleur bipage, jamais recopiée.
+import { resoudreArticleActif } from "./bipageController.js";
+import {
+  buildIndexRayons,
+  lookupRayon,
+} from "../services/dictionnaireRayonsService.js";
 
 // Charge une session en vérifiant qu'elle appartient bien à la société de la
 // route — sans ce contrôle, un id de session d'une AUTRE société passerait.
@@ -39,6 +47,41 @@ export const getEmplacements = asyncHandler(async (req, res) => {
   res.json(listerEmplacements(session));
 });
 
+// ── FICHE ARTICLE ERP (09/12/2026, refonte « localiser vite ») ──
+// Le gisement THÉORIQUE de la fiche article : GISM1 = rayon MAGASIN,
+// GISM2 = DOCK, libellés résolus dans le dictionnaire des rayons sur le
+// couple code + emplacement. Deux usages à l'écran :
+//   - article JAMAIS BIPÉ dans l'inventaire → c'est LA réponse de repli
+//     (avant, l'écran était une impasse : « n'a pas été bipé ») ;
+//   - article bipé → la comparaison fiche vs comptage (un article bipé
+//     ailleurs que son gisement de fiche est une info en soi).
+// BEST-EFFORT : lit le cache articles (DBF live) — depuis le VPS sans accès
+// aux bases, ou sur une saisie en texte libre, on renvoie simplement null et
+// l'écran vit sans.
+const ficheArticle = async (entreprise, code) => {
+  try {
+    const { record, renvoye } = await resoudreArticleActif(entreprise, code);
+    if (!record) return null;
+    const { index: rayons } = await buildIndexRayons(entreprise);
+    const gism1 = String(record.GISM1 || "").trim();
+    const gism2 = String(record.GISM2 || "").trim();
+    return {
+      nart: String(record.NART || "").trim(),
+      designation: String(record.DESIGN || "").trim(),
+      gencod: String(record.GENCOD || "").trim(),
+      refer: String(record.REFER || "").trim(),
+      renvoye: !!renvoye,
+      gism1,
+      rayonMagasin: lookupRayon(rayons, gism1, "MAGASIN")?.libelle || "",
+      gism2,
+      rayonDock: lookupRayon(rayons, gism2, "DOCK")?.libelle || "",
+      stock: articleCacheService.calculateStockTotal(record),
+    };
+  } catch {
+    return null;
+  }
+};
+
 // GET /api/localisation-inventaire/:entrepriseId/inventaires/:sessionId/recherche
 //   ?code=<NART ou gencod>&emplacement=<type|tous>
 export const rechercher = asyncHandler(async (req, res) => {
@@ -48,14 +91,18 @@ export const rechercher = asyncHandler(async (req, res) => {
     throw new Error("Saisissez un code article (NART ou code-barres).");
   }
   const session = await chargerSession(req, res);
-  const resultat = await rechercherArticle({
-    session,
-    code,
-    emplacement: String(req.query.emplacement || "").trim(),
-  });
+  const [resultat, fiche] = await Promise.all([
+    rechercherArticle({
+      session,
+      code,
+      emplacement: String(req.query.emplacement || "").trim(),
+    }),
+    ficheArticle(req.entreprise, code),
+  ]);
   res.json({
     session: { _id: session._id, nom: session.nom, statut: session.statut },
     code,
+    fiche,
     ...resultat,
   });
 });
