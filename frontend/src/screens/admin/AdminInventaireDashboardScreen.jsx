@@ -54,7 +54,10 @@ import {
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import useInventaireMaj from "../../hooks/useInventaireMaj";
-import { PHASE_META } from "../../utils/progressionInventaire";
+import {
+  PHASE_META,
+  calculerEtaEtapes,
+} from "../../utils/progressionInventaire";
 // Convention vitrine partagée (plan Localisation inventaire, récap) : un code
 // au segment final « V » / « V<n> » (I_1G_V1, B_1_V…).
 import { estCodeVitrine } from "../../config/planMagasin";
@@ -471,7 +474,40 @@ const AdminInventaireDashboardScreen = () => {
         0,
       );
     const arrondi1 = (n) => Math.round(n * 10) / 10;
+    // QUI contrôle / QUI vérifie (09/12/2026) : les noms sont déjà portés par
+    // la phase (agents[]/by, peuplés par le serveur) et par la vérification
+    // (parNom). Top 4 de chaque, par nombre de zones.
+    const nomDe = (u) =>
+      u && typeof u === "object"
+        ? `${u.prenom || ""} ${u.nom || ""}`.trim() || u.email || ""
+        : "";
+    const controleurs = new Map();
+    for (const z of zones) {
+      if (!z.controle?.fait) continue;
+      const liste =
+        Array.isArray(z.controle?.agents) && z.controle.agents.length
+          ? z.controle.agents
+          : z.controle?.by
+            ? [z.controle.by]
+            : [];
+      for (const u of liste) {
+        const nom = nomDe(u);
+        if (nom) controleurs.set(nom, (controleurs.get(nom) || 0) + 1);
+      }
+    }
+    const verificateurs = new Map();
+    for (const v of doc?.verificationsControle || []) {
+      const nom = String(v?.parNom || "").trim();
+      if (nom) verificateurs.set(nom, (verificateurs.get(nom) || 0) + 1);
+    }
+    const top = (m) =>
+      [...m.entries()]
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 4)
+        .map(([nom, nb]) => ({ nom, nb }));
     return {
+      controleurs: top(controleurs),
+      verificateurs: top(verificateurs),
       aControler,
       aVerifier,
       nbControlees: zones.filter((z) => z.controle?.fait).length,
@@ -502,54 +538,13 @@ const AdminInventaireDashboardScreen = () => {
   const eta = useMemo(() => {
     if (!stats.total) return null;
     const JOUR_MS = 24 * 3600 * 1000;
-
-    // Horodatages PAR ÉTAPE (les entrées sans date sont comptées dans les
-    // « faites » via stats.parPhase mais n'alimentent pas le rythme).
-    const datesEtape = {
-      papillonnage: [],
-      bipage: [],
-      controle: [],
-      verification: [],
-    };
-    for (const z of zones) {
-      for (const p of PHASES) {
-        if (z[p.cle]?.fait && z[p.cle]?.at)
-          datesEtape[p.cle].push(new Date(z[p.cle].at).getTime());
-      }
-    }
-    const zonesSet = new Set(zones.map((z) => `${z.code}||${z.type || ""}`));
-    for (const v of doc?.verificationsControle || []) {
-      if (v?.at && zonesSet.has(`${v.code}||${v.type || ""}`))
-        datesEtape.verification.push(new Date(v.at).getTime());
-    }
-
-    // Rythme d'UNE étape : 7 derniers jours calendaires (jours creux
-    // compris), repli sur « depuis son premier accomplissement ».
-    const rythmeDe = (dates) => {
-      if (!dates.length) return 0;
-      const sur7 = dates.filter((t) => t >= maintenant - 7 * JOUR_MS).length;
-      if (sur7) return sur7 / 7;
-      const depuisJours = Math.max(
-        1,
-        (maintenant - Math.min(...dates)) / JOUR_MS,
-      );
-      return dates.length / depuisJours;
-    };
-
-    const parEtape = [...PHASES, VERIF].map((p) => {
-      const faites = stats.parPhase[p.cle] || 0;
-      const restantes = Math.max(0, stats.total - faites);
-      const rythme = rythmeDe(datesEtape[p.cle]);
-      return {
-        cle: p.cle,
-        label: p.label,
-        faites,
-        restantes,
-        rythme,
-        jours:
-          restantes <= 0 ? 0 : rythme > 0 ? restantes / rythme : Infinity,
-      };
-    });
+    // Par étape : logique PARTAGÉE avec le Suivi inventaire
+    // (utils/progressionInventaire.calculerEtaEtapes).
+    const { parEtape, goulot, terminee, enAttente } = calculerEtaEtapes(
+      zones,
+      doc?.verificationsControle,
+      maintenant,
+    );
 
     // Rythme HISTORIQUE des zones complètes (3 phases) : conservé pour la
     // jauge d'objectif (« il faut X zones/jour »), qui raisonne en zones.
@@ -565,30 +560,24 @@ const AdminInventaireDashboardScreen = () => {
       }
       if (n === PHASES.length && dernier) completions.push(dernier);
     }
-    const rythme = rythmeDe(completions);
+    let rythme = 0;
+    if (completions.length) {
+      const sur7 = completions.filter(
+        (t) => t >= maintenant - 7 * JOUR_MS,
+      ).length;
+      rythme = sur7
+        ? sur7 / 7
+        : completions.length /
+          Math.max(1, (maintenant - Math.min(...completions)) / JOUR_MS);
+    }
     const rythmeControle =
       parEtape.find((e) => e.cle === "controle")?.rythme || 0;
 
-    const enCoursEtapes = parEtape.filter((e) => e.restantes > 0);
-    if (!enCoursEtapes.length) return { terminee: true, parEtape, rythme };
-    // Rien d'horodaté nulle part : trop tôt pour projeter.
-    if (!Object.values(datesEtape).some((d) => d.length))
-      return { enAttente: true, parEtape, rythme };
-
-    // L'étape GOULOT : celle qui finira en dernier au rythme actuel.
-    const goulot = [...enCoursEtapes].sort((a, b) => b.jours - a.jours)[0];
-    const joursRestants = Math.ceil(goulot.jours);
-    // Au-delà d'un an (ou étape à l'arrêt complet), la date n'informe plus
-    // personne : on dit seulement que le rythme ne permet pas d'estimer.
-    if (!Number.isFinite(goulot.jours) || joursRestants > 365)
+    if (terminee) return { terminee: true, parEtape, rythme };
+    if (enAttente) return { enAttente: true, parEtape, rythme };
+    if (!goulot?.date)
       return { rythme, rythmeControle, parEtape, goulot, horsPortee: true };
-    return {
-      rythme,
-      rythmeControle,
-      parEtape,
-      goulot,
-      date: new Date(maintenant + joursRestants * JOUR_MS),
-    };
+    return { rythme, rythmeControle, parEtape, goulot, date: goulot.date };
   }, [zones, stats, doc, maintenant]);
 
   const tAgents = agents.data?.totaux;
@@ -1727,6 +1716,37 @@ const AdminInventaireDashboardScreen = () => {
             {fmtInt(pipelineControle.nbVerifiees)} vérifiée
             {pipelineControle.nbVerifiees > 1 ? "s" : ""} au total.
           </p>
+          {/* QUI fait quoi (09/12/2026) : l'utilisateur qui valide l'action
+              est celui qui l'a effectuée. */}
+          {(pipelineControle.controleurs.length > 0 ||
+            pipelineControle.verificateurs.length > 0) && (
+            <p className="invd-carte-aide">
+              {pipelineControle.controleurs.length > 0 && (
+                <>
+                  Contrôlé par :{" "}
+                  {pipelineControle.controleurs.map((a, i) => (
+                    <React.Fragment key={a.nom}>
+                      {i > 0 && " · "}
+                      <b>{a.nom}</b> ({fmtInt(a.nb)})
+                    </React.Fragment>
+                  ))}
+                </>
+              )}
+              {pipelineControle.controleurs.length > 0 &&
+                pipelineControle.verificateurs.length > 0 && <br />}
+              {pipelineControle.verificateurs.length > 0 && (
+                <>
+                  Vérifié par :{" "}
+                  {pipelineControle.verificateurs.map((a, i) => (
+                    <React.Fragment key={a.nom}>
+                      {i > 0 && " · "}
+                      <b>{a.nom}</b> ({fmtInt(a.nb)})
+                    </React.Fragment>
+                  ))}
+                </>
+              )}
+            </p>
+          )}
         </section>
 
         <h3 id="sec-activite" className="invd-groupe invd-section">Activité &amp; agents</h3>

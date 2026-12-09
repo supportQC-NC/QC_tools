@@ -38,6 +38,7 @@ import {
   ORDRE_STATUTS,
   calculerProgression,
   progressionParEmplacement,
+  calculerEtaEtapes,
 } from "../../utils/progressionInventaire";
 import "./AdminSuiviInventaireScreen.css";
 
@@ -290,52 +291,46 @@ const AdminSuiviInventaireScreen = () => {
   // calendaires, jours creux compris : c'est une date calendaire qu'on
   // projette, un week-end sans comptage retarde réellement la fin. Repli sur
   // le rythme depuis le début quand la semaine écoulée est vide.
+  // AFFINÉE le 09/12/2026 (même logique PARTAGÉE que le dashboard,
+  // calculerEtaEtapes) : chaque étape — vérification contrôle INCLUSE — a son
+  // rythme 7 jours propre, la fin estimée est celle de l'étape GOULOT.
+  // Projection sans arrondi au jour : la fraction donne l'heure affichée.
   const eta = useMemo(() => {
     const actives = zones.filter((z) => !z.neutralisee);
     if (!actives.length) return null;
     const maintenant = minute * 60000;
+    const { parEtape, goulot, terminee, enAttente } = calculerEtaEtapes(
+      actives,
+      verifications,
+      maintenant,
+    );
+    if (terminee) return { terminee: true };
+    if (enAttente) return { enAttente: true };
+    if (!goulot || !Number.isFinite(goulot.jours) || goulot.jours > 365)
+      return { goulot, horsPortee: true };
+    return {
+      goulot,
+      parEtape,
+      date: new Date(maintenant + goulot.jours * 24 * 3600 * 1000),
+    };
+  }, [zones, verifications, minute]);
 
-    const completions = [];
-    let completes = 0;
-    for (const z of actives) {
-      let n = 0;
-      let dernier = 0;
-      for (const ph of PHASES) {
-        if (!z[ph]?.fait) continue;
-        n += 1;
-        const t = z[ph]?.at ? new Date(z[ph].at).getTime() : 0;
-        if (t > dernier) dernier = t;
-      }
-      if (n === PHASES.length) {
-        completes += 1;
-        if (dernier) completions.push(dernier);
-      }
+  // ETA PAR EMPLACEMENT (09/12/2026, demande client) : chaque emplacement a
+  // SA vitesse — même calcul par étape, sur les seules zones du type. La
+  // tuile affiche la fin estimée de chaque phase et celle de l'emplacement.
+  const etaParEmplacement = useMemo(() => {
+    const maintenant = minute * 60000;
+    const groupes = new Map();
+    for (const z of zones) {
+      const k = String(z?.type || "").trim();
+      if (!groupes.has(k)) groupes.set(k, []);
+      groupes.get(k).push(z);
     }
-    const restantes = actives.length - completes;
-    if (restantes <= 0) return { terminee: true };
-    // Pas encore de zone complète : plutôt que de cacher la ligne (l'écran
-    // semblerait amputé en début d'inventaire), on annonce la projection.
-    if (!completions.length) return { enAttente: true };
-
-    const JOUR_MS = 24 * 3600 * 1000;
-    const sur7j = completions.filter((t) => t >= maintenant - 7 * JOUR_MS).length;
-    let rythme = sur7j / 7;
-    if (!rythme) {
-      const depuisJours = Math.max(
-        1,
-        (maintenant - Math.min(...completions)) / JOUR_MS,
-      );
-      rythme = completions.length / depuisJours;
-    }
-    if (!rythme) return null;
-
-    const joursRestants = restantes / rythme;
-    // Au-delà d'un an, la date n'informe plus personne.
-    if (joursRestants > 365) return { rythme, horsPortee: true };
-    // Projection SANS arrondi au jour (demande client du 30/11/2026) : la
-    // fraction de jour donne l'HEURE estimée, affichée avec la date.
-    return { rythme, date: new Date(maintenant + joursRestants * JOUR_MS) };
-  }, [zones, minute]);
+    const m = new Map();
+    for (const [k, lot] of groupes)
+      m.set(k, calculerEtaEtapes(lot, verifications, maintenant));
+    return m;
+  }, [zones, verifications, minute]);
 
   // ── En zone maintenant ──
   // Les collectes encore OUVERTES sur un collecteur : qui est en zone, depuis
@@ -603,31 +598,23 @@ const AdminSuiviInventaireScreen = () => {
               {eta && (
                 <div
                   className="si-eta"
-                  title="Projection calculée sur le rythme de zones complétées des 7 derniers jours (jours sans comptage compris). Repli sur le rythme depuis le début si la semaine écoulée est vide."
+                  title="Projection PAR ÉTAPE : chaque étape (papillonnage, bipage, contrôle, vérification) a son propre rythme sur les 7 derniers jours (jours creux compris) — la fin estimée est celle de l'étape qui finira en DERNIER : l'étape limitante."
                 >
                   {eta.terminee ? (
-                    global.pct < 100 ? (
-                      <>
-                        Toutes les zones sont complètes — reste la vérification
-                        contrôle.
-                      </>
-                    ) : (
-                      <>Toutes les zones sont complètes et vérifiées.</>
-                    )
+                    <>Toutes les zones sont complètes et vérifiées.</>
                   ) : eta.enAttente ? (
                     <>
-                      Fin estimée : calculée dès les premières zones complètes.
+                      Fin estimée : calculée dès les premières étapes
+                      horodatées.
                     </>
                   ) : eta.horsPortee ? (
-                    <>Rythme actuel trop faible pour estimer une date de fin.</>
+                    <>
+                      Impossible d'estimer une fin :{" "}
+                      <b>{eta.goulot?.label || "une étape"}</b> est à l'arrêt.
+                    </>
                   ) : (
                     <>
-                      Au rythme actuel (
-                      {eta.rythme.toLocaleString("fr-FR", {
-                        maximumFractionDigits: 1,
-                      })}{" "}
-                      zone{eta.rythme >= 2 ? "s" : ""} complète
-                      {eta.rythme >= 2 ? "s" : ""}/jour), fin estimée{" "}
+                      Fin estimée{" "}
                       <b>
                         {eta.date.toLocaleDateString("fr-FR", {
                           weekday: "long",
@@ -639,7 +626,14 @@ const AdminSuiviInventaireScreen = () => {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
-                      </b>
+                      </b>{" "}
+                      — limitante : <b>{eta.goulot.label}</b> (
+                      {eta.goulot.restantes} zone
+                      {eta.goulot.restantes > 1 ? "s" : ""} à{" "}
+                      {eta.goulot.rythme.toLocaleString("fr-FR", {
+                        maximumFractionDigits: 1,
+                      })}
+                      /jour)
                     </>
                   )}
                 </div>
@@ -649,7 +643,10 @@ const AdminSuiviInventaireScreen = () => {
 
           {/* ── Avancement par emplacement ── */}
           <div className="si-empl-grid">
-            {parEmplacement.map((t) => (
+            {parEmplacement.map((t) => {
+              // ETA de CET emplacement (sa vitesse à lui, calcul partagé).
+              const etEmpl = etaParEmplacement.get(t.key) || null;
+              return (
               <div key={t.key || "__sans__"} className="si-empl-card">
                 <div className="si-empl-head">
                   <span className="si-empl-nom">
@@ -667,6 +664,33 @@ const AdminSuiviInventaireScreen = () => {
                   {t.faites}/{t.totalPhases} phases · {t.totalZones} zone
                   {t.totalZones > 1 ? "s" : ""}
                 </div>
+                {/* Fin estimée DE L'EMPLACEMENT (09/12/2026) : son étape
+                    goulot, à sa vitesse propre. */}
+                {etEmpl && (
+                  <div className="si-empl-eta">
+                    {etEmpl.terminee ? (
+                      <>Terminé ✓</>
+                    ) : etEmpl.enAttente ? (
+                      <>En attente des premières étapes…</>
+                    ) : etEmpl.goulot?.date ? (
+                      <>
+                        Fin estimée{" "}
+                        <b>
+                          {etEmpl.goulot.date.toLocaleDateString("fr-FR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                          })}
+                        </b>{" "}
+                        · limitante : {etEmpl.goulot.label}
+                      </>
+                    ) : (
+                      <>
+                        Fin inestimable — {etEmpl.goulot?.label || "une étape"}{" "}
+                        à l'arrêt
+                      </>
+                    )}
+                  </div>
+                )}
                 {/* Avancement PAR PHASE de l'emplacement, en POURCENTAGE avec
                     le même code couleur que le détail global (demande client
                     du 08/12/2026) : mini-barres au lieu des simples compteurs
@@ -696,11 +720,28 @@ const AdminSuiviInventaireScreen = () => {
                       <span className="si-empl-phase-pct">
                         {t.parPhase[ph].pct}%
                       </span>
+                      {/* Fin estimée de LA phase sur CET emplacement. */}
+                      <span className="si-empl-phase-eta">
+                        {(() => {
+                          const e = etEmpl?.parEtape?.find(
+                            (x) => x.cle === ph,
+                          );
+                          if (!e) return "";
+                          if (e.restantes <= 0) return "✓";
+                          if (e.date)
+                            return `fin ${e.date.toLocaleDateString("fr-FR", {
+                              day: "2-digit",
+                              month: "2-digit",
+                            })}`;
+                          return "—";
+                        })()}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* ── Top 3 des agents par phase ──

@@ -102,6 +102,76 @@ export const calculerProgression = (lot, verifications = []) => {
 };
 
 /**
+ * ESTIMATION DE FIN PAR ÉTAPE (09/12/2026, partagée dashboard + Suivi
+ * inventaire) sur un LOT de zones quelconque (tout l'inventaire, ou un seul
+ * emplacement) : chaque étape — papillonnage, bipage, contrôle, vérification —
+ * a son propre rythme sur les 7 derniers jours calendaires (jours creux
+ * compris, repli sur « depuis son premier accomplissement »), donc sa propre
+ * date de fin projetée ; la fin du lot est celle de l'étape GOULOT (le max).
+ * Les accomplissements sans horodatage comptent dans les « faites » mais
+ * n'alimentent pas le rythme. `verifications` = session.verificationsControle
+ * (filtré ici aux zones du lot). Zones neutralisées exclues.
+ */
+export const calculerEtaEtapes = (lot, verifications = [], maintenant = Date.now()) => {
+  const JOUR_MS = 24 * 3600 * 1000;
+  const actives = (lot || []).filter((z) => !z.neutralisee);
+  const total = actives.length;
+
+  const dates = { papillonnage: [], bipage: [], controle: [], verification: [] };
+  const faites = { papillonnage: 0, bipage: 0, controle: 0, verification: 0 };
+  for (const z of actives) {
+    for (const ph of PHASES) {
+      if (z[ph]?.fait) {
+        faites[ph] += 1;
+        if (z[ph]?.at) dates[ph].push(new Date(z[ph].at).getTime());
+      }
+    }
+  }
+  const zonesSet = new Set(actives.map((z) => `${z.code}||${z.type || ""}`));
+  for (const v of verifications || []) {
+    if (!zonesSet.has(`${v.code}||${v.type || ""}`)) continue;
+    faites.verification += 1;
+    if (v.at) dates.verification.push(new Date(v.at).getTime());
+  }
+
+  const rythmeDe = (liste) => {
+    if (!liste.length) return 0;
+    const sur7 = liste.filter((t) => t >= maintenant - 7 * JOUR_MS).length;
+    if (sur7) return sur7 / 7;
+    const depuisJours = Math.max(1, (maintenant - Math.min(...liste)) / JOUR_MS);
+    return liste.length / depuisJours;
+  };
+
+  const parEtape = ETAPES.map((cle) => {
+    const restantes = Math.max(0, total - faites[cle]);
+    const rythme = rythmeDe(dates[cle]);
+    const jours = restantes <= 0 ? 0 : rythme > 0 ? restantes / rythme : Infinity;
+    return {
+      cle,
+      label: PHASE_META[cle].label,
+      faites: faites[cle],
+      restantes,
+      rythme,
+      jours,
+      date:
+        restantes > 0 && Number.isFinite(jours) && jours <= 365
+          ? new Date(maintenant + Math.ceil(jours) * JOUR_MS)
+          : null,
+    };
+  });
+
+  const enCours = parEtape.filter((e) => e.restantes > 0);
+  const terminee = total > 0 && !enCours.length;
+  const enAttente =
+    !terminee && !Object.values(dates).some((d) => d.length);
+  const goulot = enCours.length
+    ? [...enCours].sort((a, b) => b.jours - a.jours)[0]
+    : null;
+
+  return { total, parEtape, goulot, terminee, enAttente };
+};
+
+/**
  * Ventilation d'un lot de zones par EMPLACEMENT (zone.type, valeur libre des
  * fiches d'inventaire — magasin, dock, réserve, SAV…). Les zones sans type
  * sont regroupées sous la clé "" (à libeller « Sans emplacement » à

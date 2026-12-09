@@ -777,3 +777,23 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Fins estimées par emplacement / par phase (09/12/2026) ─────────────── */
+.si-empl-eta {
+  margin-top: 6px;
+  font-size: clamp(11px, 1.1vw, 14px);
+  color: var(--text-secondary);
+}
+
+.si-empl-eta b {
+  color: var(--text-primary);
+}
+
+.si-empl-phase-eta {
+  min-width: 64px;
+  text-align: right;
+  font-size: clamp(10px, 0.95vw, 12.5px);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

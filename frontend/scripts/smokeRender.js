@@ -170,6 +170,7 @@ const ECRANS = [
   "screens/admin/AdminRecapZonesScreen",
   "screens/admin/AdminLocalisationInventaireScreen",
   "screens/admin/AdminInventaireProgressionScreen",
+  "screens/admin/AdminSuiviInventaireScreen",
 ];
 
 const filtre = process.argv[2] || "";
