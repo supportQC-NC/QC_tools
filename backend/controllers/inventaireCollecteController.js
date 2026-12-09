@@ -1262,6 +1262,9 @@ const resoudreZone = asyncHandler(async (req, res) => {
     // ⚠️ Bornée par SESSION (audit 24/11/2026) : les collectes des inventaires
     // archivés restent en base — sans cette borne, une collecte « en cours »
     // oubliée l'an dernier serait proposée en reprise cette année.
+    // ⚠️ `annulee` exclue : un bipage en cours supprimé depuis le suivi ne
+    // doit pas être proposé en reprise — ses lignes seraient exclues du cumul
+    // au dépôt et le travail de l'agent perdu en silence.
     // eslint-disable-next-line no-await-in-loop
     const enCours = await InventaireCollecte.findOne({
       entreprise: entreprise._id,
@@ -1269,6 +1272,7 @@ const resoudreZone = asyncHandler(async (req, res) => {
       zoneCode: z.code,
       zoneType: z.type,
       status: "en_cours",
+      annulee: { $ne: true },
       session: sessionActive ? sessionActive._id : null,
     });
     // La zone a-t-elle DÉJÀ été déposée (par n'importe quel agent) ? L'app
@@ -1349,12 +1353,16 @@ const createCollecte = asyncHandler(async (req, res) => {
     statut: "actif",
   });
 
-  // Reprise si une collecte est déjà en cours pour cette zone (code + emplacement)
+  // Reprise si une collecte est déjà en cours pour cette zone (code + emplacement).
+  // ⚠️ `annulee` exclue : reprendre un bipage supprimé depuis le suivi ferait
+  // biper l'agent dans une collecte dont les lignes sont exclues du cumul au
+  // dépôt (chargerCumulZone) — on rouvre une collecte NEUVE à la place.
   const enCoursQuery = {
     entreprise: entreprise._id,
     user: req.user._id,
     zoneCode: zone.code,
     status: "en_cours",
+    annulee: { $ne: true },
     session: session ? session._id : null,
   };
   if (emplacement) enCoursQuery.zoneType = zone.type;
@@ -1435,10 +1443,13 @@ const getCollectesEnCours = asyncHandler(async (req, res) => {
     statut: "actif",
   });
 
+  // ⚠️ `annulee` exclue : un bipage en cours supprimé depuis le suivi ne doit
+  // plus apparaître dans la liste de reprise de l'agent.
   const collectes = await InventaireCollecte.find({
     entreprise: entrepriseId,
     user: req.user._id,
     status: "en_cours",
+    annulee: { $ne: true },
     session: session ? session._id : null,
   }).sort({ updatedAt: -1 });
 
@@ -1488,11 +1499,17 @@ const scanArticleCollecte = asyncHandler(async (req, res) => {
   // toutes les lignes déjà bipées et grossit avec la zone, alors que seul le
   // statut compte ici. Lean : rien n'est réécrit.
   const collecte = await InventaireCollecte.findById(req.params.id)
-    .select("status entreprise")
+    .select("status annulee entreprise")
     .lean();
   if (!collecte) {
     res.status(404);
     throw new Error("Collecte non trouvée");
+  }
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error(
+      "Ce bipage a été supprimé depuis le suivi — rescannez la zone pour recommencer",
+    );
   }
   if (collecte.status !== "en_cours") {
     res.status(400);
@@ -1753,7 +1770,13 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   // DEUX fois — le filtre `derniersBipIds: { $ne: idBip }` rend l'idempotence
   // atomique : une seule écriture gagne, l'autre reçoit l'état courant,
   // exactement comme un rejeu séquentiel (aucune règle métier changée).
-  const filtre = { _id: req.params.id, status: "en_cours" };
+  // `annulee` exclue : un bipage supprimé depuis le suivi ne doit plus
+  // recevoir de lignes (elles seraient exclues du cumul au dépôt).
+  const filtre = {
+    _id: req.params.id,
+    status: "en_cours",
+    annulee: { $ne: true },
+  };
   if (idBip) filtre.derniersBipIds = { $ne: idBip };
 
   // Projection du MODE COMPACT : seuls le statut, les totaux, __v et LA ligne
@@ -1777,18 +1800,23 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
     options,
   ).lean();
   if (!collecte) {
-    // Deux causes possibles de non-correspondance : zone déposée (règle
-    // historique, 400) ou bipId déjà inscrit par une requête concurrente
-    // (nouveau filtre) — on tranche par relecture et on répond comme un rejeu.
+    // Trois causes possibles de non-correspondance : zone déposée (règle
+    // historique, 400), bipage supprimé depuis le suivi (annulee), ou bipId
+    // déjà inscrit par une requête concurrente (filtre d'idempotence) — on
+    // tranche par relecture et on répond comme un rejeu.
     const verif = await InventaireCollecte.findById(req.params.id)
-      .select("status derniersBipIds")
+      .select("status annulee derniersBipIds")
       .lean();
-    if (verif && verif.status === "en_cours" && idBip &&
+    if (verif && !verif.annulee && verif.status === "en_cours" && idBip &&
         (verif.derniersBipIds || []).includes(idBip)) {
       return repondreRejeu();
     }
     res.status(400);
-    throw new Error("Cette zone est déjà déposée");
+    throw new Error(
+      verif?.annulee
+        ? "Ce bipage a été supprimé depuis le suivi — rescannez la zone pour recommencer"
+        : "Cette zone est déjà déposée",
+    );
   }
 
   if (modeCompact) {
@@ -1854,6 +1882,12 @@ const updateLigneCollecte = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Collecte non trouvée");
   }
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error(
+      "Ce bipage a été supprimé depuis le suivi — rescannez la zone pour recommencer",
+    );
+  }
   if (collecte.status !== "en_cours") {
     res.status(400);
     throw new Error("Cette zone est déjà déposée");
@@ -1896,6 +1930,12 @@ const deleteLigneCollecte = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Collecte non trouvée");
   }
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error(
+      "Ce bipage a été supprimé depuis le suivi — rescannez la zone pour recommencer",
+    );
+  }
   if (collecte.status !== "en_cours") {
     res.status(400);
     throw new Error("Cette zone est déjà déposée");
@@ -1933,6 +1973,15 @@ const exportCollecte = asyncHandler(async (req, res) => {
   if (!collecte) {
     res.status(404);
     throw new Error("Collecte non trouvée");
+  }
+  // Bipage SUPPRIMÉ depuis le suivi (annulee) : le déposer serait un succès
+  // mensonger — ses lignes sont exclues du cumul (chargerCumulZone) et ne
+  // sortiraient ni dans le .dat ni sur la fiche.
+  if (collecte.annulee) {
+    res.status(400);
+    throw new Error(
+      "Ce bipage a été supprimé depuis le suivi — rescannez la zone pour recommencer",
+    );
   }
   // RE-DÉPÔT d'une zone déjà exportée : cas typique du « délai d'attente
   // dépassé » côté collecteur alors que le serveur avait fini (constaté le
@@ -2838,6 +2887,25 @@ const supprimerBipageCollecte = asyncHandler(async (req, res) => {
     throw new Error("Ce bipage est déjà supprimé.");
   }
 
+  // OUVERTURE VIDE (zone ouverte par erreur, aucun article bipé, jamais
+  // déposée) : suppression RÉELLE plutôt que marquage `annulee` — la trace
+  // « annulé » ne vaut que pour du travail fait, et une ouverture fantôme
+  // resterait sinon visible à jamais dans le suivi bipage. Rien à recomposer :
+  // elle n'a alimenté ni .dat, ni lignes, ni écarts. Si le collecteur la
+  // tient encore ouverte, son prochain bip recevra « Collecte non trouvée ».
+  if (collecte.status === "en_cours" && collecte.lignes.length === 0) {
+    await InventaireCollecte.deleteOne({ _id: collecte._id });
+    emitInventaireMaj(entreprise._id, "depot");
+    return res.json({
+      message: `Ouverture supprimée — la zone ${collecte.zoneCode} est libérée (aucun article n'avait été bipé, aucune trace conservée).`,
+      zoneCode: collecte.zoneCode,
+      zoneType: collecte.zoneType,
+      lignes: 0,
+      zoneVidee: false,
+      avertissements: [],
+    });
+  }
+
   const etaitDeposee = collecte.status === "exporte";
   collecte.annulee = true;
   collecte.annuleeAt = new Date();
@@ -3495,7 +3563,11 @@ const getSuiviBipage = asyncHandler(async (req, res) => {
     totaux: {
       nbBipages: bipages.length,
       nbTermines: bipages.filter((b) => b.status === "exporte").length,
-      nbEnCours: bipages.filter((b) => b.status === "en_cours").length,
+      // Les bipages annulés ne sont plus « en cours » : un comptage supprimé
+      // depuis le suivi ne doit pas laisser croire qu'une zone reste ouverte.
+      nbEnCours: bipages.filter(
+        (b) => b.status === "en_cours" && !b.annulee,
+      ).length,
       totalArticles: bipages.reduce((s, b) => s + b.totalArticles, 0),
       totalQuantite: bipages.reduce((s, b) => s + b.totalQuantite, 0),
       tempsActifMs: bipages.reduce((s, b) => s + b.tempsActifMs, 0),

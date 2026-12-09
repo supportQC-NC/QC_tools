@@ -1298,10 +1298,26 @@ const AdminDangerScreen = () => {
                                               ? ` (${e.bipage.agent.nom})`
                                               : ""
                                           }`,
-                                          pertes: [
-                                            `${e.bipage.totalArticles ?? "?"} ligne(s) retirée(s) du détail et des écarts`,
-                                            "la zone est recomposée sans ce bipage",
-                                          ],
+                                          // Une ouverture EN COURS n'a encore rien
+                                          // déposé : vide, elle est supprimée sans
+                                          // trace ; avec des lignes, elles sont
+                                          // perdues (le collecteur ne pourra plus
+                                          // la déposer).
+                                          pertes:
+                                            e.bipage.status !== "exporte"
+                                              ? !e.bipage.totalArticles
+                                                ? [
+                                                    "cette ouverture de zone (aucun article bipé) disparaît du suivi, sans trace",
+                                                    "la zone est libérée pour les autres agents",
+                                                  ]
+                                                : [
+                                                    `${e.bipage.totalArticles} ligne(s) bipée(s) mais non déposée(s) : le collecteur ne pourra plus les déposer`,
+                                                    "la zone est libérée pour les autres agents",
+                                                  ]
+                                              : [
+                                                  `${e.bipage.totalArticles ?? "?"} ligne(s) retirée(s) du détail et des écarts`,
+                                                  "la zone est recomposée sans ce bipage",
+                                                ],
                                           mot: e.bipage.zoneCode,
                                           action: async () => {
                                             await supprimerBipage({
