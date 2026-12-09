@@ -49,9 +49,12 @@ import {
   Tooltip,
   Legend,
   ReferenceLine,
+  LabelList,
 } from "recharts";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
+import useInventaireMaj from "../../hooks/useInventaireMaj";
+import { PHASE_META } from "../../utils/progressionInventaire";
 // Convention vitrine partagée (plan Localisation inventaire, récap) : un code
 // au segment final « V » / « V<n> » (I_1G_V1, B_1_V…).
 import { estCodeVitrine } from "../../config/planMagasin";
@@ -67,16 +70,25 @@ import {
 } from "../../slices/bipageApiSlice";
 import "./AdminInventaireDashboardScreen.css";
 
-const PHASES = [
-  { cle: "papillonnage", label: "Papillonnage", couleur: "#f59e0b" },
-  { cle: "bipage", label: "Bipage", couleur: "#8b5cf6" },
-  { cle: "controle", label: "Contrôle", couleur: "#22c55e" },
-];
+// Couleurs = CELLES DU MODULE (utils/progressionInventaire, 09/12/2026) :
+// papillonnage violet, bipage bleu, contrôle vert — le dashboard portait un
+// trio orange/violet/vert qui contredisait Progression et Récap. Validé au
+// validateur data-viz (CVD pire paire violet↔bleu ΔE 11,7, contraste ≥ 3:1) ;
+// l'identité est toujours doublée d'un libellé direct, jamais couleur seule.
+const PHASES = ["papillonnage", "bipage", "controle"].map((cle) => ({
+  cle,
+  label: PHASE_META[cle].label,
+  couleur: PHASE_META[cle].color,
+}));
 // VÉRIFICATION CONTRÔLE (01/12/2026) : 4e étape comptée dans l'avancement,
 // mais HORS de PHASES — celui-ci pilote aussi les courbes d'historique, qui
 // lisent les `at` portés par les ZONES, alors que la vérification vit au
 // niveau session (paires code+type, marquées depuis le Détail des bipages).
-const VERIF = { cle: "verification", label: "Vérif contrôle", couleur: "#38bdf8" };
+const VERIF = {
+  cle: "verification",
+  label: PHASE_META.verification.label,
+  couleur: PHASE_META.verification.color,
+};
 
 // Couleurs des graphiques — validées contre le fond sombre (#12121a) avec le
 // validateur data-viz le 30/10/2026 :
@@ -288,11 +300,18 @@ const AdminInventaireDashboardScreen = () => {
   const skip = { skip: !entrepriseId };
 
   const session = useGetActiveSessionQuery(entrepriseId, skip);
-  const agents = useGetAgentsInventaireQuery({ entrepriseId }, skip);
+  // Stats PAR AGENT (cadence art/min, temps, erreurs) : rafraîchies toutes
+  // les 2 min (09/12/2026 — avant, seulement au bouton : les cadences par
+  // agent restaient figées sur un écran laissé ouvert). Agrégation Mongo des
+  // lignes bipées, pas de scan DBF — le polling est bon marché.
+  const agents = useGetAgentsInventaireQuery(
+    { entrepriseId },
+    { skip: !entrepriseId, pollingInterval: 120_000 },
+  );
   // Le suivi bipage alimente AUSSI la carte « Activité en direct » : sans
   // rafraîchissement automatique, un écran mural montrerait toute la journée
   // les zones ouvertes du matin. 60 s suffisent — c'est une lecture Mongo des
-  // collectes, pas un scan DBF. Les autres requêtes restent au bouton.
+  // collectes, pas un scan DBF. Les requêtes lourdes (écarts) restent au bouton.
   const bipage = useGetSuiviBipageQuery(
     { entrepriseId },
     { skip: !entrepriseId, pollingInterval: 60_000 },
@@ -323,6 +342,18 @@ const AdminInventaireDashboardScreen = () => {
     proformas.refetch();
     ecarts.refetch();
   };
+
+  // TEMPS RÉEL (09/12/2026) : le dashboard écoute enfin le socket
+  // `inventaire:maj` comme les autres écrans de suivi — dépôt de collecte,
+  // phase validée, init… relancent session + bipage + agents à la seconde.
+  // Les pollings ci-dessus restent le filet (watcher du print-agent sans
+  // socket vers les navigateurs) ; les requêtes lourdes (écarts DBF) restent
+  // au bouton Rafraîchir.
+  useInventaireMaj(entrepriseId, () => {
+    session.refetch();
+    bipage.refetch();
+    agents.refetch();
+  });
 
   // ⚠️ La réponse de /active est { active, progress } — PAS { session }.
   // Lire à côté rendait `doc` toujours truthy (l'enveloppe elle-même) : l'état
@@ -470,6 +501,50 @@ const AdminInventaireDashboardScreen = () => {
     return points;
   }, [zones, doc]);
 
+  // ── Projection vers la date cible (09/12/2026) ──
+  // La courbe « Contrôle » (zones au bout du parcours scanné) prolongée en
+  // POINTILLÉ au rythme réel (zones complètes/jour de l'ETA) : on VOIT si la
+  // trajectoire atteint le total avant la date cible, au lieu de le lire dans
+  // une phrase. Cap à 45 jours — au-delà la projection n'informe plus.
+  const serieProjetee = useMemo(() => {
+    if (serieCumulative.length < 2) {
+      return { points: serieCumulative, labelCible: null };
+    }
+    const points = serieCumulative.map((pt) => ({ ...pt }));
+    const labelControle = PHASES[PHASES.length - 1].label;
+    const dernier = points[points.length - 1];
+    const depart = Number(dernier[labelControle]) || 0;
+    const rythme = eta?.rythme || 0;
+    const cible = objectif?.cible || null;
+    if (eta?.terminee || !rythme || depart >= stats.total) {
+      return { points, labelCible: null };
+    }
+    const JOUR_MS = 24 * 3600 * 1000;
+    const joursCible = cible
+      ? Math.ceil((cible.getTime() - maintenant) / JOUR_MS) + 1
+      : 0;
+    const joursFin = Math.ceil((stats.total - depart) / rythme) + 1;
+    const nbJours = Math.min(45, Math.max(joursCible, Math.min(joursFin, 45)));
+    if (nbJours <= 0) return { points, labelCible: null };
+    dernier.Projection = depart;
+    let labelCible = null;
+    for (let i = 1; i <= nbJours; i += 1) {
+      const d = new Date(maintenant + i * JOUR_MS);
+      const label = fmtJourCourt(d.toISOString().slice(0, 10));
+      points.push({
+        jour: label,
+        Projection: Math.min(stats.total, Math.round(depart + rythme * i)),
+      });
+      if (
+        cible &&
+        d.toISOString().slice(0, 10) === cible.toISOString().slice(0, 10)
+      ) {
+        labelCible = label;
+      }
+    }
+    return { points, labelCible };
+  }, [serieCumulative, eta, objectif, stats.total, maintenant]);
+
   // ── Activité de comptage par jour ──
   // Unités comptées par jour de dépôt (ou d'ouverture si pas encore déposé) :
   // le rythme réel du terrain, pas seulement le total.
@@ -489,6 +564,91 @@ const AdminInventaireDashboardScreen = () => {
       .sort((a, b) => a.jour.localeCompare(b.jour))
       .map((x) => ({ ...x, label: fmtJourCourt(x.jour) }));
   }, [bipage.data]);
+
+  // ── Activité du JOUR, heure par heure (09/12/2026) ──
+  // Les articles comptés aujourd'hui, RÉPARTIS sur la durée de comptage de
+  // chaque zone (on ne connaît pas l'heure de chaque scan, seulement début et
+  // fin de collecte) : une estimation honnête du pouls de la journée — les
+  // creux (pause, panne de collecteur) se voient immédiatement.
+  const activiteParHeure = useMemo(() => {
+    const d0 = new Date(maintenant);
+    d0.setHours(0, 0, 0, 0);
+    const t0 = d0.getTime();
+    const t24 = t0 + 24 * 3600 * 1000;
+    const heures = Array.from({ length: 24 }, (_, h) => ({
+      label: `${String(h).padStart(2, "0")} h`,
+      articles: 0,
+    }));
+    let vu = false;
+    for (const b of bipage.data?.bipages || []) {
+      if (b.annulee || !b.debutAt) continue;
+      const deb = new Date(b.debutAt).getTime();
+      const fin = b.finAt ? new Date(b.finAt).getTime() : maintenant;
+      const a = Math.max(deb, t0);
+      const z = Math.min(Math.max(fin, deb + 60000), t24);
+      if (z <= a) continue;
+      vu = true;
+      const duree = Math.max(fin - deb, 60000);
+      for (let h = 0; h < 24; h += 1) {
+        const hs = t0 + h * 3600 * 1000;
+        const ov = Math.min(z, hs + 3600 * 1000) - Math.max(a, hs);
+        if (ov > 0) heures[h].articles += ((b.totalArticles || 0) * ov) / duree;
+      }
+    }
+    if (!vu) return [];
+    // Fenêtre resserrée sur les heures actives (±1 h de marge).
+    let deb = heures.findIndex((h) => h.articles > 0);
+    let fin = 23;
+    while (fin > 0 && heures[fin].articles === 0) fin -= 1;
+    deb = Math.max(0, deb - 1);
+    fin = Math.min(23, fin + 1);
+    return heures
+      .slice(deb, fin + 1)
+      .map((h) => ({ ...h, articles: Math.round(h.articles) }));
+  }, [bipage.data, maintenant]);
+
+  // ── Cadence de l'ÉQUIPE jour par jour (09/12/2026) ──
+  // Articles ÷ minutes de temps effectif, par jour de dépôt : l'équipe
+  // accélère-t-elle ou s'épuise-t-elle au fil de l'inventaire ?
+  const cadenceParJour = useMemo(() => {
+    const parJour = new Map();
+    for (const b of bipage.data?.bipages || []) {
+      if (b.annulee) continue;
+      const at = b.finAt || b.debutAt;
+      if (!at) continue;
+      const j = new Date(at).toISOString().slice(0, 10);
+      const cur = parJour.get(j) || { jour: j, articles: 0, ms: 0 };
+      cur.articles += b.totalArticles || 0;
+      cur.ms += b.tempsActifMs || 0;
+      parJour.set(j, cur);
+    }
+    return [...parJour.values()]
+      .filter((x) => x.ms > 0)
+      .sort((a, b) => a.jour.localeCompare(b.jour))
+      .map((x) => ({
+        label: fmtJourCourt(x.jour),
+        cadence: Math.round((x.articles / (x.ms / 60000)) * 10) / 10,
+      }));
+  }, [bipage.data]);
+
+  // ── Cadence PAR AGENT (09/12/2026) ──
+  // La lecture directe des « bipages/minute par agent » : une barre par
+  // agent, du plus rapide au plus lent (le nuage rapidité × fiabilité reste
+  // sur l'écran Agents pour l'analyse fine). Le serveur fournit déjà
+  // articlesParMinute sur le temps effectif.
+  const cadenceParAgent = useMemo(
+    () =>
+      (agents.data?.agents || [])
+        .filter((a) => a.articlesParMinute != null && a.totalArticles > 0)
+        .sort((a, b) => b.articlesParMinute - a.articlesParMinute)
+        .slice(0, 12)
+        .map((a) => ({
+          nom: a.nom || "—",
+          cadence: a.articlesParMinute,
+          articles: a.totalArticles,
+        })),
+    [agents.data],
+  );
 
   // ── Activité en direct ──
   // Les collectes encore OUVERTES sur un collecteur : qui est en zone, depuis
@@ -948,6 +1108,29 @@ const AdminInventaireDashboardScreen = () => {
         </div>
       )}
 
+      {/* ── Sommaire collant (refonte 09/12/2026) : trois sections, un clic
+          scrolle vers la bande — l'écran reste entièrement déroulable (écran
+          mural), mais on sait toujours où aller. ── */}
+      <nav className="invd-sommaire" aria-label="Sections du tableau de bord">
+        {[
+          ["sec-avancement", "Avancement"],
+          ["sec-activite", "Activité & agents"],
+          ["sec-qualite", "Qualité & écarts"],
+        ].map(([id, lbl]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() =>
+              document
+                .getElementById(id)
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          >
+            {lbl}
+          </button>
+        ))}
+      </nav>
+
       {/* ── Compteurs principaux, en TROIS familles : où en est-on, combien a
           été produit, quelle en est la qualité. Huit cartes identiques en rang
           d'oignons se lisaient mal — trois groupes racontent une histoire. ── */}
@@ -1129,13 +1312,201 @@ const AdminInventaireDashboardScreen = () => {
       </div>
 
       <div className="invd-grille">
+        <h3 id="sec-avancement" className="invd-groupe invd-section">Avancement de l’inventaire</h3>
+
+        {/* ── Progression dans le temps ─────────────────────────────────────
+            La question du pilotage : avance-t-on, et à quel rythme ? Trois
+            courbes cumulées (une par phase), un point par jour. Un plateau se
+            voit immédiatement ; l'écart entre les courbes dit quelle phase
+            prend du retard sur les autres. */}
+        {serieCumulative.length > 1 && (
+          <section className="invd-carte invd-carte-large">
+            <header className="invd-carte-tete">
+              <h2>Progression dans le temps</h2>
+            </header>
+            <p className="invd-carte-aide">
+              Nombre cumulé de zones ayant franchi chaque phase, jour par jour
+              (sur {fmtInt(stats.total)} zones).
+            </p>
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={serieProjetee.points} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke={CH.grille} vertical={false} />
+                <XAxis dataKey="jour" fontSize={11} stroke={CH.axe} tickLine={false} />
+                <YAxis
+                  fontSize={11}
+                  stroke={CH.axe}
+                  tickFormatter={fmtCompact}
+                  width={44}
+                  tickLine={false}
+                  domain={[0, stats.total || "auto"]}
+                />
+                <Tooltip content={<InvdTooltip />} />
+                <Legend wrapperStyle={{ fontSize: "11px" }} />
+                {/* Repère : le total de zones à atteindre. */}
+                <ReferenceLine y={stats.total} stroke={CH.axe} strokeOpacity={0.5} />
+                {PHASES.map((p) => (
+                  <Line
+                    key={p.cle}
+                    type="monotone"
+                    dataKey={p.label}
+                    stroke={p.couleur}
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                ))}
+                {/* Prolongement POINTILLÉ de la courbe Contrôle au rythme
+                    réel : la trajectoire, pas une promesse. */}
+                <Line
+                  type="monotone"
+                  dataKey="Projection"
+                  name="Projection (rythme actuel)"
+                  stroke={PHASES[PHASES.length - 1].couleur}
+                  strokeWidth={2}
+                  strokeDasharray="6 5"
+                  strokeOpacity={0.75}
+                  dot={false}
+                  connectNulls
+                />
+                {/* Repère vertical : la date cible posée à l'initialisation. */}
+                {serieProjetee.labelCible && (
+                  <ReferenceLine
+                    x={serieProjetee.labelCible}
+                    stroke="#e66767"
+                    strokeDasharray="4 4"
+                    label={{
+                      value: "Objectif",
+                      fontSize: 10,
+                      fill: "#e66767",
+                      position: "insideTopRight",
+                    }}
+                  />
+                )}
+              </LineChart>
+            </ResponsiveContainer>
+          </section>
+        )}
+
+        {/* ── Avancement par phase ──────────────────────────────────────── */}
+        <section className="invd-carte">
+          <header className="invd-carte-tete">
+            <h2>Avancement par phase</h2>
+          </header>
+          <p className="invd-carte-aide">
+            Les trois phases sont indépendantes : une zone peut être contrôlée
+            avant d'être papillonnée. La vérification contrôle se marque depuis
+            le Détail des bipages (zone filtrée), sans code-barres.
+          </p>
+          <div className="invd-phases">
+            {[...PHASES, VERIF].map((p) => {
+              const faites = stats.parPhase[p.cle];
+              const pct = stats.total
+                ? Math.round((faites / stats.total) * 100)
+                : 0;
+              return (
+                <div key={p.cle} className="invd-phase">
+                  <div className="invd-phase-tete">
+                    <span className="invd-phase-nom" style={{ color: p.couleur }}>
+                      {p.label}
+                    </span>
+                    <span className="invd-phase-chiffre">
+                      {fmtInt(faites)} / {fmtInt(stats.total)}
+                      <span className="invd-phase-pct"> · {pct} %</span>
+                    </span>
+                  </div>
+                  <Barre pct={pct} couleur={p.couleur} />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* ── État des zones ────────────────────────────────────────────── */}
+        <section className="invd-carte">
+          <header className="invd-carte-tete">
+            <h2>Zones</h2>
+            <Link className="invd-lien" to="/admin/recap-zones">
+              Récap par zone <HiArrowRight />
+            </Link>
+          </header>
+          <p className="invd-carte-aide">
+            Une zone est <b>complète</b> quand ses trois phases sont faites.
+          </p>
+          <div className="invd-repartition">
+            {ETATS_ZONE.map((e) => (
+              <div key={e.cle} className="invd-rep">
+                <span className="invd-rep-val" style={{ color: e.couleur }}>
+                  {fmtInt(stats[e.cle])}
+                </span>
+                <span className="invd-rep-lbl">{e.label}</span>
+              </div>
+            ))}
+          </div>
+          {/* Barre empilée : la proportion se lit mieux que trois nombres.
+              Le gris « pas commencée » reste volontairement discret : c'est de
+              l'absence de progrès, pas une alerte. */}
+          <span className="invd-bar invd-bar-empilee">
+            {ETATS_ZONE.map((e) => (
+              <span
+                key={e.cle}
+                className="invd-bar-fill"
+                style={{
+                  width: stats.total ? `${(stats[e.cle] / stats.total) * 100}%` : "0%",
+                  background: e.couleur,
+                }}
+              />
+            ))}
+          </span>
+
+          {/* Même lecture, détaillée par emplacement : où le retard se niche. */}
+          {parEmplacement.length > 1 && (
+            <ResponsiveContainer
+              width="100%"
+              height={Math.max(96, parEmplacement.length * 34 + 56)}
+            >
+              <BarChart
+                data={parEmplacement}
+                layout="vertical"
+                margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
+                barCategoryGap="30%"
+              >
+                <CartesianGrid stroke={CH.grille} horizontal={false} />
+                <XAxis type="number" fontSize={10} stroke={CH.axe} tickFormatter={fmtCompact} tickLine={false} />
+                <YAxis
+                  type="category"
+                  dataKey="emplacement"
+                  width={76}
+                  fontSize={10}
+                  stroke={CH.axe}
+                  tickLine={false}
+                />
+                <Tooltip content={<InvdTooltip />} />
+                <Legend wrapperStyle={{ fontSize: "10px" }} />
+                {ETATS_ZONE.map((e, i) => (
+                  <Bar
+                    key={e.cle}
+                    dataKey={e.cle}
+                    name={e.label}
+                    stackId="z"
+                    fill={e.couleur}
+                    maxBarSize={18}
+                    stroke="var(--admin-bg-secondary)"
+                    strokeWidth={1}
+                    radius={i === ETATS_ZONE.length - 1 ? [0, 4, 4, 0] : 0}
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </section>
+
+        <h3 id="sec-activite" className="invd-groupe invd-section">Activité &amp; agents</h3>
         {/* ── Activité en direct ────────────────────────────────────────────
             Les zones ouvertes MAINTENANT sur un collecteur. C'est la carte qui
             rend l'écran mural vivant : pastille verte = ça bipe, ambre = pause,
             rouge = plus rien depuis 30 min (zone probablement oubliée, le
             verrou empêche les autres de la reprendre). Données rafraîchies par
             le polling du suivi bipage (60 s), libellés par l'horloge locale. */}
-        <h3 className="invd-groupe">En direct</h3>
+        
         <section className="invd-carte invd-carte-large">
           <header className="invd-carte-tete">
             <h2>
@@ -1255,165 +1626,32 @@ const AdminInventaireDashboardScreen = () => {
           </section>
         )}
 
-        <h3 className="invd-groupe">Progression</h3>
-
-        {/* ── Progression dans le temps ─────────────────────────────────────
-            La question du pilotage : avance-t-on, et à quel rythme ? Trois
-            courbes cumulées (une par phase), un point par jour. Un plateau se
-            voit immédiatement ; l'écart entre les courbes dit quelle phase
-            prend du retard sur les autres. */}
-        {serieCumulative.length > 1 && (
+        {/* ── Activité du jour, heure par heure (09/12/2026) ─────────────── */}
+        {activiteParHeure.length > 0 && (
           <section className="invd-carte invd-carte-large">
             <header className="invd-carte-tete">
-              <h2>Progression dans le temps</h2>
+              <h2>Activité du jour, heure par heure</h2>
             </header>
             <p className="invd-carte-aide">
-              Nombre cumulé de zones ayant franchi chaque phase, jour par jour
-              (sur {fmtInt(stats.total)} zones).
+              Articles comptés aujourd'hui, répartis sur la durée de comptage
+              de chaque zone (estimation — l'heure exacte de chaque scan n'est
+              pas connue). Les creux sont des pauses… ou des collecteurs en
+              panne.
             </p>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={serieCumulative} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+            <ResponsiveContainer width="100%" height={130}>
+              <BarChart
+                data={activiteParHeure}
+                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+              >
                 <CartesianGrid stroke={CH.grille} vertical={false} />
-                <XAxis dataKey="jour" fontSize={11} stroke={CH.axe} tickLine={false} />
-                <YAxis
-                  fontSize={11}
-                  stroke={CH.axe}
-                  tickFormatter={fmtCompact}
-                  width={44}
-                  tickLine={false}
-                  domain={[0, stats.total || "auto"]}
-                />
+                <XAxis dataKey="label" fontSize={10} stroke={CH.axe} tickLine={false} />
+                <YAxis fontSize={10} stroke={CH.axe} tickFormatter={fmtCompact} width={40} tickLine={false} />
                 <Tooltip content={<InvdTooltip />} />
-                <Legend wrapperStyle={{ fontSize: "11px" }} />
-                {/* Repère : le total de zones à atteindre. */}
-                <ReferenceLine y={stats.total} stroke={CH.axe} strokeOpacity={0.5} />
-                {PHASES.map((p) => (
-                  <Line
-                    key={p.cle}
-                    type="monotone"
-                    dataKey={p.label}
-                    stroke={p.couleur}
-                    strokeWidth={2}
-                    dot={false}
-                  />
-                ))}
-              </LineChart>
+                <Bar dataKey="articles" name="Articles comptés" fill={CH.bleu} maxBarSize={22} radius={[4, 4, 0, 0]} />
+              </BarChart>
             </ResponsiveContainer>
           </section>
         )}
-
-        {/* ── Avancement par phase ──────────────────────────────────────── */}
-        <section className="invd-carte">
-          <header className="invd-carte-tete">
-            <h2>Avancement par phase</h2>
-          </header>
-          <p className="invd-carte-aide">
-            Les trois phases sont indépendantes : une zone peut être contrôlée
-            avant d'être papillonnée. La vérification contrôle se marque depuis
-            le Détail des bipages (zone filtrée), sans code-barres.
-          </p>
-          <div className="invd-phases">
-            {[...PHASES, VERIF].map((p) => {
-              const faites = stats.parPhase[p.cle];
-              const pct = stats.total
-                ? Math.round((faites / stats.total) * 100)
-                : 0;
-              return (
-                <div key={p.cle} className="invd-phase">
-                  <div className="invd-phase-tete">
-                    <span className="invd-phase-nom" style={{ color: p.couleur }}>
-                      {p.label}
-                    </span>
-                    <span className="invd-phase-chiffre">
-                      {fmtInt(faites)} / {fmtInt(stats.total)}
-                      <span className="invd-phase-pct"> · {pct} %</span>
-                    </span>
-                  </div>
-                  <Barre pct={pct} couleur={p.couleur} />
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ── État des zones ────────────────────────────────────────────── */}
-        <section className="invd-carte">
-          <header className="invd-carte-tete">
-            <h2>Zones</h2>
-            <Link className="invd-lien" to="/admin/recap-zones">
-              Récap par zone <HiArrowRight />
-            </Link>
-          </header>
-          <p className="invd-carte-aide">
-            Une zone est <b>complète</b> quand ses trois phases sont faites.
-          </p>
-          <div className="invd-repartition">
-            {ETATS_ZONE.map((e) => (
-              <div key={e.cle} className="invd-rep">
-                <span className="invd-rep-val" style={{ color: e.couleur }}>
-                  {fmtInt(stats[e.cle])}
-                </span>
-                <span className="invd-rep-lbl">{e.label}</span>
-              </div>
-            ))}
-          </div>
-          {/* Barre empilée : la proportion se lit mieux que trois nombres.
-              Le gris « pas commencée » reste volontairement discret : c'est de
-              l'absence de progrès, pas une alerte. */}
-          <span className="invd-bar invd-bar-empilee">
-            {ETATS_ZONE.map((e) => (
-              <span
-                key={e.cle}
-                className="invd-bar-fill"
-                style={{
-                  width: stats.total ? `${(stats[e.cle] / stats.total) * 100}%` : "0%",
-                  background: e.couleur,
-                }}
-              />
-            ))}
-          </span>
-
-          {/* Même lecture, détaillée par emplacement : où le retard se niche. */}
-          {parEmplacement.length > 1 && (
-            <ResponsiveContainer
-              width="100%"
-              height={Math.max(96, parEmplacement.length * 34 + 56)}
-            >
-              <BarChart
-                data={parEmplacement}
-                layout="vertical"
-                margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
-                barCategoryGap="30%"
-              >
-                <CartesianGrid stroke={CH.grille} horizontal={false} />
-                <XAxis type="number" fontSize={10} stroke={CH.axe} tickFormatter={fmtCompact} tickLine={false} />
-                <YAxis
-                  type="category"
-                  dataKey="emplacement"
-                  width={76}
-                  fontSize={10}
-                  stroke={CH.axe}
-                  tickLine={false}
-                />
-                <Tooltip content={<InvdTooltip />} />
-                <Legend wrapperStyle={{ fontSize: "10px" }} />
-                {ETATS_ZONE.map((e, i) => (
-                  <Bar
-                    key={e.cle}
-                    dataKey={e.cle}
-                    name={e.label}
-                    stackId="z"
-                    fill={e.couleur}
-                    maxBarSize={18}
-                    stroke="var(--admin-bg-secondary)"
-                    strokeWidth={1}
-                    radius={i === ETATS_ZONE.length - 1 ? [0, 4, 4, 0] : 0}
-                  />
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </section>
 
         {/* ── Comptages déposés ─────────────────────────────────────────── */}
         <section className="invd-carte">
@@ -1464,102 +1702,137 @@ const AdminInventaireDashboardScreen = () => {
               </BarChart>
             </ResponsiveContainer>
           )}
-        </section>
-        {/* ── Proformas intégrées par zone ──────────────────────────────────
-            Les zones comptées SANS collecteur (papier → proforma ERP → import).
-            Une zone qui n'apparaît qu'ici n'a jamais vu de douchette : bon à
-            savoir au moment de juger ses écarts. */}
-        <section className="invd-carte">
-          <header className="invd-carte-tete">
-            <h2>Proformas intégrées</h2>
-            <Link className="invd-lien" to="/admin/inventaire-progression">
-              Importer (Progression) <HiArrowRight />
-            </Link>
-          </header>
-          <p className="invd-carte-aide">
-            Comptages importés depuis une proforma de l'ERP (zones comptées sans
-            collecteur). Les déductions comptent en négatif dans les unités.
-          </p>
-          {proformas.isLoading ? (
-            <p className="invd-attente">Chargement…</p>
-          ) : !zonesProformas.length ? (
-            <p className="invd-attente">
-              Aucune proforma intégrée sur cet inventaire pour l'instant.
-            </p>
-          ) : (
+          {/* Cadence de l'équipe jour par jour (09/12/2026) : articles/min de
+              temps effectif — une équipe qui ralentit se voit ici avant de se
+              voir sur la date de fin. Une seule série : pas de légende. */}
+          {cadenceParJour.length > 1 && (
             <>
-              <div className="invd-repartition">
-                <div className="invd-rep">
-                  <span className="invd-rep-val">
-                    {fmtInt(tProformas?.nbProformas)}
-                  </span>
-                  <span className="invd-rep-lbl">Proformas</span>
-                </div>
-                <div className="invd-rep">
-                  <span className="invd-rep-val">
-                    {fmtInt(tProformas?.nbZones)}
-                  </span>
-                  <span className="invd-rep-lbl">Zones servies</span>
-                </div>
-                <div className="invd-rep">
-                  <span className="invd-rep-val">
-                    {fmtInt(tProformas?.unites)}
-                  </span>
-                  <span className="invd-rep-lbl">Unités (net)</span>
-                </div>
-              </div>
-              <table className="invd-table">
-                <thead>
-                  <tr>
-                    <th>Zone</th>
-                    <th className="invd-num">Proformas</th>
-                    <th className="invd-num">Lignes</th>
-                    <th className="invd-num">Unités</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {zonesProformas.slice(0, 8).map((z) => (
-                    <tr key={`${z.zoneCode}-${z.zoneType}`}>
-                      <td>
-                        <span className="invd-zone-code">{z.zoneCode}</span>
-                        {z.zoneType && (
-                          <span className="invd-zone-lib">{z.zoneType}</span>
-                        )}
-                      </td>
-                      <td
-                        className="invd-num"
-                        title={
-                          z.numfacts?.length
-                            ? `N° : ${z.numfacts.join(", ")}`
-                            : undefined
-                        }
-                      >
-                        {fmtInt(z.nbProformas)}
-                      </td>
-                      <td className="invd-num">{fmtInt(z.lignes)}</td>
-                      <td
-                        className={`invd-num${z.unites < 0 ? " invd-ec-moins" : ""}`}
-                      >
-                        {Number(z.unites).toLocaleString("fr-FR", {
-                          maximumFractionDigits: 3,
-                        })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {zonesProformas.length > 8 && (
-                <p className="invd-empl-reste">
-                  + {fmtInt(zonesProformas.length - 8)} autre
-                  {zonesProformas.length - 8 > 1 ? "s" : ""} zone
-                  {zonesProformas.length - 8 > 1 ? "s" : ""}
-                </p>
-              )}
+              <p className="invd-carte-aide">
+                Cadence moyenne de l'équipe (articles par minute de temps
+                effectif), jour par jour.
+              </p>
+              <ResponsiveContainer width="100%" height={120}>
+                <LineChart
+                  data={cadenceParJour}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid stroke={CH.grille} vertical={false} />
+                  <XAxis dataKey="label" fontSize={10} stroke={CH.axe} tickLine={false} />
+                  <YAxis fontSize={10} stroke={CH.axe} width={40} tickLine={false} />
+                  <Tooltip content={<InvdTooltip />} />
+                  <Line
+                    type="monotone"
+                    dataKey="cadence"
+                    name="art/min"
+                    stroke={CH.bleu}
+                    strokeWidth={2}
+                    dot={{ r: 2.5 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             </>
           )}
         </section>
 
-        <h3 className="invd-groupe">Qualité du comptage</h3>
+        {/* ── Agents de l'inventaire ────────────────────────────────────── */}
+        <section className="invd-carte invd-carte-large">
+          <header className="invd-carte-tete">
+            <h2>Agents de l'inventaire</h2>
+            <Link className="invd-lien" to="/admin/agents-inventaire">
+              Tous les agents <HiArrowRight />
+            </Link>
+          </header>
+          <p className="invd-carte-aide">
+            Classés par production — zones comptées et coupons scannés confondus.
+            Le <b>temps effectif</b> ignore les silences longs.
+          </p>
+          {/* Cadence par agent (09/12/2026) : LA lecture directe des
+              bipages/minute — une barre par agent, du plus rapide au plus
+              lent, volume bipé rappelé au bout. Mise à jour par le socket
+              inventaire:maj + polling 2 min. Le nuage rapidité × fiabilité
+              vit sur l'écran Agents. */}
+          {cadenceParAgent.length > 1 && (
+            <>
+              <p className="invd-carte-aide">
+                Cadence par agent : articles par minute de <b>temps effectif</b>{" "}
+                (les pauses de plus de 3 min ne comptent pas).
+              </p>
+              <ResponsiveContainer
+                width="100%"
+                height={cadenceParAgent.length * 30 + 48}
+              >
+                <BarChart
+                  layout="vertical"
+                  data={cadenceParAgent}
+                  margin={{ top: 4, right: 86, left: 0, bottom: 0 }}
+                  barCategoryGap="28%"
+                >
+                  <CartesianGrid stroke={CH.grille} horizontal={false} />
+                  <XAxis type="number" fontSize={10} stroke={CH.axe} tickLine={false} />
+                  <YAxis
+                    type="category"
+                    dataKey="nom"
+                    width={120}
+                    fontSize={11}
+                    stroke={CH.axe}
+                    tickLine={false}
+                  />
+                  <Tooltip content={<InvdTooltip />} />
+                  <Bar dataKey="cadence" name="art/min" fill={CH.bleu} maxBarSize={16} radius={[0, 4, 4, 0]}>
+                    <LabelList
+                      dataKey="cadence"
+                      position="right"
+                      formatter={(v, _n, props) => {
+                        const art = props?.payload?.articles;
+                        return `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} art/min${art ? ` · ${fmtCompact(art)} art` : ""}`;
+                      }}
+                      style={{ fill: "#a7a7b8", fontSize: 10 }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </>
+          )}
+          {agents.isLoading ? (
+            <p className="invd-attente">Chargement des agents…</p>
+          ) : topAgents.length === 0 ? (
+            <p className="invd-attente">
+              Personne n'a encore travaillé sur cet inventaire.
+            </p>
+          ) : (
+            <table className="invd-table">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th className="invd-num">Zones</th>
+                  <th className="invd-num">Coupons</th>
+                  <th className="invd-num">Articles</th>
+                  <th className="invd-num">Unités</th>
+                  <th className="invd-num">Temps effectif</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topAgents.map((a) => (
+                  <tr key={a.id || a.nom}>
+                    <td>
+                      <span className="invd-agent">{a.nom || "—"}</span>
+                      {a.email && (
+                        <span className="invd-agent-mail">{a.email}</span>
+                      )}
+                    </td>
+                    <td className="invd-num">{fmtInt(a.nbZones)}</td>
+                    <td className="invd-num">{fmtInt(a.totalPhases)}</td>
+                    <td className="invd-num">{fmtInt(a.totalArticles)}</td>
+                    <td className="invd-num">{fmtInt(a.totalQuantite)}</td>
+                    <td className="invd-num">{fmtDuree(a.tempsActifMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+
+        <h3 id="sec-qualite" className="invd-groupe invd-section">Qualité &amp; écarts</h3>
 
         {/* ── Zones les plus retouchées ─────────────────────────────────────
             Ce que l'écran cherche : où le comptage a demandé le plus de
@@ -1857,56 +2130,97 @@ const AdminInventaireDashboardScreen = () => {
           </div>
         </section>
 
-        <h3 className="invd-groupe">Équipe</h3>
-
-        {/* ── Agents de l'inventaire ────────────────────────────────────── */}
-        <section className="invd-carte invd-carte-large">
+        {/* ── Proformas intégrées par zone ──────────────────────────────────
+            Les zones comptées SANS collecteur (papier → proforma ERP → import).
+            Une zone qui n'apparaît qu'ici n'a jamais vu de douchette : bon à
+            savoir au moment de juger ses écarts. */}
+        <section className="invd-carte">
           <header className="invd-carte-tete">
-            <h2>Agents de l'inventaire</h2>
-            <Link className="invd-lien" to="/admin/agents-inventaire">
-              Tous les agents <HiArrowRight />
+            <h2>Proformas intégrées</h2>
+            <Link className="invd-lien" to="/admin/inventaire-progression">
+              Importer (Progression) <HiArrowRight />
             </Link>
           </header>
           <p className="invd-carte-aide">
-            Classés par production — zones comptées et coupons scannés confondus.
-            Le <b>temps effectif</b> ignore les silences longs.
+            Comptages importés depuis une proforma de l'ERP (zones comptées sans
+            collecteur). Les déductions comptent en négatif dans les unités.
           </p>
-          {agents.isLoading ? (
-            <p className="invd-attente">Chargement des agents…</p>
-          ) : topAgents.length === 0 ? (
+          {proformas.isLoading ? (
+            <p className="invd-attente">Chargement…</p>
+          ) : !zonesProformas.length ? (
             <p className="invd-attente">
-              Personne n'a encore travaillé sur cet inventaire.
+              Aucune proforma intégrée sur cet inventaire pour l'instant.
             </p>
           ) : (
-            <table className="invd-table">
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th className="invd-num">Zones</th>
-                  <th className="invd-num">Coupons</th>
-                  <th className="invd-num">Articles</th>
-                  <th className="invd-num">Unités</th>
-                  <th className="invd-num">Temps effectif</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topAgents.map((a) => (
-                  <tr key={a.id || a.nom}>
-                    <td>
-                      <span className="invd-agent">{a.nom || "—"}</span>
-                      {a.email && (
-                        <span className="invd-agent-mail">{a.email}</span>
-                      )}
-                    </td>
-                    <td className="invd-num">{fmtInt(a.nbZones)}</td>
-                    <td className="invd-num">{fmtInt(a.totalPhases)}</td>
-                    <td className="invd-num">{fmtInt(a.totalArticles)}</td>
-                    <td className="invd-num">{fmtInt(a.totalQuantite)}</td>
-                    <td className="invd-num">{fmtDuree(a.tempsActifMs)}</td>
+            <>
+              <div className="invd-repartition">
+                <div className="invd-rep">
+                  <span className="invd-rep-val">
+                    {fmtInt(tProformas?.nbProformas)}
+                  </span>
+                  <span className="invd-rep-lbl">Proformas</span>
+                </div>
+                <div className="invd-rep">
+                  <span className="invd-rep-val">
+                    {fmtInt(tProformas?.nbZones)}
+                  </span>
+                  <span className="invd-rep-lbl">Zones servies</span>
+                </div>
+                <div className="invd-rep">
+                  <span className="invd-rep-val">
+                    {fmtInt(tProformas?.unites)}
+                  </span>
+                  <span className="invd-rep-lbl">Unités (net)</span>
+                </div>
+              </div>
+              <table className="invd-table">
+                <thead>
+                  <tr>
+                    <th>Zone</th>
+                    <th className="invd-num">Proformas</th>
+                    <th className="invd-num">Lignes</th>
+                    <th className="invd-num">Unités</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {zonesProformas.slice(0, 8).map((z) => (
+                    <tr key={`${z.zoneCode}-${z.zoneType}`}>
+                      <td>
+                        <span className="invd-zone-code">{z.zoneCode}</span>
+                        {z.zoneType && (
+                          <span className="invd-zone-lib">{z.zoneType}</span>
+                        )}
+                      </td>
+                      <td
+                        className="invd-num"
+                        title={
+                          z.numfacts?.length
+                            ? `N° : ${z.numfacts.join(", ")}`
+                            : undefined
+                        }
+                      >
+                        {fmtInt(z.nbProformas)}
+                      </td>
+                      <td className="invd-num">{fmtInt(z.lignes)}</td>
+                      <td
+                        className={`invd-num${z.unites < 0 ? " invd-ec-moins" : ""}`}
+                      >
+                        {Number(z.unites).toLocaleString("fr-FR", {
+                          maximumFractionDigits: 3,
+                        })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {zonesProformas.length > 8 && (
+                <p className="invd-empl-reste">
+                  + {fmtInt(zonesProformas.length - 8)} autre
+                  {zonesProformas.length - 8 > 1 ? "s" : ""} zone
+                  {zonesProformas.length - 8 > 1 ? "s" : ""}
+                </p>
+              )}
+            </>
           )}
         </section>
 

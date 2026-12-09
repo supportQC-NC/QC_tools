@@ -366,6 +366,61 @@
   margin-top: 0;
 }
 
+/* ── Refonte 09/12/2026 : sommaire collant + bandes de section ─────────────
+   Trois sections (Avancement / Activité & agents / Qualité & écarts) : le
+   sommaire reste collé en haut et scrolle vers la bande cliquée — tout reste
+   déroulable (écran mural), mais on sait toujours où aller. */
+.invd-sommaire {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 2px;
+  margin: -4px 0 2px;
+  background: var(--admin-bg, #12121a);
+}
+
+.invd-sommaire button {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--admin-border);
+  background: var(--admin-bg-secondary);
+  color: var(--admin-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.invd-sommaire button:hover {
+  color: #a78bfa;
+  border-color: #8b5cf6;
+}
+
+/* Bande de section : plus marquée que les anciens intercalaires, avec un
+   liseré ; scroll-margin pour que le sommaire collant ne la recouvre pas. */
+.invd-section {
+  scroll-margin-top: 56px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--admin-border);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: var(--admin-text);
+}
+
+.invd-section::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #8b5cf6, #4da6ff);
+}
+
 .invd-groupe::after {
   content: "";
   flex: 1;

@@ -108,7 +108,9 @@ export const ScatterAgents = ({ agents }) => {
 
   const W = 760;
   const H = 400;
-  const P = { l: 58, r: 20, t: 24, b: 52 };
+  // Marge droite élargie (09/12/2026) : la valeur de la médiane horizontale
+  // s'écrit HORS du cadre — aucune collision possible avec un point.
+  const P = { l: 58, r: 72, t: 24, b: 52 };
   const IW = W - P.l - P.r;
   const IH = H - P.t - P.b;
 
@@ -240,11 +242,23 @@ export const ScatterAgents = ({ agents }) => {
         ))}
         <rect x={P.l} y={P.t} width={IW} height={IH} className="sc-cadre" />
 
-        {/* Médianes : la frontière des quadrants. */}
+        {/* Médianes : la frontière des quadrants. Leurs VALEURS s'écrivent
+            HORS du cadre (au-dessus pour la verticale, à droite pour
+            l'horizontale) : lisibles sur le graphe, zéro collision avec un
+            point (09/12/2026 — avant, elles n'étaient que dans le titre). */}
         <line x1={X(mx)} y1={P.t} x2={X(mx)} y2={P.t + IH} className="sc-med" />
         <line x1={P.l} y1={Y(my)} x2={W - P.r} y2={Y(my)} className="sc-med" />
-        {/* Les VALEURS des médianes sont dans le titre : une étiquette
-            flottante finissait toujours par chevaucher un agent. */}
+        <text x={X(mx)} y={P.t - 8} textAnchor="middle" className="sc-med-lbl">
+          méd. {fmtCadence(mx)} art/min
+        </text>
+        <text
+          x={W - P.r + 6}
+          y={Y(my) + 3.5}
+          textAnchor="start"
+          className="sc-med-lbl"
+        >
+          méd. {fmtCadence(my)} %
+        </text>
 
         {/* Noms des quadrants. */}
         {quadrants.map(([x, y, ancre, classe, texte]) => (
