@@ -142,12 +142,18 @@ const PlanMagasinSvg = ({
             Math.floor(place),
           )
         : code);
+    // Infobulle (09/12/2026, demande client) : la QUANTITÉ comptée et la
+    // DATE du comptage — plus le nombre de lignes bipées.
     const lignesDe = (z) =>
       z.neutralisee
         ? "neutralisée"
-        : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
-            z.nbLignes > 1 ? "s" : ""
-          }`;
+        : z.nbLignes
+          ? `compté : ${fmtQte(z.totalQte || 0)}${
+              z.dernierBipage
+                ? ` le ${new Date(z.dernierBipage).toLocaleDateString("fr-FR")}`
+                : ""
+            }`
+          : "aucun bipage enregistré";
     return (
       <g
         className={classes}

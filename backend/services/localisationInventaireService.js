@@ -118,7 +118,7 @@ const echapperRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * renvoyées avec la suggestion pour que la réponse soit souvent lisible sans
  * même lancer la localisation.
  */
-export const suggererArticles = async ({ session, q }) => {
+export const suggererArticles = async ({ session, q, nartsFournisseur }) => {
   const saisie = String(q || "").trim();
   if (!saisie) return { suggestions: [] };
 
@@ -144,6 +144,12 @@ export const suggererArticles = async ({ session, q }) => {
   if (saisie.length >= MIN_CARACTERES_TEXTE) {
     const lookaheads = mots.map((m) => `(?=.*${echapperRegex(m)})`).join("");
     ou.push({ designation: new RegExp(`^${lookaheads}`, "i") });
+  }
+  // Recherche PAR FOURNISSEUR (09/12/2026) : les NART des articles dont le
+  // fournisseur correspond à la saisie, résolus par l'APPELANT (le service
+  // reste sans dépendance au DBF — la donnée arrive en paramètre).
+  if (nartsFournisseur?.size) {
+    ou.push({ nart: { $in: [...nartsFournisseur.keys()] } });
   }
   if (!ou.length) return { suggestions: [] };
 
@@ -192,6 +198,10 @@ export const suggererArticles = async ({ session, q }) => {
         nbZones: zones.length,
         zones,
         score,
+        // Provenance « fournisseur » : l'écran l'affiche en étiquette, pour
+        // qu'on sache pourquoi la suggestion sort sur « legrand ».
+        viaFournisseur:
+          nartsFournisseur?.get(String(nart).toUpperCase()) || "",
       };
     })
     .sort(
@@ -229,13 +239,20 @@ export const construirePlan = async (session) => {
         _id: { code: "$zoneCode", type: "$zoneType" },
         nbLignes: { $sum: 1 },
         totalQte: { $sum: "$qteScan" },
+        // Date du comptage (09/12/2026) : le dernier bipage de la zone —
+        // affichée dans l'infobulle du plan.
+        dernierBipage: { $max: "$createdAt" },
       },
     },
   ]);
   const densite = new Map(
     parZone.map((r) => [
       `${r._id.code}||${String(r._id.type || "").trim()}`,
-      { nbLignes: r.nbLignes, totalQte: r.totalQte },
+      {
+        nbLignes: r.nbLignes,
+        totalQte: r.totalQte,
+        dernierBipage: r.dernierBipage || null,
+      },
     ]),
   );
 
@@ -258,6 +275,7 @@ export const construirePlan = async (session) => {
       controlee: !!z.controle?.fait,
       nbLignes: d?.nbLignes || 0,
       totalQte: Math.round((d?.totalQte || 0) * 1000) / 1000,
+      dernierBipage: d?.dernierBipage || null,
     });
   }
 

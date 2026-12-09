@@ -21,6 +21,7 @@ import {
   buildIndexRayons,
   lookupRayon,
 } from "../services/dictionnaireRayonsService.js";
+import fournissCacheService from "../services/fournissCacheService.js";
 
 // Charge une session en vérifiant qu'elle appartient bien à la société de la
 // route — sans ce contrôle, un id de session d'une AUTRE société passerait.
@@ -76,6 +77,9 @@ const ficheArticle = async (entreprise, code) => {
       gism2,
       rayonDock: lookupRayon(rayons, gism2, "DOCK")?.libelle || "",
       stock: articleCacheService.calculateStockTotal(record),
+      // Unités EN COMMANDE fournisseur (article.ENCDE) : stock à 0 mais du
+      // réassort en route, c'est une réponse en soi au comptoir.
+      encde: Number(record.ENCDE) || 0,
     };
   } catch {
     return null;
@@ -111,6 +115,54 @@ export const rechercher = asyncHandler(async (req, res) => {
 //   ?q=<début de code OU mots de la désignation>
 // Recherche ASSISTÉE : on ne sait pas toujours le code de l'article qu'on a en
 // main. Renvoie des articles bipés dans CET inventaire, avec leurs zones.
+// ── Recherche PAR FOURNISSEUR (09/12/2026) ──
+// « Tous les articles de LEGRAND bipés dans l'inventaire » : la saisie est
+// comparée au NOM des fournisseurs (partiel, ≥ 3 caractères) ou à leur CODE
+// (chiffres courts, ≤ 3 — au-delà c'est un NART/gencod, pas un code FOURN).
+// Renvoie Map<NART, nom du fournisseur> des articles de ces fournisseurs,
+// que le service ajoute à son $or. BEST-EFFORT : null si le DBF est
+// inaccessible, les suggestions classiques vivent sans.
+const NB_FOURNISSEURS_MAX = 6;
+const NB_NARTS_FOURN_MAX = 3000;
+const nartsParFournisseur = async (entreprise, q) => {
+  try {
+    const saisie = String(q || "").trim();
+    const estCode = /^\d{1,3}$/.test(saisie);
+    if (saisie.length < 3 && !estCode) return null;
+    const fcache = await fournissCacheService.getFournisseurs(entreprise);
+    const qMaj = saisie.toUpperCase();
+    const codeExact = estCode ? parseInt(saisie, 10) : null;
+    const correspondants = (fcache.records || [])
+      .filter((f) => {
+        if (codeExact != null && parseInt(f.FOURN, 10) === codeExact)
+          return true;
+        return (
+          saisie.length >= 3 &&
+          String(f.NOM || "").trim().toUpperCase().includes(qMaj)
+        );
+      })
+      .slice(0, NB_FOURNISSEURS_MAX);
+    if (!correspondants.length) return null;
+
+    const acache = await articleCacheService.getArticles(entreprise);
+    const map = new Map();
+    for (const f of correspondants) {
+      const nom = String(f.NOM || "").trim();
+      const idxs = acache.indexByFourn.get(parseInt(f.FOURN, 10)) || [];
+      for (const i of idxs) {
+        const nart = String(acache.records[i].NART || "")
+          .trim()
+          .toUpperCase();
+        if (nart && !map.has(nart)) map.set(nart, nom);
+        if (map.size >= NB_NARTS_FOURN_MAX) return map;
+      }
+    }
+    return map.size ? map : null;
+  } catch {
+    return null;
+  }
+};
+
 export const getSuggestions = asyncHandler(async (req, res) => {
   const q = String(req.query.q || "").trim();
   if (!q) {
@@ -118,7 +170,8 @@ export const getSuggestions = asyncHandler(async (req, res) => {
     return;
   }
   const session = await chargerSession(req, res);
-  res.json(await suggererArticles({ session, q }));
+  const nartsFournisseur = await nartsParFournisseur(req.entreprise, q);
+  res.json(await suggererArticles({ session, q, nartsFournisseur }));
 });
 
 // GET /api/localisation-inventaire/:entrepriseId/inventaires/:sessionId/plan

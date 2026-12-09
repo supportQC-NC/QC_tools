@@ -291,6 +291,19 @@
   align-self: center;
 }
 
+/* Étiquette « fournisseur » d'une suggestion sortie par ce chemin. */
+.li-sug-fourn {
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
 /* Les zones déjà dans la suggestion : souvent la réponse, sans valider. */
 .li-sug-zones {
   grid-area: zones;
@@ -441,6 +454,27 @@
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--accent);
+}
+
+/* Chips d'état du stock (09/12/2026) : RUPTURE en rouge, EN COMMANDE en
+   ambre — lisibles au premier regard sur la carte-réponse. */
+.li-code-chip.li-chip-rupture {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.li-code-chip.li-chip-rupture label {
+  color: var(--danger);
+}
+
+.li-code-chip.li-chip-encde {
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
+.li-code-chip.li-chip-encde label {
+  color: #fbbf24;
 }
 
 /* ── Tuiles de réponse par emplacement ────────────────────────────────── */

@@ -41,7 +41,6 @@ import {
   HiRefresh,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
-import { Link } from "react-router-dom";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
@@ -240,10 +239,20 @@ const AdminLocalisationInventaireScreen = () => {
         // On ne retient que les recherches QUI ONT ABOUTI : un code tapé de
         // travers n'a rien à faire dans les raccourcis.
         if (res?.occurrences?.length) memoriserRecent(c, article || res.occurrences[0]);
+        // BIPAGE EN CHAÎNE (09/12/2026) : article trouvé (bipé OU fiche ERP)
+        // → le champ se VIDE et garde le focus — le scan suivant part
+        // immédiatement, sans toucher la souris. Introuvable → la saisie
+        // reste sélectionnée pour être corrigée.
+        if (res?.occurrences?.length || res?.fiche) {
+          setCode("");
+          setTimeout(() => inputRef.current?.focus(), 0);
+        } else {
+          inputRef.current?.select();
+        }
       } catch (err) {
         setErreur(err?.data?.message || "Recherche impossible.");
+        inputRef.current?.select();
       }
-      inputRef.current?.select();
     },
     [code, entrepriseId, sessionId, lancerRecherche, memoriserRecent],
   );
@@ -465,14 +474,21 @@ const AdminLocalisationInventaireScreen = () => {
         className={classes}
         key={cleZone(z.zoneCode, z.zoneType)}
         onClick={() => allerAuxSequences(z.zoneCode, z.zoneType)}
+        // Infobulle (09/12/2026, demande client) : la QUANTITÉ comptée et la
+        // DATE du comptage — plus le nombre de lignes bipées, qui ne disait
+        // rien au comptoir.
         title={[
           z.zoneCode,
           z.zoneLibelle,
           z.neutralisee
             ? "zone neutralisée"
-            : `${z.nbLignes} ligne${z.nbLignes > 1 ? "s" : ""} bipée${
-                z.nbLignes > 1 ? "s" : ""
-              }`,
+            : z.nbLignes
+              ? `compté : ${fmtQte(z.totalQte)}${
+                  z.dernierBipage
+                    ? ` le ${new Date(z.dernierBipage).toLocaleDateString("fr-FR")}`
+                    : ""
+                }`
+              : "aucun bipage enregistré",
           hit ? `Article compté ici : ${fmtQte(hit.totalQte)}` : "",
         ]
           .filter(Boolean)
@@ -488,7 +504,11 @@ const AdminLocalisationInventaireScreen = () => {
         {hit ? (
           <span className="li-zone-qte">{fmtQte(hit.totalQte)}</span>
         ) : (
-          !aCherche && <span className="li-zone-n">{z.nbLignes || 0}</span>
+          /* Quantité COMPTÉE de la zone (09/12/2026 — remplace le nombre de
+             lignes bipées, qui ne parlait à personne au comptoir). */
+          !aCherche && (
+            <span className="li-zone-n">{fmtQte(z.totalQte || 0)}</span>
+          )
         )}
       </button>
     );
@@ -577,13 +597,9 @@ const AdminLocalisationInventaireScreen = () => {
                 </button>
               </>
             )}
-            <Link
-              className="inv-lien"
-              to="/admin/inventaire-dashboard"
-              title="Revenir au tableau de bord de l'inventaire"
-            >
-              Tableau de bord
-            </Link>
+            {/* (lien « Tableau de bord » retiré le 09/12/2026 à la demande du
+                client : cet écran est un poste de scan, pas un écran de
+                pilotage.) */}
             {/* Rafraîchir le plan (Lot 1 du chantier ergonomie) : cet écran
                 était l'un des deux du module sans ce bouton. */}
             <button
@@ -617,7 +633,7 @@ const AdminLocalisationInventaireScreen = () => {
                   // Douchette-first : prêt à scanner dès l'arrivée, et le
                   // listener global ramène le focus ici à la moindre frappe.
                   autoFocus
-                  placeholder="Scannez un code-barres, ou tapez désignation / NART — ex. « marteau » ou 122041"
+                  placeholder="Scannez un code-barres, ou tapez désignation, NART ou fournisseur — ex. « marteau », 122041, « legrand »"
                   value={code}
                   onChange={(e) => {
                     setCode(e.target.value);
@@ -682,6 +698,13 @@ const AdminLocalisationInventaireScreen = () => {
                           <>
                             <em>GENCODE</em> {s.gencod}
                           </>
+                        )}
+                        {/* Suggestion sortie via la recherche FOURNISSEUR :
+                            dire pourquoi elle est là. */}
+                        {s.viaFournisseur && (
+                          <span className="li-sug-fourn">
+                            {s.viaFournisseur}
+                          </span>
                         )}
                       </span>
                       <span className="li-sug-zones">
@@ -788,10 +811,25 @@ const AdminLocalisationInventaireScreen = () => {
                       {articleTrouve.gencod}
                     </span>
                   )}
-                  {fiche?.stock != null && (
-                    <span className="li-code-chip">
-                      <label>STOCK ERP</label>
-                      {fmtQte(fiche.stock)}
+                  {/* Stock ACTUEL + unités EN COMMANDE (09/12/2026) : pas en
+                      stock = RUPTURE dit clairement, réassort en route
+                      affiché à côté. */}
+                  {fiche &&
+                    (fiche.stock > 0 ? (
+                      <span className="li-code-chip">
+                        <label>STOCK ACTUEL</label>
+                        {fmtQte(fiche.stock)}
+                      </span>
+                    ) : (
+                      <span className="li-code-chip li-chip-rupture">
+                        <label>STOCK</label>
+                        RUPTURE
+                      </span>
+                    ))}
+                  {fiche?.encde > 0 && (
+                    <span className="li-code-chip li-chip-encde">
+                      <label>EN COMMANDE</label>
+                      {fmtQte(fiche.encde)}
                     </span>
                   )}
                 </div>
@@ -923,10 +961,23 @@ const AdminLocalisationInventaireScreen = () => {
                       {fiche.gencod}
                     </span>
                   )}
-                  <span className="li-code-chip">
-                    <label>STOCK ERP</label>
-                    {fmtQte(fiche.stock)}
-                  </span>
+                  {fiche.stock > 0 ? (
+                    <span className="li-code-chip">
+                      <label>STOCK ACTUEL</label>
+                      {fmtQte(fiche.stock)}
+                    </span>
+                  ) : (
+                    <span className="li-code-chip li-chip-rupture">
+                      <label>STOCK</label>
+                      RUPTURE
+                    </span>
+                  )}
+                  {fiche.encde > 0 && (
+                    <span className="li-code-chip li-chip-encde">
+                      <label>EN COMMANDE</label>
+                      {fmtQte(fiche.encde)}
+                    </span>
+                  )}
                 </div>
               </div>
               <p className="li-fiche-note li-fiche-note-seule">
