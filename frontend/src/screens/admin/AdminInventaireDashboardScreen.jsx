@@ -414,17 +414,145 @@ const AdminInventaireDashboardScreen = () => {
     };
   }, [zones, doc]);
 
+  // ── Pipeline CONTRÔLE & VÉRIFICATION (09/12/2026, demande client) ──
+  // Le flux APRÈS le bipage : combien de zones attendent leur contrôle, puis
+  // leur vérification contrôle, en combien de temps en moyenne une zone bipée
+  // est contrôlée puis vérifiée, et à quelle cadence l'équipe contrôle/vérifie
+  // (7 derniers jours). Tout vient des horodatages déjà portés par les zones
+  // (bipage.at, controle.at) et par session.verificationsControle[].at — les
+  // entrées anciennes sans date sont simplement exclues des moyennes.
+  const pipelineControle = useMemo(() => {
+    const verifMap = new Map(
+      (doc?.verificationsControle || []).map((v) => [
+        `${v.code}||${v.type || ""}`,
+        v,
+      ]),
+    );
+    let aControler = 0;
+    let aVerifier = 0;
+    const delaisControle = [];
+    const delaisVerif = [];
+    const controlesParJour = new Map();
+    const verifsParJour = new Map();
+    for (const z of zones) {
+      const bipAt =
+        z.bipage?.fait && z.bipage?.at ? new Date(z.bipage.at).getTime() : null;
+      const ctrlAt =
+        z.controle?.fait && z.controle?.at
+          ? new Date(z.controle.at).getTime()
+          : null;
+      const v = verifMap.get(`${z.code}||${z.type || ""}`);
+      const verifAt = v?.at ? new Date(v.at).getTime() : null;
+      if (z.bipage?.fait && !z.controle?.fait) aControler += 1;
+      if (z.controle?.fait && !v) aVerifier += 1;
+      if (bipAt && ctrlAt && ctrlAt >= bipAt)
+        delaisControle.push(ctrlAt - bipAt);
+      if (bipAt && v && verifAt && verifAt >= bipAt)
+        delaisVerif.push(verifAt - bipAt);
+      if (ctrlAt) {
+        const j = new Date(ctrlAt).toISOString().slice(0, 10);
+        controlesParJour.set(j, (controlesParJour.get(j) || 0) + 1);
+      }
+      if (verifAt) {
+        const j = new Date(verifAt).toISOString().slice(0, 10);
+        verifsParJour.set(j, (verifsParJour.get(j) || 0) + 1);
+      }
+    }
+    const moyenne = (arr) =>
+      arr.length ? arr.reduce((somme, x) => somme + x, 0) / arr.length : null;
+    // Cadence = zones des 7 derniers jours calendaires ÷ 7, jours creux
+    // compris (même convention que le rythme de l'ETA).
+    const JOUR_MS = 24 * 3600 * 1000;
+    const depuis = maintenant - 7 * JOUR_MS;
+    const sur7j = (m) =>
+      [...m.entries()].reduce(
+        (somme, [j, n]) =>
+          new Date(`${j}T00:00:00`).getTime() >= depuis ? somme + n : somme,
+        0,
+      );
+    const arrondi1 = (n) => Math.round(n * 10) / 10;
+    return {
+      aControler,
+      aVerifier,
+      nbControlees: zones.filter((z) => z.controle?.fait).length,
+      nbVerifiees: zones.filter((z) => verifMap.has(`${z.code}||${z.type || ""}`))
+        .length,
+      delaiControleMs: moyenne(delaisControle),
+      nbDelaisControle: delaisControle.length,
+      delaiVerifMs: moyenne(delaisVerif),
+      nbDelaisVerif: delaisVerif.length,
+      cadenceControle7j: arrondi1(sur7j(controlesParJour) / 7),
+      cadenceVerif7j: arrondi1(sur7j(verifsParJour) / 7),
+    };
+  }, [zones, doc, maintenant]);
+
   // ── Projection de fin ──
   // Date de complétion d'une zone = le moment où sa DERNIÈRE phase a été faite
   // (max des trois `at`). Le rythme est pris sur les 7 derniers jours
   // calendaires, jours creux compris : c'est une date calendaire qu'on projette,
   // un week-end sans comptage retarde réellement la fin. Repli sur le rythme
   // depuis le début de l'inventaire quand la semaine écoulée est vide.
+  // ── AFFINÉE le 09/12/2026 (demande client) : la fin n'arrive pas quand
+  // les zones « complètes » s'alignent, elle arrive quand la DERNIÈRE ÉTAPE
+  // termine. Chaque étape (papillonnage, bipage, contrôle, vérification) a
+  // ses propres horodatages, donc son propre rythme 7 jours et sa propre date
+  // de fin projetée — l'ETA est le MAX : l'étape GOULOT. Avant, la projection
+  // ne regardait que les zones 3-phases/jour et ignorait la vérification :
+  // un contrôle en retard était invisible tant que le bipage avançait.
   const eta = useMemo(() => {
     if (!stats.total) return null;
-    const restantes = stats.total - stats.completes;
-    if (restantes <= 0) return { terminee: true };
+    const JOUR_MS = 24 * 3600 * 1000;
 
+    // Horodatages PAR ÉTAPE (les entrées sans date sont comptées dans les
+    // « faites » via stats.parPhase mais n'alimentent pas le rythme).
+    const datesEtape = {
+      papillonnage: [],
+      bipage: [],
+      controle: [],
+      verification: [],
+    };
+    for (const z of zones) {
+      for (const p of PHASES) {
+        if (z[p.cle]?.fait && z[p.cle]?.at)
+          datesEtape[p.cle].push(new Date(z[p.cle].at).getTime());
+      }
+    }
+    const zonesSet = new Set(zones.map((z) => `${z.code}||${z.type || ""}`));
+    for (const v of doc?.verificationsControle || []) {
+      if (v?.at && zonesSet.has(`${v.code}||${v.type || ""}`))
+        datesEtape.verification.push(new Date(v.at).getTime());
+    }
+
+    // Rythme d'UNE étape : 7 derniers jours calendaires (jours creux
+    // compris), repli sur « depuis son premier accomplissement ».
+    const rythmeDe = (dates) => {
+      if (!dates.length) return 0;
+      const sur7 = dates.filter((t) => t >= maintenant - 7 * JOUR_MS).length;
+      if (sur7) return sur7 / 7;
+      const depuisJours = Math.max(
+        1,
+        (maintenant - Math.min(...dates)) / JOUR_MS,
+      );
+      return dates.length / depuisJours;
+    };
+
+    const parEtape = [...PHASES, VERIF].map((p) => {
+      const faites = stats.parPhase[p.cle] || 0;
+      const restantes = Math.max(0, stats.total - faites);
+      const rythme = rythmeDe(datesEtape[p.cle]);
+      return {
+        cle: p.cle,
+        label: p.label,
+        faites,
+        restantes,
+        rythme,
+        jours:
+          restantes <= 0 ? 0 : rythme > 0 ? restantes / rythme : Infinity,
+      };
+    });
+
+    // Rythme HISTORIQUE des zones complètes (3 phases) : conservé pour la
+    // jauge d'objectif (« il faut X zones/jour »), qui raisonne en zones.
     const completions = [];
     for (const z of zones) {
       let n = 0;
@@ -437,25 +565,31 @@ const AdminInventaireDashboardScreen = () => {
       }
       if (n === PHASES.length && dernier) completions.push(dernier);
     }
-    // Pas encore de zone complète : on annonce la projection plutôt que de
-    // cacher la ligne en début d'inventaire.
-    if (!completions.length) return { enAttente: true };
+    const rythme = rythmeDe(completions);
+    const rythmeControle =
+      parEtape.find((e) => e.cle === "controle")?.rythme || 0;
 
-    const JOUR_MS = 24 * 3600 * 1000;
-    const sur7j = completions.filter((t) => t >= maintenant - 7 * JOUR_MS).length;
-    let rythme = sur7j / 7;
-    if (!rythme) {
-      const depuisJours = Math.max(1, (maintenant - Math.min(...completions)) / JOUR_MS);
-      rythme = completions.length / depuisJours;
-    }
-    if (!rythme) return null;
+    const enCoursEtapes = parEtape.filter((e) => e.restantes > 0);
+    if (!enCoursEtapes.length) return { terminee: true, parEtape, rythme };
+    // Rien d'horodaté nulle part : trop tôt pour projeter.
+    if (!Object.values(datesEtape).some((d) => d.length))
+      return { enAttente: true, parEtape, rythme };
 
-    const joursRestants = Math.ceil(restantes / rythme);
-    // Au-delà d'un an, la date n'informe plus personne : on dit seulement que
-    // le rythme ne permet pas d'estimer.
-    if (joursRestants > 365) return { rythme, horsPortee: true };
-    return { rythme, date: new Date(maintenant + joursRestants * JOUR_MS) };
-  }, [zones, stats, maintenant]);
+    // L'étape GOULOT : celle qui finira en dernier au rythme actuel.
+    const goulot = [...enCoursEtapes].sort((a, b) => b.jours - a.jours)[0];
+    const joursRestants = Math.ceil(goulot.jours);
+    // Au-delà d'un an (ou étape à l'arrêt complet), la date n'informe plus
+    // personne : on dit seulement que le rythme ne permet pas d'estimer.
+    if (!Number.isFinite(goulot.jours) || joursRestants > 365)
+      return { rythme, rythmeControle, parEtape, goulot, horsPortee: true };
+    return {
+      rythme,
+      rythmeControle,
+      parEtape,
+      goulot,
+      date: new Date(maintenant + joursRestants * JOUR_MS),
+    };
+  }, [zones, stats, doc, maintenant]);
 
   const tAgents = agents.data?.totaux;
   const tBipage = bipage.data?.totaux;
@@ -827,7 +961,9 @@ const AdminInventaireDashboardScreen = () => {
     const labelControle = PHASES[PHASES.length - 1].label;
     const dernier = points[points.length - 1];
     const depart = Number(dernier[labelControle]) || 0;
-    const rythme = eta?.rythme || 0;
+    // Rythme de l'ÉTAPE contrôle (affinage 09/12) : c'est SA courbe qu'on
+    // prolonge — le rythme des zones complètes mélangeait les phases.
+    const rythme = eta?.rythmeControle || eta?.rythme || 0;
     const cible = objectif?.cible || null;
     if (eta?.terminee || !rythme || depart >= stats.total) {
       return { points, labelCible: null };
@@ -1026,30 +1162,38 @@ const AdminInventaireDashboardScreen = () => {
         {eta && (
           <p
             className="invd-hero-eta"
-            title="Projection calculée sur le rythme de zones complétées des 7 derniers jours (jours sans comptage compris). Repli sur le rythme depuis le début si la semaine écoulée est vide."
+            title="Projection PAR ÉTAPE (09/12/2026) : chaque étape — papillonnage, bipage, contrôle, vérification — a son propre rythme sur les 7 derniers jours (jours creux compris, repli depuis son début), et la fin estimée est celle de l'étape qui finira en DERNIER au rythme actuel : l'étape limitante."
           >
             <HiClock aria-hidden="true" />
             {eta.terminee ? (
-              <>Toutes les zones sont complètes.</>
+              <>Toutes les étapes sont terminées sur toutes les zones.</>
             ) : eta.enAttente ? (
-              <>Fin estimée : calculée dès les premières zones complètes.</>
+              <>Fin estimée : calculée dès les premières étapes horodatées.</>
             ) : eta.horsPortee ? (
-              <>Rythme actuel trop faible pour estimer une date de fin.</>
+              <>
+                Impossible d'estimer une fin :{" "}
+                <b>{eta.goulot?.label || "une étape"}</b> est à l'arrêt (
+                {fmtInt(eta.goulot?.restantes)} zone
+                {eta.goulot?.restantes > 1 ? "s" : ""} restante
+                {eta.goulot?.restantes > 1 ? "s" : ""}).
+              </>
             ) : (
               <>
-                Au rythme actuel (
-                {eta.rythme.toLocaleString("fr-FR", {
-                  maximumFractionDigits: 1,
-                })}{" "}
-                zone{eta.rythme >= 2 ? "s" : ""} complète
-                {eta.rythme >= 2 ? "s" : ""}/jour), fin estimée{" "}
+                Fin estimée{" "}
                 <b>
                   {eta.date.toLocaleDateString("fr-FR", {
                     weekday: "long",
                     day: "numeric",
                     month: "long",
                   })}
-                </b>
+                </b>{" "}
+                — étape limitante : <b>{eta.goulot.label}</b> (
+                {fmtInt(eta.goulot.restantes)} zone
+                {eta.goulot.restantes > 1 ? "s" : ""} à{" "}
+                {eta.goulot.rythme.toLocaleString("fr-FR", {
+                  maximumFractionDigits: 1,
+                })}
+                /jour)
               </>
             )}
           </p>
@@ -1500,6 +1644,89 @@ const AdminInventaireDashboardScreen = () => {
               </BarChart>
             </ResponsiveContainer>
           )}
+        </section>
+
+        {/* ── Contrôle & vérification (09/12/2026, demande client) : le flux
+            APRÈS le bipage — ce qui attend, en combien de temps ça avance, à
+            quelle cadence. ── */}
+        <section className="invd-carte invd-carte-large">
+          <header className="invd-carte-tete">
+            <h2>Contrôle &amp; vérification</h2>
+            <Link className="invd-lien" to="/admin/bipages">
+              Détail des bipages <HiArrowRight />
+            </Link>
+          </header>
+          <p className="invd-carte-aide">
+            Le parcours d'une zone après son bipage : <b>contrôle</b> (coupon
+            scanné) puis <b>vérification contrôle</b> (marquée depuis le Détail
+            des bipages). Délais moyens calculés sur les zones horodatées ;
+            cadences sur les 7 derniers jours, jours creux compris.
+          </p>
+          <div className="invd-repartition">
+            <div className="invd-rep">
+              <span
+                className="invd-rep-val"
+                style={{ color: pipelineControle.aControler ? "#f59e0b" : "#22c55e" }}
+              >
+                {fmtInt(pipelineControle.aControler)}
+              </span>
+              <span className="invd-rep-lbl">bipées à contrôler</span>
+            </div>
+            <div className="invd-rep">
+              <span
+                className="invd-rep-val"
+                style={{ color: pipelineControle.aVerifier ? "#f59e0b" : "#22c55e" }}
+              >
+                {fmtInt(pipelineControle.aVerifier)}
+              </span>
+              <span className="invd-rep-lbl">contrôlées à vérifier</span>
+            </div>
+            <div className="invd-rep">
+              <span className="invd-rep-val">
+                {pipelineControle.delaiControleMs != null
+                  ? fmtDuree(pipelineControle.delaiControleMs)
+                  : "—"}
+              </span>
+              <span className="invd-rep-lbl">
+                bipage → contrôle (moyenne
+                {pipelineControle.nbDelaisControle
+                  ? ` sur ${fmtInt(pipelineControle.nbDelaisControle)} zones`
+                  : ""}
+                )
+              </span>
+            </div>
+            <div className="invd-rep">
+              <span className="invd-rep-val">
+                {pipelineControle.delaiVerifMs != null
+                  ? fmtDuree(pipelineControle.delaiVerifMs)
+                  : "—"}
+              </span>
+              <span className="invd-rep-lbl">
+                bipage → vérifiée (moyenne
+                {pipelineControle.nbDelaisVerif
+                  ? ` sur ${fmtInt(pipelineControle.nbDelaisVerif)} zones`
+                  : ""}
+                )
+              </span>
+            </div>
+          </div>
+          <p className="invd-carte-aide">
+            Cadence (7 derniers jours) :{" "}
+            <b>
+              {pipelineControle.cadenceControle7j.toLocaleString("fr-FR")}{" "}
+              contrôle{pipelineControle.cadenceControle7j >= 2 ? "s" : ""}/jour
+            </b>{" "}
+            ·{" "}
+            <b>
+              {pipelineControle.cadenceVerif7j.toLocaleString("fr-FR")}{" "}
+              vérification{pipelineControle.cadenceVerif7j >= 2 ? "s" : ""}/jour
+            </b>{" "}
+            — {fmtInt(pipelineControle.nbControlees)} zone
+            {pipelineControle.nbControlees > 1 ? "s" : ""} contrôlée
+            {pipelineControle.nbControlees > 1 ? "s" : ""} et{" "}
+            {fmtInt(pipelineControle.nbVerifiees)} vérifiée
+            {pipelineControle.nbVerifiees > 1 ? "s" : ""} au total.
+          </p>
         </section>
 
         <h3 id="sec-activite" className="invd-groupe invd-section">Activité &amp; agents</h3>
