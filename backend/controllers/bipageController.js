@@ -992,7 +992,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // recherche), pour que le document reflète ce que l'utilisateur regarde.
   const lignes = await LigneBipage.find(buildFilter(session, req.query))
     .select(
-      "nart eanArticle qteScan designation zoneCode zoneType ordre datFileName estAjout modifie modifieAt modifieParNom correctionPurgee",
+      "nart eanArticle qteScan designation zoneCode zoneType ordre datFileName estAjout modifie modifieAt modifieParNom correctionPurgee source",
     )
     .lean();
 
@@ -1001,12 +1001,41 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // le contrôleur retrouve ainsi l'article sur la fiche papier sans la
   // parcourir. Compté hors filtres d'écran, le total est celui de la fiche.
   const taillesFiches = new Map();
+  // Les lignes d'IMPORT (proforma/Excel) vivent sur LA fiche GROUPÉE de leur
+  // zone (une par zone, numérotation continue depuis le 09/12/2026) : leur
+  // « /Y » est le total d'import de la ZONE, pas celui de leur document.
+  const taillesImportsZone = new Map();
+  const estLigneImport = (l) =>
+    l.source === "proforma" ||
+    l.source === "excel" ||
+    /^(?:deduction |excel |proforma )/.test(String(l.datFileName || ""));
   try {
     const comptes = await LigneBipage.aggregate([
       { $match: { session: session._id } },
       { $group: { _id: "$datFileName", n: { $sum: 1 } } },
     ]);
     for (const c of comptes) taillesFiches.set(String(c._id || ""), c.n);
+    const comptesImports = await LigneBipage.aggregate([
+      {
+        $match: {
+          session: session._id,
+          $or: [
+            { source: { $in: ["proforma", "excel"] } },
+            {
+              source: { $in: [null, ""] },
+              datFileName: { $regex: /^(?:deduction |excel |proforma )/ },
+            },
+          ],
+        },
+      },
+      { $group: { _id: { z: "$zoneCode", t: "$zoneType" }, n: { $sum: 1 } } },
+    ]);
+    for (const c of comptesImports)
+      // ⚠️ MÊME format de clé que `cleZone` de la boucle (SIMPLE pipe).
+      taillesImportsZone.set(
+        `${String(c._id.z || "")}|${String(c._id.t || "").trim()}`,
+        c.n,
+      );
   } catch {
     /* repère absent, la feuille reste utilisable */
   }
@@ -1044,7 +1073,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     const ordreLigne = Number(l.ordre) || 0;
     if (ordreLigne > 0 && (!pz.ligne || ordreLigne < pz.ligne)) {
       pz.ligne = ordreLigne;
-      pz.lignesFiche = taillesFiches.get(String(l.datFileName || "")) || 0;
+      pz.lignesFiche = estLigneImport(l)
+        ? taillesImportsZone.get(cleZone) || 0
+        : taillesFiches.get(String(l.datFileName || "")) || 0;
     }
     // Ligne CORRIGÉE (et pas encore purgée) : l'article restera affiché sur la
     // feuille même sous le seuil (demande client 17/11/2026). On retient la

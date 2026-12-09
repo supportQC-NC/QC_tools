@@ -941,23 +941,40 @@ export const lignesImportsZone = async (sessionId, zoneCode, zoneType) => {
  * zone re-bipée. Clé = NART résolu, repli code scanné ; l'ordre est celui de
  * la première apparition.
  */
-export const cumulerLignesImports = (lignes) => {
-  const map = new Map();
+// ⚠️ PLUS AUCUN CUMUL PAR ARTICLE sur la fiche d'imports (09/12/2026,
+// correctif client URGENT) : le cumul fusionnait les doublons et réordonnait
+// par clé — le NL de la fiche PAPIER ne correspondait plus au NL de
+// l'interface (lignes décalées ou « en plus ») dès qu'un article apparaissait
+// deux fois ou que la zone portait plusieurs proformas. Même convention que
+// le collecteur depuis le 18/11 : UNE LIGNE PAR LIGNE IMPORTÉE — les marques
+// D et X de construireLignes signalent les doublons et le surplus TOTAL.
+
+/**
+ * Ordre CANONIQUE des lignes d'imports d'une zone — celui de la fiche
+ * imprimée ET de la renumérotation de `ordre` (NL de l'interface) :
+ * les imports dans l'ordre CHRONOLOGIQUE de leur intégration (création de
+ * leur première ligne — un nouvel import s'AJOUTE à la fin, les NL déjà
+ * imprimés ne bougent jamais), et dans chaque import l'ordre des lignes.
+ */
+export const ordonnerLignesImports = (lignes) => {
+  const premierDe = new Map();
   for (const l of lignes || []) {
-    const cle = String(l.nart || l.codeScanne || l.eanArticle || "")
-      .trim()
-      .toUpperCase();
-    if (!cle) continue;
-    const cur = map.get(cle) || {
-      code: String(l.codeScanne || l.eanArticle || l.nart || "").trim(),
-      quantite: 0,
-    };
-    cur.quantite += Number(l.qteScan) || 0;
-    map.set(cle, cur);
+    const ref = String(l.datFileName || "");
+    const t = l.createdAt ? new Date(l.createdAt).getTime() : 0;
+    const cur = premierDe.get(ref);
+    if (cur === undefined || (t && t < cur)) premierDe.set(ref, t || cur || 0);
   }
-  // Un cumul retombé à zéro (import puis déduction identique) reste affiché :
-  // c'est une information de contrôle, pas une ligne fantôme.
-  return [...map.values()];
+  return [...(lignes || [])].sort((a, b) => {
+    const ra = String(a.datFileName || "");
+    const rb = String(b.datFileName || "");
+    if (ra !== rb) {
+      const ta = premierDe.get(ra) || 0;
+      const tb = premierDe.get(rb) || 0;
+      if (ta !== tb) return ta - tb;
+      return ra.localeCompare(rb, "fr");
+    }
+    return (a.ordre || 0) - (b.ordre || 0) || String(a._id).localeCompare(String(b._id));
+  });
 };
 
 // ===========================================
@@ -1029,10 +1046,15 @@ const retrouverLignesDat = async (fiche, entreprise = null) => {
       fiche.zoneCode,
       fiche.zoneType,
     );
-    const lignes = cumulerLignesImports(enBase);
+    // UNE ligne par ligne importée, ordre canonique (voir
+    // ordonnerLignesImports) : le NL du PDF == le NL de l'interface.
+    const ordonnees = ordonnerLignesImports(enBase);
     return {
-      lignes,
-      origine: lignes.length ? "base" : "",
+      lignes: ordonnees.map((l) => ({
+        code: String(l.codeScanne || l.eanArticle || l.nart || "").trim(),
+        quantite: Number(l.qteScan) || 0,
+      })),
+      origine: ordonnees.length ? "base" : "",
       agents: agentsDepuisLignes(enBase),
     };
   }

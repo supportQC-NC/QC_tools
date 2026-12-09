@@ -25,7 +25,7 @@ import {
   construireLignes,
   referenceImportsZone,
   lignesImportsZone,
-  cumulerLignesImports,
+  ordonnerLignesImports,
 } from "./ficheControleService.js";
 import Zone from "../models/ZoneModel.js";
 import LigneBipage from "../models/LigneBipageModel.js";
@@ -796,8 +796,32 @@ export const enregistrerFicheZoneImports = async ({
       return;
     }
 
-    const cumul = cumulerLignesImports(lignes);
-    const { stats } = await construireLignes(entreprise, cumul);
+    // ⚠️ PLUS DE CUMUL PAR ARTICLE (09/12/2026, correctif client URGENT) :
+    // la fiche porte UNE LIGNE PAR LIGNE IMPORTÉE, dans l'ordre canonique
+    // (imports chronologiques, puis ordre des lignes), et `ordre` est
+    // RENUMÉROTÉ GLOBALEMENT sur les imports de la zone pour que le NL de
+    // l'interface soit EXACTEMENT le NL de la fiche papier. Un nouvel import
+    // s'ajoute à la fin : les NL déjà imprimés ne bougent pas.
+    const ordonnees = ordonnerLignesImports(lignes);
+    const renumerotations = [];
+    ordonnees.forEach((l, i) => {
+      const n = i + 1;
+      if (l.ordre !== n) {
+        l.ordre = n;
+        renumerotations.push({
+          updateOne: { filter: { _id: l._id }, update: { $set: { ordre: n } } },
+        });
+      }
+    });
+    if (renumerotations.length) await LigneBipage.bulkWrite(renumerotations);
+
+    const { stats } = await construireLignes(
+      entreprise,
+      ordonnees.map((l) => ({
+        code: trim(l.codeScanne || l.eanArticle || l.nart),
+        quantite: Number(l.qteScan) || 0,
+      })),
+    );
 
     await FicheControle.findOneAndUpdate(
       { session: session._id, datFileName: reference },
