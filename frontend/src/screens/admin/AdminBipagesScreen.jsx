@@ -430,7 +430,10 @@ const AdminBipagesScreen = () => {
   // ANOMALIES SEULES (08/12/2026) : n'afficher que les lignes à anomalie —
   // article inconnu, doublon de zone, quantité négative hors déduction.
   // Filtre d'AFFICHAGE, calculé sur les lignes chargées.
-  const [anomaliesSeules, setAnomaliesSeules] = useState(false);
+  // (Le FILTRE « anomalies seules » a été RETIRÉ le 09/12/2026 à la demande
+  // du client : une ligne corrigée sortait du filtre pendant la correction,
+  // la liste bougeait sous les doigts. Les PASTILLES d'anomalie sur les
+  // lignes restent — c'est le filtre qui perturbait, pas le repère.)
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -819,14 +822,7 @@ const AdminBipagesScreen = () => {
     }
     return m;
   }, [lignes]);
-  const nbAnomalies = anomaliesParId.size;
-  const lignesAffichees = useMemo(
-    () =>
-      anomaliesSeules
-        ? lignes.filter((l) => anomaliesParId.has(l._id))
-        : lignes,
-    [lignes, anomaliesSeules, anomaliesParId],
-  );
+  const lignesAffichees = lignes;
 
   // Imports (proformas / Excel) présents dans les lignes AFFICHÉES de la zone
   // filtrée : répond à « quelles proformas ont été intégrées dans cette
@@ -1798,27 +1794,6 @@ const AdminBipagesScreen = () => {
               Qté bipée &gt; stock
             </label>
 
-            {/* ANOMALIES (08/12/2026) : ne montrer que les lignes portant une
-                anomalie DE LA FICHE DE CONTRÔLE — A (inconnu), X (surplus :
-                total article > stock), D (article en plusieurs lignes).
-                Compteur sur les lignes CHARGÉES. */}
-            {!modeEcarts && (
-              <button
-                type="button"
-                className={`anomalies-chip${anomaliesSeules ? " actif" : ""}`}
-                onClick={() => setAnomaliesSeules((a) => !a)}
-                disabled={!nbAnomalies && !anomaliesSeules}
-                title={
-                  nbAnomalies
-                    ? "N'afficher que les lignes à anomalie — les MÊMES que la colonne ATT de la fiche de contrôle : A = article non trouvé, X = surplus (total de l'article dans la zone > stock), D = article compté sur plusieurs lignes de la zone"
-                    : "Aucune anomalie de fiche de contrôle sur les lignes affichées"
-                }
-              >
-                ⚠ Anomalies fiche <b>{nbAnomalies}</b>
-                {anomaliesSeules && <span aria-hidden="true">✕</span>}
-              </button>
-            )}
-
             <div className="search-box">
               <HiSearch />
               <input
@@ -1837,8 +1812,6 @@ const AdminBipagesScreen = () => {
                   )} article(s) en écart${ecartsFetching ? " …" : ""}`
                 : `${lignesAffichees.length} ligne${
                     lignesAffichees.length > 1 ? "s" : ""
-                  }${
-                    anomaliesSeules ? ` en anomalie (sur ${lignes.length})` : ""
                   }${isFetching ? " …" : ""}`}
             </span>
 
@@ -1891,8 +1864,7 @@ const AdminBipagesScreen = () => {
             verif ||
             marque ||
             surstock ||
-            search ||
-            anomaliesSeules) && (
+            search) && (
             <div className="filtres-actifs">
               <span className="filtres-actifs-titre">Filtres :</span>
               {type && (
@@ -1935,11 +1907,6 @@ const AdminBipagesScreen = () => {
                   « {search} »
                 </ChipFiltre>
               )}
-              {anomaliesSeules && (
-                <ChipFiltre onRetirer={() => setAnomaliesSeules(false)}>
-                  Anomalies seules
-                </ChipFiltre>
-              )}
               <button
                 type="button"
                 className="filtres-actifs-tout"
@@ -1951,7 +1918,6 @@ const AdminBipagesScreen = () => {
                   setSurstock(false);
                   setSearch("");
                   setSearchInput("");
-                  setAnomaliesSeules(false);
                 }}
               >
                 Tout effacer
@@ -2540,9 +2506,8 @@ const AdminBipagesScreen = () => {
                 {lignesAffichees.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="no-data">
-                      {anomaliesSeules && lignes.length
-                        ? "Aucune anomalie sur ces lignes. 👍"
-                        : "Aucune ligne. Les bipages apparaissent ici dès qu'un .DAT est traité."}
+                      Aucune ligne. Les bipages apparaissent ici dès qu'un
+                      .DAT est traité.
                     </td>
                   </tr>
                 ) : (
