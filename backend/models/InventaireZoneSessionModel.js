@@ -141,6 +141,22 @@ const sessionSchema = new mongoose.Schema(
       nbArticles: { type: Number, default: 0 },
       nbCatalogue: { type: Number, default: 0 },
     },
+    // EXCLUSIONS de la feuille d'écarts (12/12/2026, demande client) : liste
+    // de NART mémorisée SUR L'INVENTAIRE (elle survit aux rechargements et
+    // vaut pour tous les utilisateurs — c'est un réglage de l'inventaire, pas
+    // de l'écran) + interrupteur. Quand `actif`, tout article de la liste est
+    // retiré de la feuille d'écarts — écran, PDF, Excel, Excel brut — même
+    // s'il passe tous les autres filtres (seuil, périmètre, anomalie, liste de
+    // NART, affichage forcé des corrigés). Décocher CONSERVE la liste :
+    // l'interrupteur sert à comparer avec/sans sans ressaisir. Ne touche PAS
+    // la liste des lignes bipées ni l'intégration Stock XL : la feuille
+    // d'écarts seulement.
+    ecartsExclusions: {
+      narts: { type: [String], default: [] },
+      actif: { type: Boolean, default: false },
+      majAt: { type: Date, default: null },
+      majParNom: { type: String, default: "" },
+    },
     statut: {
       type: String,
       enum: ["actif", "archive"],

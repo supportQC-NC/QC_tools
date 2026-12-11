@@ -789,6 +789,23 @@
   border-color: #8b5cf6;
 }
 
+/* EXCLUSIONS mémorisées (12/12/2026) : la case « Exclure ces NART » vit à
+   côté de la liste — alignée sur la hauteur des autres labels de la barre. */
+.ecarts-exclure-case {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+  padding-bottom: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ecarts-exclure-case input[type="checkbox"] {
+  accent-color: #8b5cf6;
+  cursor: pointer;
+}
+
 /* Réglages du document REPLIABLES (Lot 3 ergonomie, 09/12/2026) : ouverts,
    `display: contents` remet les labels dans le flux flex de la barre — la
    mise en page historique est inchangée ; fermés, seul le résumé reste. */

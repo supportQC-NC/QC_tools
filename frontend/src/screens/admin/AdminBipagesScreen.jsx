@@ -36,6 +36,8 @@ import {
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
   useSetEcartQteZoneMutation,
+  useGetEcartsExclusionsQuery,
+  useSetEcartsExclusionsMutation,
   usePurgerCorrectionsEcartsMutation,
   useGetArtplusGroupesQuery,
   getBipagesCsvUrl,
@@ -464,6 +466,15 @@ const AdminBipagesScreen = () => {
   // document imprimé disent la même chose.
   // "" | manquant | excedent | multizone | inconnu
   const [anomalie, setAnomalie] = useState("");
+  // EXCLUSIONS mémorisées (12/12/2026, demande client) : liste de NART
+  // enregistrée SUR L'INVENTAIRE (serveur, pas localStorage — elle vaut pour
+  // tous les utilisateurs et pour le PDF/Excel) + interrupteur. Quand la case
+  // est cochée, ces articles ne sortent JAMAIS sur la feuille d'écarts, même
+  // s'ils passent tous les autres filtres. `exclusInput`/`exclusActif` =
+  // l'état local de saisie, hydraté depuis le serveur ; l'enregistrement se
+  // fait à la sortie du champ et au clic sur la case.
+  const [exclusInput, setExclusInput] = useState("");
+  const [exclusActif, setExclusActif] = useState(false);
   // Mode « Calcul des écarts » : le tableau des lignes laisse place à la
   // feuille d'écarts elle-même (mêmes filtres, mêmes groupes que le document),
   // relisible et corrigible AVANT impression.
@@ -646,6 +657,31 @@ const AdminBipagesScreen = () => {
   const [setEcartQteZone] = useSetEcartQteZoneMutation();
   const [purgerCorrections, { isLoading: purgeEnCours }] =
     usePurgerCorrectionsEcartsMutation();
+
+  // EXCLUSIONS mémorisées : hydratation depuis l'inventaire (et à chaque
+  // changement de société), enregistrement à la sortie du champ / au clic sur
+  // la case. L'invalidation « ECARTS » de la mutation recalcule la feuille.
+  const { data: exclusionsData } = useGetEcartsExclusionsQuery(
+    { entrepriseId: selectedEntreprise },
+    { skip: !selectedEntreprise },
+  );
+  const [setEcartsExclusions] = useSetEcartsExclusionsMutation();
+  useEffect(() => {
+    setExclusInput((exclusionsData?.narts || []).join(", "));
+    setExclusActif(!!exclusionsData?.actif);
+  }, [exclusionsData]);
+  const enregistrerExclusions = async (actif, narts) => {
+    if (!selectedEntreprise) return;
+    try {
+      await setEcartsExclusions({
+        entrepriseId: selectedEntreprise,
+        narts,
+        actif,
+      }).unwrap();
+    } catch (e) {
+      alert(e?.data?.message || "Enregistrement des exclusions impossible");
+    }
+  };
 
   // Attributs artplus de la société : conditionne les options « Regrouper
   // par » (groupe / famille / sous-famille artplus). Tout à false sans
@@ -1307,6 +1343,11 @@ const AdminBipagesScreen = () => {
       : perimetre === "stock"
         ? "stock complet"
         : "articles comptés",
+    // Exclusion active : panneau replié, l'utilisateur doit savoir que des
+    // articles sont volontairement retirés du document.
+    exclusActif && exclusInput.trim()
+      ? `${exclusInput.split(/[\s,;]+/).filter((s) => s.trim()).length} NART exclu(s)`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1556,6 +1597,45 @@ const AdminBipagesScreen = () => {
                 <option value="comptes">Articles comptés</option>
                 <option value="stock">Stock complet</option>
               </select>
+            </label>
+
+            {/* EXCLUSIONS mémorisées (12/12/2026) : liste de NART enregistrée
+                sur l'inventaire (serveur, partagée entre utilisateurs) + case
+                « Exclure ». Cochée, ces articles ne sortent JAMAIS sur la
+                feuille — écran, PDF, Excel, Excel brut — même s'ils passent
+                tous les autres filtres. Décocher conserve la liste. */}
+            <label className="ecarts-narts ecarts-exclusions">
+              NART exclus
+              {(() => {
+                const n = exclusInput
+                  .split(/[\s,;]+/)
+                  .filter((s) => s.trim()).length;
+                return n ? ` (${n})` : "";
+              })()}
+              <textarea
+                className="ecarts-narts-saisie"
+                value={exclusInput}
+                onChange={(e) => setExclusInput(e.target.value)}
+                onBlur={() => enregistrerExclusions(exclusActif, exclusInput)}
+                placeholder={"NART à exclure,\nvirgule / espace / ligne"}
+                rows={2}
+                spellCheck={false}
+                title="Liste mémorisée sur l'inventaire (partagée entre utilisateurs, conservée au rechargement). Avec la case « Exclure ces NART » cochée, ces articles ne sortent jamais sur la feuille d'écarts — écran, PDF, Excel — même s'ils passent tous les autres filtres. Zéros de tête tolérés."
+              />
+            </label>
+            <label
+              className="ecarts-exclure-case"
+              title="Cochée : les NART de la liste sont retirés de la feuille d'écarts (écran ET documents), quels que soient les autres filtres. Décocher conserve la liste — pratique pour comparer avec/sans."
+            >
+              <input
+                type="checkbox"
+                checked={exclusActif}
+                onChange={(e) => {
+                  setExclusActif(e.target.checked);
+                  enregistrerExclusions(e.target.checked, exclusInput);
+                }}
+              />
+              Exclure ces NART
             </label>
             </div>
             )}

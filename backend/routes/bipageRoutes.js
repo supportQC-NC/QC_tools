@@ -10,6 +10,8 @@ import {
   exportEcartsBipage,
   setEcartQteZone,
   purgerCorrectionsEcarts,
+  getEcartsExclusions,
+  setEcartsExclusions,
   getArtplusGroupes,
   updateBipage,
   ajouterLigneBipage,
@@ -91,6 +93,12 @@ router.get("/:entrepriseId/artplus-groupes", protect, canReadImport, checkEntrep
 // « Calcul des écarts » (la différence est appliquée à la ligne la plus
 // récente du couple article × gisement).
 router.put("/:entrepriseId/ecarts/qte", protect, canWrite, checkEntrepriseAccess, setEcartQteZone);
+
+// Liste d'EXCLUSION de la feuille d'écarts (NART mémorisés sur l'inventaire +
+// interrupteur) : lecture en double droit comme la feuille, écriture en droit
+// bipage comme les corrections.
+router.get("/:entrepriseId/ecarts/exclusions", protect, canReadImport, checkEntrepriseAccess, getEcartsExclusions);
+router.put("/:entrepriseId/ecarts/exclusions", protect, canWrite, checkEntrepriseAccess, setEcartsExclusions);
 
 // Purge de l'affichage « corrigé » sur la feuille d'écarts : les lignes
 // corrigées (affichées même sous le seuil) redeviennent soumises aux filtres

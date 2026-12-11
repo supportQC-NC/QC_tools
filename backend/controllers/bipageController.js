@@ -1107,6 +1107,31 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // (désignation, fournisseur, prix de revient) restent lues en direct.
   const fige = await chargerStockFige(session);
 
+  // EXCLUSIONS mémorisées (12/12/2026, demande client) : la liste de NART
+  // enregistrée sur l'inventaire, quand son interrupteur est actif, retire ces
+  // articles de la feuille QUELS QUE SOIENT les autres filtres — même corrigés
+  // (l'exclusion prime sur l'affichage forcé), même en « Liste de NART ».
+  // Résolution par lookupNart comme la liste de NART : saisie brute ET forme
+  // canonique retenues (l'ERP mélange « 12345 » et « 012345 »).
+  const exclusionsActives =
+    !!session.ecartsExclusions?.actif &&
+    Array.isArray(session.ecartsExclusions?.narts) &&
+    session.ecartsExclusions.narts.length > 0;
+  let exclus = null;
+  if (exclusionsActives) {
+    exclus = new Set();
+    for (const code of session.ecartsExclusions.narts) {
+      const brut = String(code || "").trim().toUpperCase();
+      if (!brut) continue;
+      exclus.add(brut);
+      const idx = articleCacheService.lookupNart(acache, brut);
+      if (idx !== undefined)
+        exclus.add(
+          String(acache.records[idx].NART || "").trim().toUpperCase(),
+        );
+    }
+  }
+
   const num = (v) => {
     const n = Number(v);
     return Number.isFinite(n) ? n : 0;
@@ -1244,6 +1269,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
 
   const rows = [];
   for (const row of univers.values()) {
+    // Article de la liste d'exclusion : JAMAIS sur la feuille (12/12/2026),
+    // même corrigé, même au-dessus du seuil, même saisi en « Liste de NART ».
+    if (exclus && exclus.has(row.cle)) continue;
     const diff = row.qte - row.stock;
     const diffval = Math.round(diff * row.prev);
     // Un article CORRIGÉ (correction non purgée) reste affiché même quand son
@@ -1427,6 +1455,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     req.query.type ? `emplacement ${req.query.type}` : "",
     req.query.zone ? `zone ${req.query.zone}` : "",
     anomalie ? ANOMALIE_LABELS[anomalie] : "",
+    // Exclusions actives : le document doit le dire — le lecteur d'une feuille
+    // imprimée ne voit pas la case cochée à l'écran.
+    exclusionsActives
+      ? `${session.ecartsExclusions.narts.length} NART exclu(s)`
+      : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -1776,6 +1809,80 @@ const setEcartQteZone = asyncHandler(async (req, res) => {
     ligneAjustee: ligne._id,
     modifie: true,
   });
+});
+
+/**
+ * @desc    LISTE D'EXCLUSION de la feuille d'écarts (12/12/2026) : les NART
+ *          mémorisés sur l'inventaire actif + l'interrupteur. Lecture seule —
+ *          l'écran s'hydrate avec au chargement.
+ * @route   GET /api/bipages/:entrepriseId/ecarts/exclusions
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const getEcartsExclusions = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("ecartsExclusions");
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+  res.json({
+    narts: session.ecartsExclusions?.narts || [],
+    actif: !!session.ecartsExclusions?.actif,
+    majAt: session.ecartsExclusions?.majAt || null,
+    majParNom: session.ecartsExclusions?.majParNom || "",
+  });
+});
+
+/**
+ * @desc    Enregistrer la liste d'exclusion de la feuille d'écarts : NART
+ *          (dédoublonnés, plafond 2000 comme la liste de NART) +
+ *          interrupteur. Décocher CONSERVE la liste — l'interrupteur sert à
+ *          comparer la feuille avec/sans exclusions sans ressaisir.
+ *          Écrit par updateOne ciblé : le document de session porte aussi le
+ *          snapshot des zones, un save() complet écraserait une phase validée
+ *          entre-temps.
+ * @route   PUT /api/bipages/:entrepriseId/ecarts/exclusions
+ * @body    { narts, actif } — `narts` accepte une chaîne (séparateurs espace,
+ *          virgule, point-virgule, retour ligne) ou un tableau.
+ * @access  Private (module bipage, write)
+ */
+const setEcartsExclusions = asyncHandler(async (req, res) => {
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("_id");
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+
+  const brut = Array.isArray(req.body.narts)
+    ? req.body.narts.join(",")
+    : String(req.body.narts ?? "");
+  // ⚠️ Zéros de tête CONSERVÉS (l'ERP mélange « 12345 » et « 012345 ») : la
+  // résolution tolérante se fait à la lecture de la feuille, pas ici.
+  const narts = [
+    ...new Set(
+      brut
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ].slice(0, 2000);
+
+  const exclusions = {
+    narts,
+    actif: !!req.body.actif,
+    majAt: new Date(),
+    majParNom: nomUtilisateur(req.user),
+  };
+  await InventaireZoneSession.updateOne(
+    { _id: session._id },
+    { $set: { ecartsExclusions: exclusions } },
+  );
+  res.json(exclusions);
 });
 
 /**
@@ -4319,6 +4426,8 @@ export {
   ficheViergeControle,
   setEcartQteZone,
   purgerCorrectionsEcarts,
+  getEcartsExclusions,
+  setEcartsExclusions,
   getArtplusGroupes,
   updateBipage,
   ajouterLigneBipage,

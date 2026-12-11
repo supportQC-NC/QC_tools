@@ -296,6 +296,25 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
     }),
 
+    // Liste d'EXCLUSION de la feuille d'écarts (12/12/2026) : NART mémorisés
+    // sur l'inventaire + interrupteur — serveur, pas localStorage : la liste
+    // vaut pour tous les utilisateurs et pour le PDF/Excel.
+    getEcartsExclusions: builder.query({
+      query: ({ entrepriseId }) => `${BASE}/${entrepriseId}/ecarts/exclusions`,
+      providesTags: (r, e, arg) => tagsBipage(arg.entrepriseId, "EXCLUSIONS"),
+    }),
+    setEcartsExclusions: builder.mutation({
+      query: ({ entrepriseId, narts, actif }) => ({
+        url: `${BASE}/${entrepriseId}/ecarts/exclusions`,
+        method: "PUT",
+        body: { narts, actif },
+      }),
+      // ECARTS : la feuille (écran) se recalcule dès que la liste ou
+      // l'interrupteur change.
+      invalidatesTags: (r, e, arg) =>
+        tagsBipage(arg.entrepriseId, "EXCLUSIONS", "ECARTS"),
+    }),
+
     // Attributs artplus (groupe/famille/sous-famille) de la société :
     // conditionne les options « Regrouper par » de la feuille d'écarts.
     // Tout à false quand la société n'a pas d'artplus.dbf.
@@ -447,6 +466,8 @@ export const {
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
   useSetEcartQteZoneMutation,
+  useGetEcartsExclusionsQuery,
+  useSetEcartsExclusionsMutation,
   usePurgerCorrectionsEcartsMutation,
   useGetArtplusGroupesQuery,
   useGetGisementsEmplacementQuery,
