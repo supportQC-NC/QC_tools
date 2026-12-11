@@ -1185,10 +1185,11 @@ const AdminBipagesScreen = () => {
     }
   };
 
-  // Correction d'une quantité PAR GISEMENT depuis le mode écarts : le total du
-  // couple (article, gisement) devient la valeur saisie — la différence est
-  // appliquée à la ligne la plus récente côté serveur, avec la traçabilité
-  // d'une correction. Le refetch (invalidation « Bipage ») recale la feuille.
+  // Correction d'une quantité PAR LIGNE BIPÉE depuis le mode écarts
+  // (12/12/2026, feuille sans fusion) : chaque sous-ligne EST une LigneBipage
+  // — `ligneId` cible la ligne précise, la valeur saisie remplace SA quantité,
+  // avec la traçabilité d'une correction. Le refetch (invalidation « Bipage »)
+  // recale la feuille.
   const corrigerQteZone = async (row, z, valeur) => {
     const qte = Number(String(valeur ?? "").replace(",", "."));
     if (!Number.isFinite(qte) || qte === Number(z.qte)) return;
@@ -1198,6 +1199,7 @@ const AdminBipagesScreen = () => {
         cle: row.cle,
         zoneCode: z.code,
         zoneType: z.type || "",
+        ligneId: z.ligneId || "",
         qte,
       }).unwrap();
       setMsg(
@@ -2250,7 +2252,7 @@ const AdminBipagesScreen = () => {
                       <thead>
                         <tr>
                           <th>NART</th>
-                          <th title="D = compté dans plusieurs zones · XX = quantité excédentaire (qté > stock) · C = corrigée (reste affichée même sous le seuil) · AJ = comprend un bipage d'ajout (zone complétée)">
+                          <th title="D = compté en plusieurs lignes (plusieurs zones, ou plusieurs fois dans le même rayon) · XX = quantité excédentaire (qté > stock) · C = corrigée (reste affichée même sous le seuil) · AJ = comprend un bipage d'ajout (zone complétée)">
                             ATT
                           </th>
                           <th>Désignation</th>
@@ -2326,7 +2328,7 @@ const AdminBipagesScreen = () => {
                                                 }
                                                 title={
                                                   flag === "D"
-                                                    ? "Compté dans plusieurs zones"
+                                                    ? "Compté en plusieurs lignes (plusieurs zones, ou plusieurs fois dans le même rayon)"
                                                     : flag === "C"
                                                       ? `Corrigée${
                                                           r.corrigeParNom
@@ -2374,9 +2376,12 @@ const AdminBipagesScreen = () => {
                                         {fmtXpfE(r.diffval)}
                                       </td>
                                     </tr>
-                                    {(r.zonesBipees || []).map((z) => (
+                                    {(r.zonesBipees || []).map((z, zi) => (
                                       <tr
-                                        key={`${r.cle}|${z.code}|${z.type}`}
+                                        key={
+                                          z.ligneId ||
+                                          `${r.cle}|${z.code}|${z.type}|${zi}`
+                                        }
                                         className={`ecart-zone ${
                                           z.corrige ? "row-modifiee" : ""
                                         }`.trim()}
@@ -2388,6 +2393,15 @@ const AdminBipagesScreen = () => {
                                           colSpan={avecLive ? 7 : 6}
                                         >
                                           ↳ Gisement <b>{z.code}</b>
+                                          {z.libelle ? (
+                                            <span
+                                              className="ecart-zone-rayon"
+                                              title="Libellé du rayon (dictionnaire des rayons)"
+                                            >
+                                              {" "}
+                                              — {z.libelle}
+                                            </span>
+                                          ) : null}
                                           {z.type ? ` · ${z.type}` : ""}
                                           {z.ligne ? (
                                             <span
@@ -2422,7 +2436,7 @@ const AdminBipagesScreen = () => {
                                         </td>
                                         <td className="num-cell">
                                           <input
-                                            key={`${r.cle}|${z.code}|${z.type}|${z.qte}`}
+                                            key={`${z.ligneId || `${r.cle}|${z.code}|${z.type}|${zi}`}|${z.qte}`}
                                             className="cell-input num ecart-zone-qte"
                                             type="number"
                                             step="any"
@@ -2435,7 +2449,7 @@ const AdminBipagesScreen = () => {
                                               )
                                             }
                                             onKeyDown={onCellKeyDown}
-                                            title="Quantité bipée dans ce gisement — modifiable : la correction est appliquée à la ligne la plus récente du gisement"
+                                            title="Quantité de CETTE ligne de bipage — modifiable : la correction remplace la quantité de cette ligne, les autres lignes du rayon ne bougent pas"
                                           />
                                         </td>
                                         <td colSpan={2} />

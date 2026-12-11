@@ -36,6 +36,7 @@ import { libelleDos } from "../utils/texteDos.js";
 import {
   readDictionnaire,
   buildIndexRayons,
+  lookupRayon,
   normEmplacement,
 } from "../services/dictionnaireRayonsService.js";
 import { envoyerClasseur } from "../utils/envoyerClasseur.js";
@@ -975,8 +976,8 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // 17/11/2026 — remplace le NART historique), `?ordre=nart` pour l'ancien tri.
   const ordre = req.query.ordre === "nart" ? "nart" : "design";
   // Filtre par TYPE D'ANOMALIE (demande client 16/11/2026) : ne garder que les
-  // manquants (diff < 0), les excédents (diff > 0), les articles comptés dans
-  // PLUSIEURS zones (repère D) ou les articles INCONNUS du catalogue. Appliqué
+  // manquants (diff < 0), les excédents (diff > 0), les articles comptés en
+  // PLUSIEURS lignes (repère D) ou les articles INCONNUS du catalogue. Appliqué
   // AVANT le groupement : l'écran, les sous-totaux et le document imprimé
   // disent tous la même chose. Valeur inconnue = pas de filtre.
   const ANOMALIES = ["manquant", "excedent", "multizone", "inconnu"];
@@ -1042,10 +1043,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
 
   // Cumul par article. Clé = NART résolu, repli sur le code scanné : deux zones
   // qui comptent le même article doivent s'additionner, pas se doubler.
-  // `parZone` conserve le DÉTAIL par gisement (demande client 16/11/2026) : le
-  // contrôleur qui part vérifier un écart doit savoir OÙ l'article a été bipé
-  // — y compris quand il ne l'a été qu'à un seul endroit — et pour combien à
-  // chaque endroit.
+  // ⚠️ PLUS AUCUNE FUSION dans le détail (demande client 12/12/2026, aligné
+  // sur la fiche de contrôle) : `lignesBipees` garde UNE entrée PAR LigneBipage
+  // — un article bipé deux fois dans le MÊME rayon sort en deux sous-lignes,
+  // chacune avec sa quantité et son repère « ligne X/Y ». Seul le TOTAL de
+  // l'article (`qte`) reste cumulé : l'écart se juge contre le stock.
   const compte = new Map();
   for (const l of lignes) {
     const cle = String(l.nart || l.eanArticle || "").trim().toUpperCase();
@@ -1055,47 +1057,45 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       design: "",
       code: String(l.nart || l.eanArticle || "").trim(),
       zones: new Set(),
-      parZone: new Map(),
+      lignesBipees: [],
     };
     cur.qte += Number(l.qteScan) || 0;
     if (!cur.design && l.designation) cur.design = l.designation;
     const typeZone = String(l.zoneType || "").trim();
     const cleZone = `${l.zoneCode}|${typeZone}`;
     cur.zones.add(cleZone);
-    const pz = cur.parZone.get(cleZone) || {
+    const ordreLigne = Number(l.ordre) || 0;
+    cur.lignesBipees.push({
+      // `ligneId` permet de corriger CETTE ligne précisément depuis l'écran
+      // (le couple zone+article ne suffit plus : il peut porter N lignes).
+      ligneId: String(l._id),
       code: String(l.zoneCode || "").trim(),
       type: typeZone,
-      qte: 0,
-    };
-    pz.qte += Number(l.qteScan) || 0;
-    // Repère « ligne X/Y » de la fiche de contrôle : on retient la PREMIÈRE
-    // ligne (ordre le plus petit) qui porte l'article dans cette zone.
-    const ordreLigne = Number(l.ordre) || 0;
-    if (ordreLigne > 0 && (!pz.ligne || ordreLigne < pz.ligne)) {
-      pz.ligne = ordreLigne;
-      pz.lignesFiche = estLigneImport(l)
-        ? taillesImportsZone.get(cleZone) || 0
-        : taillesFiches.get(String(l.datFileName || "")) || 0;
-    }
+      qte: Number(l.qteScan) || 0,
+      // Repère « ligne X/Y » de la fiche de contrôle de CETTE ligne.
+      ...(ordreLigne > 0 && {
+        ligne: ordreLigne,
+        lignesFiche: estLigneImport(l)
+          ? taillesImportsZone.get(cleZone) || 0
+          : taillesFiches.get(String(l.datFileName || "")) || 0,
+      }),
+      // Bipage d'AJOUT (zone complétée au collecteur) : mention « ajout ».
+      ...(l.estAjout && { ajout: true }),
+      // Ligne corrigée (non purgée) : mention « corrigée » + surlignage.
+      ...(l.modifie && !l.correctionPurgee && { corrige: true }),
+    });
     // Ligne CORRIGÉE (et pas encore purgée) : l'article restera affiché sur la
     // feuille même sous le seuil (demande client 17/11/2026). On retient la
     // correction la plus récente pour l'infobulle « corrigée par X ».
-    // Bipage d'AJOUT (zone complétée au collecteur) : signalé sur l'article
-    // (repère AJ) et sur le gisement touché (mention « ajout »).
-    if (l.estAjout) {
-      cur.ajout = true;
-      pz.ajout = true;
-    }
+    if (l.estAjout) cur.ajout = true;
     if (l.modifie && !l.correctionPurgee) {
       cur.corrige = true;
-      pz.corrige = true;
       const at = l.modifieAt ? new Date(l.modifieAt) : null;
       if (!cur.corrigeAt || (at && at > cur.corrigeAt)) {
         cur.corrigeAt = at || cur.corrigeAt || null;
         if (l.modifieParNom) cur.corrigeParNom = l.modifieParNom;
       }
     }
-    cur.parZone.set(cleZone, pz);
     compte.set(cle, cur);
   }
 
@@ -1216,9 +1216,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
     const cible = univers.get(cle);
     cible.qte += info.qte;
-    // « D » ici = article compté dans PLUSIEURS zones : le doublon à vérifier
-    // n'est pas la ligne répétée (le collecteur cumule) mais le rayon en double.
-    cible.doublon = info.zones.size > 1;
+    // « D » = article compté en PLUSIEURS LIGNES (demande client 12/12/2026,
+    // même règle que la fiche de contrôle) : plusieurs zones OU plusieurs
+    // séquences de bipage dans le même rayon — chaque ligne sort séparément,
+    // le repère signale qu'il faut juger le TOTAL.
+    cible.doublon = info.lignesBipees.length > 1;
     // Correction non purgée sur au moins une ligne : l'article reste AFFICHÉ
     // même sous le seuil — SAUF quand un filtre d'écarts (positifs/négatifs)
     // est actif, qui s'applique strictement (voir plus bas, 01/12/2026).
@@ -1229,12 +1231,14 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
     // Au moins une ligne de l'article vient d'un bipage d'AJOUT : repère AJ.
     if (info.ajout) cible.ajout = true;
-    // Détail par gisement, TOUJOURS renvoyé (même un seul) : le contrôleur
-    // doit savoir où aller vérifier.
-    cible.zonesBipees = [...info.parZone.values()].sort(
+    // Détail par LIGNE bipée, TOUJOURS renvoyé (même une seule) : le contrôleur
+    // doit savoir où aller vérifier. Tri : gisement, emplacement, puis position
+    // sur la fiche — deux lignes du même rayon restent côte à côte.
+    cible.zonesBipees = [...info.lignesBipees].sort(
       (a, b) =>
         a.code.localeCompare(b.code, "fr", { numeric: true }) ||
-        a.type.localeCompare(b.type, "fr"),
+        a.type.localeCompare(b.type, "fr") ||
+        (a.ligne || 0) - (b.ligne || 0),
     );
   }
 
@@ -1274,17 +1278,50 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   else if (anomalie === "inconnu")
     rowsFiltres = rows.filter((r) => r.nonTrouve);
 
+  // LIBELLÉ du rayon à côté de son code (demande client 12/12/2026) : « A_1 »
+  // seul n'évoque rien au contrôleur qui part vérifier. Source : le snapshot de
+  // l'inventaire d'abord (il couvre aussi les zones créées à la main), le
+  // dictionnaire des rayons en repli (couple code + emplacement, comme la fiche
+  // de préparation) — best-effort : un partage injoignable laisse les
+  // sous-lignes sans libellé, il ne les retire pas.
+  const libellesSnapshot = new Map();
+  for (const z of session.zones || []) {
+    const lib = String(z.libelle || "").trim();
+    if (lib)
+      libellesSnapshot.set(
+        `${String(z.code || "").trim().toUpperCase()}|${String(z.type || "").trim()}`,
+        lib,
+      );
+  }
+  let indexRayons = null;
+  try {
+    ({ index: indexRayons } = await buildIndexRayons(entreprise));
+  } catch {
+    indexRayons = null;
+  }
+  const libelleRayon = (code, type) => {
+    const exact = libellesSnapshot.get(
+      `${String(code || "").trim().toUpperCase()}|${String(type || "").trim()}`,
+    );
+    if (exact) return exact;
+    const rayon = indexRayons ? lookupRayon(indexRayons, code, type) : null;
+    return rayon ? String(rayon.libelle || "").trim() : "";
+  };
+
   // Sous-lignes « gisement » du DOCUMENT (PDF/Excel) : où l'article a été bipé
   // et pour combien — toujours, même un seul gisement (le contrôleur part de
   // cette feuille pour aller vérifier au rayon). Même mécanique `detail` que
   // les sous-lignes proforma de l'autre écran.
   for (const r of rowsFiltres) {
     if (Array.isArray(r.zonesBipees) && r.zonesBipees.length) {
+      for (const z of r.zonesBipees) z.libelle = libelleRayon(z.code, z.type);
       r.detail = r.zonesBipees.map((z) => ({
         // « ligne 12/125 » = position de l'article sur la fiche de contrôle
         // bipage de cette zone : le contrôleur va droit à la bonne ligne.
         // « ajout » = le gisement comprend un bipage d'AJOUT (zone complétée).
-        texte: `Gisement ${z.code}${z.type ? ` · ${z.type}` : ""}${
+        texte: `Gisement ${z.code}${z.libelle ? ` — ${z.libelle}` : ""}${
+          z.type ? ` · ${z.type}` : ""
+        }${
           z.ligne ? ` · ligne ${z.ligne}${z.lignesFiche ? `/${z.lignesFiche}` : ""}` : ""
         }${z.ajout ? " · ajout" : ""}`,
         numfact: "",
@@ -1383,7 +1420,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   const ANOMALIE_LABELS = {
     manquant: "manquants seuls",
     excedent: "excédents seuls",
-    multizone: "articles multi-zones (D) seuls",
+    multizone: "articles en doublon (D) seuls",
     inconnu: "articles inconnus seuls",
   };
   const filtreLabel = [
@@ -1451,7 +1488,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // regroupement choisi à l'écran est donc sans effet ici (sauf « Liste de
   // NART », qui reste le périmètre).
   if (req.query.format === "xlsx-brut") {
-    const titreBrut = `Écarts d'inventaire (brut, une ligne par gisement) — ${
+    const titreBrut = `Écarts d'inventaire (brut, une ligne par bipage) — ${
       session.nom
     }${filtreLabel ? ` — ${filtreLabel}` : ""} — ${perimetreLabel}${
       seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""
@@ -1475,7 +1512,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // Légende propre aux écarts BIPAGE : D y signifie « plusieurs zones »
     // (pas la ligne répétée d'une proforma) et le repère AJ existe ici.
     legende:
-      "ATT : D = compté dans plusieurs zones | XX = quantité excédentaire (qté > stock) | C = quantité corrigée après bipage | AJ = bipage d'ajout (zone complétée)",
+      "ATT : D = compté en plusieurs lignes (plusieurs zones, ou plusieurs fois dans le même rayon) | XX = quantité excédentaire (qté > stock) | C = quantité corrigée après bipage | AJ = bipage d'ajout (zone complétée)",
   });
 
   res.setHeader("Content-Type", "application/pdf");
@@ -1611,15 +1648,16 @@ const updateBipage = asyncHandler(async (req, res) => {
 
 /**
  * @desc    CORRIGER LA QUANTITÉ BIPÉE d'un article dans UN gisement, depuis le
- *          mode « Calcul des écarts » (16/11/2026). La feuille agrège les
- *          lignes : l'utilisateur corrige le TOTAL du couple (article,
- *          gisement), et la différence est appliquée à la ligne la plus
- *          récente de ce couple — les autres lignes ne bougent pas, le total
- *          devient exactement la valeur saisie. Même traçabilité que la
- *          correction unitaire (`modifie`, valeurs d'origine figées à la
- *          première passe).
+ *          mode « Calcul des écarts » (16/11/2026). Depuis le 12/12/2026 la
+ *          feuille ne fusionne plus les lignes d'un même couple : l'écran
+ *          envoie `ligneId` et la valeur saisie devient la quantité de CETTE
+ *          ligne de bipage. Sans `ligneId` (ancien écran encore ouvert), repli
+ *          sur l'ancienne règle : le TOTAL du couple (article, gisement)
+ *          devient la valeur saisie, la différence appliquée à la ligne la
+ *          plus récente. Même traçabilité que la correction unitaire
+ *          (`modifie`, valeurs d'origine figées à la première passe).
  * @route   PUT /api/bipages/:entrepriseId/ecarts/qte
- * @body    { cle, zoneCode, zoneType, qte }
+ * @body    { cle, zoneCode, zoneType, qte, ligneId? }
  *          `cle` = clé d'agrégation de la feuille (NART résolu, repli code
  *          scanné, MAJUSCULES) — renvoyée par le format=json.
  * @access  Private (module bipage, write)
@@ -1638,6 +1676,7 @@ const setEcartQteZone = asyncHandler(async (req, res) => {
   const cle = String(req.body.cle || "").trim().toUpperCase();
   const zoneCode = String(req.body.zoneCode || "").trim();
   const zoneType = String(req.body.zoneType ?? "").trim();
+  const ligneId = String(req.body.ligneId || "").trim();
   const qte = Number(req.body.qte);
   if (!cle || !zoneCode) {
     res.status(400);
@@ -1646,6 +1685,45 @@ const setEcartQteZone = asyncHandler(async (req, res) => {
   if (!Number.isFinite(qte)) {
     res.status(400);
     throw new Error("Quantité invalide.");
+  }
+
+  // Correction D'UNE LIGNE précise (12/12/2026, feuille sans fusion) : la
+  // sous-ligne de l'écran EST une LigneBipage — la valeur saisie remplace sa
+  // quantité, les autres lignes du couple ne bougent pas. Bornée à la session
+  // active, comme toutes les corrections.
+  if (ligneId) {
+    const ligne = await LigneBipage.findOne({
+      _id: ligneId,
+      session: session._id,
+    });
+    if (!ligne) {
+      res.status(404);
+      throw new Error("Ligne bipée introuvable sur l'inventaire en cours.");
+    }
+    const qteAvant = Number(ligne.qteScan) || 0;
+    // Quantités à 3 décimales (articles au mètre) — jamais d'arrondi à l'unité.
+    const qteApres = Math.round(qte * 1000) / 1000;
+    if (qteApres === qteAvant) {
+      return res.json({ cle, zoneCode, zoneType, qte: qteAvant, modifie: false });
+    }
+    ligne.qteScan = qteApres;
+    if (!ligne.modifie) {
+      ligne.qteScanOrigine = qteAvant;
+      ligne.nartOrigine = String(ligne.nart || "");
+      ligne.modifie = true;
+    }
+    ligne.modifieAt = new Date();
+    ligne.modifiePar = req.user._id;
+    ligne.modifieParNom = nomUtilisateur(req.user);
+    await ligne.save();
+    return res.json({
+      cle,
+      zoneCode,
+      zoneType,
+      qte: qteApres,
+      ligneAjustee: ligne._id,
+      modifie: true,
+    });
   }
 
   // Lignes du couple (article, gisement). `zoneType` vide doit retrouver les

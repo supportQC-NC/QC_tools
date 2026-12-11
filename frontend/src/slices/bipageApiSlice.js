@@ -285,10 +285,12 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
     // des écarts ») : la différence est appliquée à la ligne la plus récente
     // du couple article × gisement, avec la traçabilité d'une correction.
     setEcartQteZone: builder.mutation({
-      query: ({ entrepriseId, cle, zoneCode, zoneType, qte }) => ({
+      // `ligneId` (12/12/2026, feuille sans fusion) : cible UNE LigneBipage
+      // précise — sans lui le serveur retombe sur l'ancien total par couple.
+      query: ({ entrepriseId, cle, zoneCode, zoneType, qte, ligneId }) => ({
         url: `${BASE}/${entrepriseId}/ecarts/qte`,
         method: "PUT",
-        body: { cle, zoneCode, zoneType, qte },
+        body: { cle, zoneCode, zoneType, qte, ligneId },
       }),
       invalidatesTags: (r, e, arg) =>
         tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),

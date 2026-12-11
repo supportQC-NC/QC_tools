@@ -585,14 +585,15 @@ export const construireClasseurEcarts = async ({
 /**
  * Classeur Excel BRUT de la feuille d'écarts (demande client du 09/12/2026) :
  * les MÊMES articles que la feuille groupée (mêmes filtres, même calcul), mais
- * à plat — UNE LIGNE PAR ARTICLE ET PAR GISEMENT bipé, sans cellule fusionnée,
- * sans bandeau de groupe ni sous-total, avec autofiltre sur les entêtes :
- * l'utilisateur trie et filtre lui-même dans Excel.
+ * à plat — UNE LIGNE PAR LIGNE BIPÉE (12/12/2026 : plus aucune fusion, même un
+ * article bipé deux fois dans le même rayon sort en deux lignes), sans cellule
+ * fusionnée, sans bandeau de groupe ni sous-total, avec autofiltre sur les
+ * entêtes : l'utilisateur trie et filtre lui-même dans Excel.
  *
- * QTÉ = quantité bipée dans CE gisement ; QTÉ TOTALE = toutes zones
+ * QTÉ = quantité de CETTE ligne de bipage ; QTÉ TOTALE = toutes lignes
  * confondues. STOCK, DIFF et DIFF (XPF) sont ceux de l'ARTICLE, répétés sur
  * chacune de ses lignes (le stock ERP n'existe pas par gisement) : sommer DIFF
- * dans Excel compterait donc un article multi-gisements plusieurs fois — la
+ * dans Excel compterait donc un article multi-lignes plusieurs fois — la
  * colonne QTÉ TOTALE est là pour lever l'ambiguïté. Un article du périmètre
  * jamais bipé (périmètre « stock complet », liste de NART) sort en une ligne
  * sans gisement.
@@ -614,8 +615,9 @@ export const construireClasseurEcartsBrut = async ({
   const avecLive = rows.some((r) => r.stockLive !== undefined);
   const COLONNES = [
     // OCCURRENCES = nombre de lignes de l'article sur CE classeur (= nombre de
-    // gisements où il a été bipé, 1 sinon), répété sur chacune : trié sur une
-    // autre colonne, chaque ligne dit toujours « cet article existe N fois ».
+    // lignes bipées, zones ET répétitions dans un même rayon confondues, 1
+    // sinon), répété sur chacune : trié sur une autre colonne, chaque ligne
+    // dit toujours « cet article existe N fois ».
     { key: "occurrences", header: "OCCURRENCES", width: 13 },
     { key: "nart", header: "NART", width: 12 },
     { key: "att", header: "ATT", width: 7 },
@@ -633,6 +635,10 @@ export const construireClasseurEcartsBrut = async ({
     { key: "diff", header: "DIFF", width: 10 },
     { key: "diffval", header: "DIFF (XPF)", width: 16 },
     { key: "gisement", header: "GISEMENT", width: 12 },
+    // Libellé du rayon (dictionnaire des rayons, demande client 12/12/2026) :
+    // le code seul n'évoque rien au contrôleur. Fourni par l'appelant sur
+    // zonesBipees[].libelle — vide si inconnu, la colonne reste.
+    { key: "rayon", header: "RAYON", width: 26 },
     { key: "emplacement", header: "EMPLACEMENT", width: 13 },
     { key: "ctl", header: "QTÉ CONTRÔLÉE", width: 16 },
   ];
@@ -729,6 +735,7 @@ export const construireClasseurEcartsBrut = async ({
       vc.numFmt = numFmt;
       vc.font = { color: fontColor(r.diffval) };
       row.getCell(col("gisement")).value = z ? z.code : "";
+      row.getCell(col("rayon")).value = z ? z.libelle || "" : "";
       row.getCell(col("emplacement")).value = z ? z.type : "";
       rownum++;
     }

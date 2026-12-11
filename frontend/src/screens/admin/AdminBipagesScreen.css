@@ -1057,6 +1057,13 @@
   font-size: 12px;
 }
 
+/* Libellé du rayon à côté de son code (12/12/2026) : lisible mais discret —
+   le code reste le repère principal, le libellé lève l'ambiguïté. */
+.ecart-zone-rayon {
+  color: var(--text-muted, #9aa3b2);
+  font-style: italic;
+}
+
 .admin-bipages .ecart-zone-qte {
   max-width: 90px;
   text-align: right;
