@@ -1054,6 +1054,22 @@ const AdminBipagesScreen = () => {
     [zonesMeta, type],
   );
 
+  // Nombre d'ARTICLES DISTINCTS bipés par code de zone (13/12/2026, demande
+  // client — même repère que le dropdown de l'import « comptage sans
+  // collecteur » : la cohérence se voit d'un coup d'œil). Suit le filtre
+  // d'emplacement : sans filtre, les paires d'un même code se cumulent.
+  // null = backend pas encore déployé (nbArticles absent) → rien d'affiché.
+  const nbArticlesParZone = useMemo(() => {
+    const meta = zonesMeta || [];
+    if (!meta.some((z) => z.nbArticles !== undefined)) return null;
+    const m = new Map();
+    for (const z of meta) {
+      if (type && z.type !== type) continue;
+      m.set(z.code, (m.get(z.code) || 0) + (Number(z.nbArticles) || 0));
+    }
+    return m;
+  }, [zonesMeta, type]);
+
   const onTypeChange = (e) => {
     setType(e.target.value);
     setZone(""); // une zone choisie peut ne plus appartenir au nouveau type
@@ -1976,6 +1992,13 @@ const AdminBipagesScreen = () => {
               {zoneOptions.map((z) => (
                 <option key={z} value={z}>
                   {codesVerifies.get(z) ? `✓ ${z}` : z}
+                  {/* Articles distincts bipés dans la zone : la cohérence se
+                      voit avant même de filtrer (13/12/2026). */}
+                  {nbArticlesParZone
+                    ? nbArticlesParZone.get(z)
+                      ? ` · ${nbArticlesParZone.get(z)} art.`
+                      : " · aucun bipage"
+                    : ""}
                 </option>
               ))}
             </select>

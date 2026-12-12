@@ -276,21 +276,64 @@ const buildZonesMeta = async (session, entreprise = null) => {
     if (typeByCode[z.code] === undefined) typeByCode[z.code] = z.type || "";
   });
 
+  // `nbArticles` = articles DISTINCTS bipés dans la zone (13/12/2026, demande
+  // client — même compteur que le dropdown de l'import « comptage sans
+  // collecteur ») : clé article = NART trimé, repli eanArticle, comme la
+  // feuille d'écarts. Deux étages de $group : (zone, type, article) puis
+  // (zone, type).
   const pairs = await LigneBipage.aggregate([
     { $match: { session: session._id } },
-    { $group: { _id: { code: "$zoneCode", type: "$zoneType" } } },
+    {
+      $project: {
+        zoneCode: 1,
+        zoneType: 1,
+        art: {
+          $toUpper: {
+            $let: {
+              vars: {
+                nartTrim: { $trim: { input: { $ifNull: ["$nart", ""] } } },
+              },
+              in: {
+                $cond: [
+                  { $gt: [{ $strLenCP: "$$nartTrim" }, 0] },
+                  "$$nartTrim",
+                  { $trim: { input: { $ifNull: ["$eanArticle", ""] } } },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+    { $group: { _id: { code: "$zoneCode", type: "$zoneType", art: "$art" } } },
+    {
+      $group: {
+        _id: { code: "$_id.code", type: "$_id.type" },
+        nbArticles: { $sum: 1 },
+      },
+    },
   ]);
 
   const seen = new Set();
+  const parCle = new Map();
   const zonesMeta = [];
   for (const p of pairs) {
     const code = p._id.code || "";
     if (!code) continue;
     const type = p._id.type || typeByCode[code] || "";
     const key = `${code} ${type}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      // Deux paires brutes repliées sur la même (code, type) — anciennes
+      // lignes sans type : les compteurs s'ADDITIONNENT (approché : des
+      // articles communs aux deux paires compteraient double, cas marginal).
+      const existante = parCle.get(key);
+      if (existante) existante.nbArticles += p.nbArticles || 0;
+      continue;
+    }
     seen.add(key);
-    zonesMeta.push({ code, type });
+    const entree = { code, type, nbArticles: p.nbArticles || 0 };
+    parCle.set(key, entree);
+    zonesMeta.push(entree);
   }
   // + les zones du SNAPSHOT de la session, même SANS ligne bipée
   // (24/11/2026) : une zone ajoutée à la main avec un type inédit
@@ -305,7 +348,8 @@ const buildZonesMeta = async (session, entreprise = null) => {
     const key = `${code} ${type}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    zonesMeta.push({ code, type });
+    // Zone du snapshot sans aucune ligne : rien n'y a été bipé.
+    zonesMeta.push({ code, type, nbArticles: 0 });
   }
   zonesMeta.sort(
     (a, b) =>
