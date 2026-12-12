@@ -101,11 +101,6 @@ const ImportComptageZone = ({
   // proforma.
   const [emplacement, setEmplacement] = useState("");
   const [zoneKey, setZoneKey] = useState("");
-  // Filtre « sans les gisements GISMx » (demande client du 01/12/2026) :
-  // masque les codes qui ne viennent QUE de la fiche article (colonne GISMx de
-  // l'ERP, souvent polluée) — ne restent que les rayons du dictionnaire et les
-  // fiches de zone de l'inventaire.
-  const [sansGismx, setSansGismx] = useState(false);
   const [mode, setMode] = useState("inventaire");
   const [showProformas, setShowProformas] = useState(false);
   const [editionFiltre, setEditionFiltre] = useState(false);
@@ -151,13 +146,17 @@ const ImportComptageZone = ({
     );
   const zonesEmplacement = useMemo(() => {
     if (!emplacement) return [];
+    // `bipesParZone` (13/12/2026) : nb d'articles DISTINCTS déjà bipés dans
+    // chaque zone de cet emplacement sur l'inventaire actif — renvoyé par le
+    // serveur avec la liste. Absent (backend pas encore déployé) : on
+    // n'affiche rien plutôt qu'un faux « aucun bipage ».
+    const bipes = gisementsData?.bipesParZone || null;
     const parCode = new Map();
+    // Le serveur ne renvoie plus que le DICTIONNAIRE DES RAYONS (demande
+    // client du 13/12/2026 — plus jamais les gisements GISMx des fiches
+    // articles, l'ancien filtre à cocher est devenu la règle) ; `nbArticles`
+    // reste le compteur ERP du code.
     for (const g of gisementsData?.gisements || []) {
-      // Filtre actif : on écarte les codes qui ne viennent QUE de la fiche
-      // article (GISMx). Ceux que le dictionnaire connaît aussi restent, et
-      // les fiches de zone de la session sont ajoutées juste après, quoi
-      // qu'il arrive.
-      if (sansGismx && g.depuisArticles && !g.depuisDictionnaire) continue;
       parCode.set(g.code.toUpperCase(), {
         code: g.code,
         type: emplacement,
@@ -181,25 +180,29 @@ const ImportComptageZone = ({
         parCode.set(cle, { code: z.code, type: emplacement, libelle: z.libelle || "" });
       }
     }
+    // Nombre d'articles déjà bipés (null = information indisponible).
+    if (bipes) {
+      for (const [cle, e] of parCode) e.nbBipes = bipes[cle] || 0;
+    }
     const liste = [...parCode.values()].sort((a, b) =>
       a.code.localeCompare(b.code, "fr", { numeric: true }),
     );
     // Emplacement SANS AUCUN gisement : une entrée « tout l'emplacement », pour
     // qu'il reste comptable EN BLOC par proforma. C'était le cas des entrepôts
-    // S3/S4/S5 (un entrepôt peut n'avoir aucun gisement dans la fiche
-    // article) ; la règle vaut maintenant pour tout emplacement déclaré, le
-    // type de zone étant libre.
-    // ⚠️ Pas quand le filtre GISMx vient de vider la liste : proposer « tout
-    // l'emplacement » laisserait croire qu'il n'y a rien d'autre à compter.
-    if (liste.length === 0 && !gisementsLoading && !sansGismx) {
+    // S3/S4/S5 ; la règle vaut pour tout emplacement déclaré, le type de zone
+    // étant libre.
+    if (liste.length === 0 && !gisementsLoading) {
       liste.push({
         code: emplacement,
         type: emplacement,
         libelle: "tout l'emplacement",
+        ...(bipes
+          ? { nbBipes: bipes[emplacement.toUpperCase()] || 0 }
+          : {}),
       });
     }
     return liste;
-  }, [emplacement, gisementsData, gisementsLoading, zones, sansGismx]);
+  }, [emplacement, gisementsData, gisementsLoading, zones]);
 
   const zoneChoisie = useMemo(
     () => zonesEmplacement.find((z) => cleZone(z) === zoneKey) || null,
@@ -290,30 +293,17 @@ const ImportComptageZone = ({
                 {zonesEmplacement.map((z) => (
                   <option key={cleZone(z)} value={cleZone(z)}>
                     {libelleZone(z)}
-                    {z.nbArticles ? ` · ${z.nbArticles} art.` : ""}
+                    {z.nbArticles ? ` · ${z.nbArticles} art. ERP` : ""}
+                    {/* Déjà compté sur l'inventaire actif (13/12/2026) :
+                        « aucun bipage » dit qu'il reste tout à compter. */}
+                    {z.nbBipes === undefined
+                      ? ""
+                      : z.nbBipes > 0
+                        ? ` · ${z.nbBipes} bipé${z.nbBipes > 1 ? "s" : ""}`
+                        : " · aucun bipage"}
                   </option>
                 ))}
               </select>
-            </label>
-
-            {/* Filtre de provenance : écarte les codes qui ne viennent QUE de
-                la colonne GISMx des fiches articles (souvent polluée) —
-                restent le dictionnaire des rayons et les fiches de zone. */}
-            <label
-              className="icz-filtre-gism"
-              title="Masquer les gisements qui ne viennent que des fiches articles (colonne GISMx de l'ERP) : ne garder que les rayons du dictionnaire des rayons et les fiches de zone de l'inventaire."
-            >
-              <input
-                type="checkbox"
-                checked={sansGismx}
-                onChange={(e) => {
-                  setSansGismx(e.target.checked);
-                  // La zone choisie peut disparaître avec le filtre : on
-                  // repart d'une sélection vide, c'est prévisible.
-                  setZoneKey("");
-                }}
-              />
-              Sans les gisements des fiches articles (GISMx)
             </label>
 
             <label className="icz-field">

@@ -861,22 +861,22 @@ const CHAMP_GISM_PAR_EMPLACEMENT = {
 
 /**
  * @desc    GISEMENTS D'UN EMPLACEMENT : les codes proposés à l'import d'un
- *          comptage sans collecteur, de DEUX sources fusionnées par code —
- *            1. la FICHE ARTICLE, quand l'emplacement correspond à une colonne
- *               GISMx (GISM1 pour MAGASIN, GISM2 pour DOCK, GISM3/4/5 pour un
- *               emplacement nommé S3/S4/S5), avec le nombre d'articles ;
- *            2. le DICTIONNAIRE DES RAYONS de la société, qui apporte le
- *               libellé et les rayons d'un emplacement LIBRE (RESERVE, QUAI,
- *               SAV…), lesquels n'ont aucune colonne GISMx dans l'ERP.
+ *          comptage sans collecteur.
  *
- *          ⚠️ Un emplacement sans colonne GISMx n'est plus une erreur 400 :
- *          depuis que le type de zone est libre (12/11/2026), les écrans ne
- *          proposent plus les dépôts S1..S5 de l'ERP mais les emplacements
- *          réellement déclarés, et refuser ceux-là rendait leur comptage
- *          impossible.
+ *          ⚠️ LA LISTE NE VIENT PLUS DES FICHES ARTICLES (demande client du
+ *          13/12/2026, qui pérennise l'ancien filtre « sans les gisements
+ *          GISMx » en le rendant permanent) : la colonne GISMx de l'ERP est
+ *          trop polluée pour servir de référentiel. Seuls font foi le
+ *          DICTIONNAIRE DES RAYONS de la société et — côté écran — les fiches
+ *          de zone de l'inventaire en cours. La fiche article ne sert plus
+ *          qu'à ENRICHIR les codes retenus de leur nombre d'articles ERP
+ *          (quand l'emplacement correspond à une colonne GISMx : GISM1 pour
+ *          MAGASIN, GISM2 pour DOCK, GISM3/4/5 pour S3/S4/S5), et
+ *          `bipesParZone` dit ce qui a DÉJÀ été compté sur l'inventaire actif.
  *
- *          Reste indépendant du bipage : un gisement jamais bipé, voire inconnu
- *          des fiches de zone, reste sélectionnable.
+ *          Un emplacement sans colonne GISMx n'est pas une erreur : depuis que
+ *          le type de zone est libre (12/11/2026), les emplacements déclarés
+ *          (RESERVE, QUAI, SAV…) se comptent aussi.
  * @route   GET /api/bipages/:entrepriseId/gisements-emplacement?emplacement=MAGASIN
  * @access  Private (module inventaire ou bipage, read)
  */
@@ -891,28 +891,10 @@ const getGisementsEmplacement = asyncHandler(async (req, res) => {
 
   const parCode = new Map();
 
-  // 1 — fiche article (seulement si l'emplacement a une colonne GISMx).
-  if (champ) {
-    await articleCacheService.preload(entreprise).catch(() => {});
-    const acache = await articleCacheService.getArticles(entreprise);
-
-    // Un gisement « réel » contient au moins un alphanumérique ASCII (écarte
-    // les remplissages DOS « ÄÄÄÄÄÄ » présents dans GISM3-5).
-    for (const rec of acache.records) {
-      const brut = String(rec[champ] || "").trim();
-      if (!/[A-Za-z0-9]/.test(brut)) continue;
-      const cle = brut.toUpperCase();
-      const cur = parCode.get(cle) || { code: brut, nbArticles: 0, libelle: "" };
-      cur.nbArticles += 1;
-      // Provenance (01/12/2026) : l'écran d'import propose un filtre « sans
-      // les gisements GISMx » — il lui faut savoir d'où vient chaque code.
-      cur.depuisArticles = true;
-      parCode.set(cle, cur);
-    }
-  }
-
-  // 2 — dictionnaire des rayons (index caché : clé « CODE|EMPLACEMENT »).
-  // Best-effort : un partage injoignable ne doit pas vider la liste.
+  // 1 — dictionnaire des rayons (index caché : clé « CODE|EMPLACEMENT »).
+  // C'est LA source de la liste. Best-effort : un partage injoignable ne doit
+  // pas vider la liste (les fiches de zone de la session sont ajoutées côté
+  // écran quoi qu'il arrive).
   try {
     const { index } = await buildIndexRayons(entreprise);
     for (const [cle, valeur] of index) {
@@ -930,11 +912,78 @@ const getGisementsEmplacement = asyncHandler(async (req, res) => {
     console.error("[bipage] gisements dictionnaire:", e.message);
   }
 
+  // 2 — fiche article : SEULEMENT le compteur d'articles ERP des codes déjà
+  // retenus — plus AUCUNE entrée créée depuis GISMx (voir le bloc de doc).
+  if (champ && parCode.size) {
+    await articleCacheService.preload(entreprise).catch(() => {});
+    const acache = await articleCacheService.getArticles(entreprise);
+    for (const rec of acache.records) {
+      const brut = String(rec[champ] || "").trim();
+      if (!/[A-Za-z0-9]/.test(brut)) continue;
+      const cur = parCode.get(brut.toUpperCase());
+      if (cur) cur.nbArticles += 1;
+    }
+  }
+
   const gisements = [...parCode.values()].sort((a, b) =>
     a.code.localeCompare(b.code, "fr", { numeric: true }),
   );
 
-  res.json({ emplacement: empl, champ, gisements });
+  // 3 — DÉJÀ BIPÉ sur l'INVENTAIRE ACTIF (demande client du 13/12/2026) :
+  // le dropdown de l'import « comptage sans collecteur » affichait le nombre
+  // d'articles de l'ERP, mais pas ce qui a DÉJÀ été compté — l'utilisateur
+  // veut voir d'un coup d'œil les gisements encore vierges (« aucun bipage »).
+  // `bipesParZone` = { CODE (majuscules) : nb d'ARTICLES DISTINCTS bipés dans
+  // cette zone, toutes provenances confondues } pour l'emplacement demandé.
+  // Clé article = NART résolu, repli code scanné — même convention que la
+  // feuille d'écarts. Sans inventaire actif, l'objet reste vide (= aucun
+  // bipage partout), ce qui est la vérité.
+  const bipesParZone = {};
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  }).select("_id");
+  if (session) {
+    const brut = await LigneBipage.aggregate([
+      { $match: { session: session._id } },
+      {
+        $project: {
+          zoneCode: 1,
+          zoneType: 1,
+          art: {
+            $toUpper: {
+              $let: {
+                vars: {
+                  nartTrim: { $trim: { input: { $ifNull: ["$nart", ""] } } },
+                },
+                in: {
+                  $cond: [
+                    { $gt: [{ $strLenCP: "$$nartTrim" }, 0] },
+                    "$$nartTrim",
+                    { $trim: { input: { $ifNull: ["$eanArticle", ""] } } },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+      { $group: { _id: { z: "$zoneCode", t: "$zoneType", a: "$art" } } },
+      { $group: { _id: { z: "$_id.z", t: "$_id.t" }, nb: { $sum: 1 } } },
+    ]);
+    for (const r of brut) {
+      // Même normalisation d'emplacement que le reste de la route — mais une
+      // ligne SANS type ne doit pas retomber sur le défaut MAGASIN de
+      // normEmplacement : elle ne se rattache à aucun emplacement précis.
+      const typeBrut = String(r._id.t || "").trim();
+      if (!typeBrut || normEmplacement(typeBrut) !== empl) continue;
+      const cle = String(r._id.z || "").trim().toUpperCase();
+      if (!cle) continue;
+      bipesParZone[cle] = (bipesParZone[cle] || 0) + r.nb;
+    }
+  }
+
+  res.json({ emplacement: empl, champ, gisements, bipesParZone });
 });
 
 const genererDatIntegration = asyncHandler(async (req, res) => {
