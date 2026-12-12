@@ -18,6 +18,7 @@ import {
   getContexteControle,
   resoudreArticleControle,
   ajouterLigneControle,
+  ajouterLignesControle,
   modifierLigneControle,
   supprimerLigneControle,
   ficheViergeControle,
@@ -164,6 +165,9 @@ router.post("/:entrepriseId/import-excel", protect, canWriteImport, checkEntrepr
 router.get("/:entrepriseId/controle-contexte", protect, canRead, checkEntrepriseAccess, getContexteControle);
 router.get("/:entrepriseId/resoudre-article", protect, canRead, checkEntrepriseAccess, resoudreArticleControle);
 router.post("/:entrepriseId/ligne-controle", protect, canWrite, checkEntrepriseAccess, ajouterLigneControle);
+// Ajout de PLUSIEURS bipages de contrôle d'un coup (13/12/2026) — mêmes
+// règles que l'unitaire, lignes invalides renvoyées sans jeter le lot.
+router.post("/:entrepriseId/lignes-controle", protect, canWrite, checkEntrepriseAccess, ajouterLignesControle);
 // Correction / suppression d'un ajout de contrôle saisi par erreur — réservées
 // aux lignes « source: controle » (PAS de marquage « corrigée » : voir le
 // contrôleur).

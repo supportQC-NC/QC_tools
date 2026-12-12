@@ -26,6 +26,7 @@ import {
   useGetBipagesQuery,
   useLazyResoudreArticleControleQuery,
   useAjouterLigneControleMutation,
+  useAjouterLignesControleMutation,
   useModifierLigneControleMutation,
   useSupprimerLigneControleMutation,
 } from "../../slices/bipageApiSlice";
@@ -39,6 +40,31 @@ const fmtQte = (n) =>
         Number(n),
       )
     : "—";
+
+// Parse du mode d'ajout MULTI (13/12/2026) : une ligne de texte par article,
+// « CODE / qté » (NART ou gencode). Séparateurs acceptés entre code et
+// quantité : « / », « ; », tabulation ou espace(s) — PAS la virgule, réservée
+// aux quantités décimales (« 2,5 », articles au mètre). Quantité 0 refusée
+// (le négatif reste permis, convention des déductions). Mêmes règles que
+// l'ajout multi du Détail des bipages — ne pas les faire diverger.
+const parserLignesMulti = (texte) => {
+  const valides = [];
+  const erreurs = [];
+  String(texte || "")
+    .split(/\r?\n/)
+    .forEach((brute, i) => {
+      const l = brute.trim();
+      if (!l) return;
+      const m = /^([^\s/;]+)\s*[/;\s]\s*(-?\d+(?:[.,]\d+)?)$/.exec(l);
+      const qte = m ? Number(m[2].replace(",", ".")) : NaN;
+      if (!m || !Number.isFinite(qte) || qte === 0) {
+        erreurs.push({ ligne: i + 1, texte: l });
+        return;
+      }
+      valides.push({ code: m[1], qte });
+    });
+  return { valides, erreurs };
+};
 
 const AdminAjoutControleInventaireScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
@@ -107,6 +133,29 @@ const AdminAjoutControleInventaireScreen = () => {
   const [modifierLigne, { isLoading: modifEnCours }] =
     useModifierLigneControleMutation();
   const [supprimerLigne] = useSupprimerLigneControleMutation();
+  // Ajout MULTI (13/12/2026, demande client) : plusieurs articles saisis dans
+  // une modale et validés d'un coup — plus rapide que la rafale unitaire.
+  const [ajouterLignes, { isLoading: ajoutMultiEnCours }] =
+    useAjouterLignesControleMutation();
+  const [multiOuvert, setMultiOuvert] = useState(false);
+
+  const validerMulti = async ({ zoneType, zoneCode: zc, observation: obs, lignes }) => {
+    setMsg(null);
+    try {
+      const r = await ajouterLignes({
+        entrepriseId: selectedEntreprise,
+        body: { zoneType, zoneCode: zc, observation: obs, lignes },
+      }).unwrap();
+      setMultiOuvert(false);
+      setMsg({ type: "ok", text: r?.message || "Bipages ajoutés." });
+    } catch (err) {
+      // La modale RESTE ouverte : le collage n'est pas perdu, on corrige.
+      setMsg({
+        type: "err",
+        text: err?.data?.message || "Ajout du lot impossible.",
+      });
+    }
+  };
 
   const viderFormulaire = () => {
     setCode("");
@@ -475,6 +524,18 @@ const AdminAjoutControleInventaireScreen = () => {
                     ? "Ajout…"
                     : "Ajouter le bipage"}
               </button>
+              {/* Ajout MULTI (13/12/2026) : plusieurs articles d'un coup —
+                  masqué pendant une modification, qui est unitaire. */}
+              {!edition && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setMultiOuvert(true)}
+                  title="Saisir plusieurs articles (une ligne « CODE / quantité » par article) et tout valider d'un coup"
+                >
+                  <HiPlus /> Plusieurs articles…
+                </button>
+              )}
               {msg && (
                 <span className={`acinv-msg acinv-msg-${msg.type}`}>
                   {msg.text}
@@ -482,6 +543,18 @@ const AdminAjoutControleInventaireScreen = () => {
               )}
             </div>
           </form>
+
+          {multiOuvert && (
+            <ModaleAjoutMulti
+              types={types}
+              zones={contexte?.zones || []}
+              emplacementInitial={emplacement}
+              zoneInitiale={zoneCode}
+              enCours={ajoutMultiEnCours}
+              onFermer={() => setMultiOuvert(false)}
+              onValider={validerMulti}
+            />
+          )}
 
           <div className="acinv-recap">
             <h2>
@@ -566,6 +639,168 @@ const AdminAjoutControleInventaireScreen = () => {
           </div>
         </>
       )}
+    </div>
+  );
+};
+
+// ───────────────────────────────────────────────────────────────────────────
+//  MODALE « Plusieurs articles » (13/12/2026, demande client) : une ligne de
+//  texte par article « CODE / quantité » (NART ou gencode — collage depuis la
+//  fiche papier ou un tableur accepté), emplacement obligatoire, zone
+//  facultative (→ pseudo-zone CONTROLE), observation COMMUNE au lot. Le
+//  bouton reste BLOQUÉ tant qu'une ligne est illisible : rien ne part à
+//  moitié — même convention que l'ajout multi du Détail des bipages.
+// ───────────────────────────────────────────────────────────────────────────
+
+const ModaleAjoutMulti = ({
+  types,
+  zones,
+  emplacementInitial,
+  zoneInitiale,
+  enCours,
+  onFermer,
+  onValider,
+}) => {
+  const [emplacement, setEmplacement] = useState(emplacementInitial || "");
+  const [zoneCode, setZoneCode] = useState(zoneInitiale || "");
+  const [observation, setObservation] = useState("");
+  const [texte, setTexte] = useState("");
+  const texteRef = useRef(null);
+  useEffect(() => {
+    texteRef.current?.focus();
+  }, []);
+
+  const zonesEmplacement = zones.filter((z) => z.type === emplacement);
+  const { valides, erreurs } = parserLignesMulti(texte);
+  const pret =
+    !!emplacement && valides.length > 0 && erreurs.length === 0 && !enCours;
+
+  return (
+    <div className="acinv-overlay" onClick={onFermer}>
+      <div className="acinv-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="acinv-modal-head">
+          <h2>
+            <HiPlus /> Plusieurs bipages de contrôle d'un coup
+          </h2>
+          <button className="btn-icon" onClick={onFermer} title="Fermer">
+            <HiX />
+          </button>
+        </div>
+
+        <div className="acinv-grid">
+          <label className="acinv-field">
+            <span>Emplacement *</span>
+            <select
+              value={emplacement}
+              onChange={(e) => {
+                setEmplacement(e.target.value);
+                setZoneCode("");
+              }}
+            >
+              <option value="">— Emplacement —</option>
+              {types.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="acinv-field">
+            <span>Zone (facultatif)</span>
+            <select
+              value={zoneCode}
+              disabled={!emplacement}
+              onChange={(e) => setZoneCode(e.target.value)}
+            >
+              <option value="">— Sans zone (CONTROLE) —</option>
+              {zonesEmplacement.map((z) => (
+                <option key={`${z.code}|${z.type}`} value={z.code}>
+                  {z.code}
+                  {z.libelle ? ` — ${z.libelle}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="acinv-field acinv-field-obs">
+            <span>Observation commune (facultatif)</span>
+            <input
+              type="text"
+              value={observation}
+              onChange={(e) => setObservation(e.target.value)}
+              placeholder="Appliquée à toutes les lignes du lot…"
+            />
+          </label>
+        </div>
+
+        <label className="acinv-field acinv-multi-texte">
+          <span>
+            Un article par ligne : <b>CODE / quantité</b> (NART ou gencode —
+            séparateur « / », « ; » ou espace ; décimales à la virgule)
+          </span>
+          <textarea
+            ref={texteRef}
+            rows={10}
+            value={texte}
+            onChange={(e) => setTexte(e.target.value)}
+            placeholder={"3223430141205 / 2\n781172 ; 1,5\n100245 3"}
+            spellCheck={false}
+          />
+        </label>
+
+        <div className="acinv-multi-etat">
+          <span>
+            {valides.length} article{valides.length > 1 ? "s" : ""} prêt
+            {valides.length > 1 ? "s" : ""}
+            {erreurs.length > 0 && (
+              <span className="acinv-multi-erreurs">
+                {" "}
+                · {erreurs.length} ligne{erreurs.length > 1 ? "s" : ""}{" "}
+                illisible{erreurs.length > 1 ? "s" : ""} :{" "}
+                {erreurs
+                  .slice(0, 5)
+                  .map((e) => `l.${e.ligne} « ${e.texte} »`)
+                  .join(", ")}
+                {erreurs.length > 5 ? ", …" : ""}
+              </span>
+            )}
+          </span>
+        </div>
+
+        <div className="acinv-modal-actions">
+          <button type="button" className="btn-secondary" onClick={onFermer}>
+            <HiX /> Annuler
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!pret}
+            onClick={() =>
+              onValider({
+                zoneType: emplacement,
+                zoneCode,
+                observation: observation.trim(),
+                lignes: valides,
+              })
+            }
+            title={
+              !emplacement
+                ? "Choisissez un emplacement"
+                : erreurs.length
+                  ? "Corrigez d'abord les lignes illisibles"
+                  : !valides.length
+                    ? "Saisissez au moins une ligne « CODE / quantité »"
+                    : `Créer les ${valides.length} bipage(s) de contrôle`
+            }
+          >
+            <HiPlus />{" "}
+            {enCours
+              ? "Ajout du lot…"
+              : `Tout ajouter (${valides.length})`}
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

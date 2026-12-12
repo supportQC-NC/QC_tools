@@ -197,6 +197,18 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
     }),
 
+    // Ajout de PLUSIEURS bipages de contrôle d'un coup (13/12/2026) — une
+    // ligne « CODE / qté » par article, mêmes règles que l'unitaire.
+    ajouterLignesControle: builder.mutation({
+      query: ({ entrepriseId, body }) => ({
+        url: `${BASE}/${entrepriseId}/lignes-controle`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (r, e, arg) =>
+        tagsBipage(arg.entrepriseId, "LISTE", "ECARTS", "STATS"),
+    }),
+
     // Correction d'un ajout de contrôle saisi par erreur (code re-résolu,
     // zone/emplacement/quantité/observation) — lignes « controle » seulement,
     // sans marquage « corrigée ».
@@ -510,6 +522,7 @@ export const {
   useGetContexteControleQuery,
   useLazyResoudreArticleControleQuery,
   useAjouterLigneControleMutation,
+  useAjouterLignesControleMutation,
   useModifierLigneControleMutation,
   useSupprimerLigneControleMutation,
   useRecommencerZoneMutation,

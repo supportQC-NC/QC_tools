@@ -2683,6 +2683,150 @@ const ajouterLigneControle = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    Ajout de PLUSIEURS bipages de contrôle d'un coup (13/12/2026,
+ *          demande client — « plus rapide pour les saisies ») : une ligne de
+ *          texte par article « CODE / qté » côté écran, validées EN UN LOT.
+ *          Mêmes règles que l'ajout unitaire : code NART OU gencode (résolu
+ *          par resoudreArticleActif, renvois GENDOUBL suivis), emplacement
+ *          obligatoire, zone FACULTATIVE (sans zone → pseudo-zone CONTROLE),
+ *          quantité ≠ 0 (négatif permis), observation COMMUNE au lot. Les
+ *          lignes invalides sortent en `erreurs` sans jeter le lot — même
+ *          convention que l'ajout multi du Détail des bipages.
+ * @route   POST /api/bipages/:entrepriseId/lignes-controle
+ * @body    { zoneType, zoneCode?, observation?, lignes: [{code, qte}] }
+ * @access  Private (module bipage, write)
+ */
+const ajouterLignesControle = asyncHandler(async (req, res) => {
+  const entreprise = req.entreprise;
+  const session = await InventaireZoneSession.findOne({
+    entreprise: entreprise._id,
+    statut: "actif",
+  });
+  if (!session) {
+    res.status(400);
+    throw new Error("Aucun inventaire actif.");
+  }
+
+  const zoneType = String(req.body.zoneType || "").trim();
+  let zoneCode = String(req.body.zoneCode || "").trim();
+  const observation = String(req.body.observation || "").trim();
+  if (!zoneType) {
+    res.status(400);
+    throw new Error("Emplacement obligatoire.");
+  }
+  if (!zoneCode) {
+    zoneCode = ZONE_CONTROLE;
+  } else if (zoneCode !== ZONE_CONTROLE) {
+    const zone = (session.zones || []).find(
+      (z) => z.code === zoneCode && String(z.type || "").trim() === zoneType,
+    );
+    if (!zone) {
+      res.status(400);
+      throw new Error(
+        `Zone ${zoneCode} (${zoneType}) absente de cet inventaire.`,
+      );
+    }
+  }
+
+  const brut = Array.isArray(req.body.lignes) ? req.body.lignes : [];
+  if (!brut.length) {
+    res.status(400);
+    throw new Error("Aucune ligne à ajouter.");
+  }
+  if (brut.length > LIGNES_MANUELLES_MAX) {
+    res.status(400);
+    throw new Error(
+      `${brut.length} lignes : maximum ${LIGNES_MANUELLES_MAX} par ajout — découpez en plusieurs lots.`,
+    );
+  }
+
+  // Validation ligne à ligne : les invalides sortent en erreurs (numérotées
+  // comme la saisie), les valides sont créées.
+  const valides = [];
+  const erreurs = [];
+  brut.forEach((l, i) => {
+    const code = String(l?.code || "").trim();
+    const qte = Number(l?.qte);
+    if (!code) {
+      erreurs.push({ ligne: i + 1, code: "", message: "code manquant" });
+    } else if (!Number.isFinite(qte) || qte === 0) {
+      // 0 refusé ; le négatif reste permis (convention des déductions).
+      erreurs.push({ ligne: i + 1, code, message: "quantité invalide" });
+    } else {
+      valides.push({ code, qte });
+    }
+  });
+  if (!valides.length) {
+    res.status(400);
+    throw new Error(
+      `Aucune ligne valide (${erreurs.length} en erreur : ${erreurs
+        .slice(0, 5)
+        .map((e) => `l.${e.ligne} ${e.message}`)
+        .join(", ")}${erreurs.length > 5 ? "…" : ""}).`,
+    );
+  }
+
+  // Les lignes se rangent à la suite de celles de la zone (pseudo-zone
+  // comprise), dans l'ordre saisi.
+  const derniere = await LigneBipage.findOne({
+    session: session._id,
+    zoneCode,
+    zoneType,
+  })
+    .sort({ ordre: -1 })
+    .select("ordre")
+    .lean();
+  let ordre = Number(derniere?.ordre) || 0;
+
+  const agentNom = nomUtilisateur(req.user);
+  const docs = [];
+  let nonTrouves = 0;
+  for (const l of valides) {
+    // Même résolution que l'ajout unitaire : NART ou gencode, zéros de tête
+    // tolérés, renvois GENDOUBL suivis vers la fiche active.
+    // eslint-disable-next-line no-await-in-loop
+    const { record } = await resoudreArticleActif(entreprise, l.code);
+    if (!record) nonTrouves += 1;
+    ordre += 1;
+    docs.push({
+      entreprise: entreprise._id,
+      session: session._id,
+      datFileName: "",
+      zoneCode,
+      zoneType,
+      ordre,
+      // La saisie brute tient lieu de « code bipé », comme l'ajout unitaire.
+      eanArticle: l.code,
+      codeScanne: l.code,
+      qteScan: l.qte,
+      nart: record ? String(record.NART || "").trim() : "",
+      observation,
+      designation: record
+        ? (record.DESIGN || "").trim()
+        : "Article non trouvé",
+      gencod: record ? (record.GENCOD || "").trim() : "",
+      stock: record ? articleCacheService.calculateStockTotal(record) : null,
+      found: !!record,
+      source: "controle",
+      sourceRef: "",
+      agentNom,
+    });
+  }
+  await LigneBipage.insertMany(docs);
+
+  emitInventaireMaj(entreprise._id, "scan");
+  res.status(201).json({
+    message:
+      `${docs.length} bipage(s) de contrôle ajouté(s) dans ${zoneCode} (${zoneType})` +
+      `${nonTrouves ? `, dont ${nonTrouves} article(s) non trouvé(s)` : ""}` +
+      `${erreurs.length ? ` — ${erreurs.length} ligne(s) ignorée(s)` : ""}.`,
+    creees: docs.length,
+    nonTrouves,
+    erreurs,
+  });
+});
+
+/**
  * Charge une ligne d'AJOUT CONTRÔLE de la session active, ou lève l'erreur
  * adaptée. Les lignes des autres provenances (terrain, imports, ajout manuel
  * par zone) ne passent pas par ici : l'écran dédié ne corrige que les siennes.
@@ -4760,6 +4904,7 @@ export {
   getContexteControle,
   resoudreArticleControle,
   ajouterLigneControle,
+  ajouterLignesControle,
   modifierLigneControle,
   supprimerLigneControle,
   ficheViergeControle,

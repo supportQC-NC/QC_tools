@@ -416,3 +416,73 @@
     justify-content: center;
   }
 }
+
+/* ── Modale « Plusieurs articles » (13/12/2026) ─────────────────────────────
+   Ajout MULTI : plusieurs bipages de contrôle validés d'un coup. Styles
+   AUTOSUFFISANTS (un composant lazy ne compte jamais sur le CSS d'un autre
+   écran). */
+.acinv-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh 16px 16px;
+  z-index: 1000;
+}
+
+.acinv-modal {
+  width: min(680px, 100%);
+  max-height: 86vh;
+  overflow: auto;
+  background: var(--bg-secondary, #16161f);
+  border: 1px solid var(--border, #2c2c3a);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.acinv-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acinv-modal-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.acinv-multi-texte textarea {
+  padding: 8px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: "Consolas", "Menlo", monospace;
+  resize: vertical;
+  min-height: 160px;
+}
+
+.acinv-multi-etat {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.acinv-multi-erreurs {
+  color: #f87171;
+}
+
+.acinv-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
