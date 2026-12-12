@@ -151,6 +151,7 @@ export const PATH_MODULE_MAP = [
   { path: "/admin/inventaires", key: "inventaire" },
   { path: "/admin/zones", key: "inventaire" },
   { path: "/admin/inventaire-progression", key: "inventaire" },
+  { path: "/admin/zones-sans-bipage", key: "inventaire" },
   { path: "/admin/inventaire-dashboard", key: "inventaire" },
   { path: "/admin/zones-retouchees", key: "inventaire" },
   { path: "/admin/ecarts-zones", key: "inventaire" },

@@ -179,6 +179,13 @@ export const moduleMenuStructure = [
         icon: HiChartBar,
       },
       {
+        // Zones actives sans AUCUNE ligne de bipage : la liste de ce qu'il
+        // reste à compter (jamais bipé, ni collecteur, ni import, ni manuel).
+        label: "Zones sans bipage",
+        path: "/admin/zones-sans-bipage",
+        icon: HiClipboardList,
+      },
+      {
         label: "Détail des bipages",
         path: "/admin/bipages",
         icon: HiClipboardList,

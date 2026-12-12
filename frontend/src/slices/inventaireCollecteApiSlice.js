@@ -50,6 +50,21 @@ export const inventaireCollecteApiSlice = apiSlice.injectEndpoints({
       providesTags: (r, e, arg) => tagSuivi(arg?.entrepriseId),
     }),
 
+    // ─── Zones sans aucun bipage ─────────────────────────────────────────
+    // Zones ACTIVES (snapshot, non neutralisées) qui n'ont aucune ligne de
+    // bipage — ce qu'il reste à compter. Scopé par société comme le reste.
+    getZonesSansBipage: builder.query({
+      query: ({ entrepriseId, session, type, search }) => ({
+        url: `${BASE}/zones-sans-bipage/${entrepriseId}`,
+        params: {
+          ...(session && { session }),
+          ...(type && { type }),
+          ...(search && { search }),
+        },
+      }),
+      providesTags: (r, e, arg) => tagZone(arg?.entrepriseId),
+    }),
+
     // ─── Agents de l'inventaire ──────────────────────────────────────────
     // Une ligne par personne ayant travaillé sur l'inventaire : zones bipées
     // au collecteur ET coupons détachables rapportés.
@@ -153,6 +168,7 @@ export const {
   useGetRecapZonesQuery,
   useGetRecapZonesResumeQuery,
   useGetSuiviBipageQuery,
+  useGetZonesSansBipageQuery,
   useGetAgentsInventaireQuery,
   useUpdateObservationBipageMutation,
   useSetMiseAZeroBipageMutation,

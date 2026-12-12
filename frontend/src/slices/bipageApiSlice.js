@@ -16,7 +16,7 @@ const tagsBipage = (entrepriseId, ...facettes) =>
 /** URL d'export CSV (relative à BASE_URL). Inclut zone, type et recherches. */
 export const getBipagesCsvUrl = (
   entrepriseId,
-  { zone, type, search, nart, gencod, marque, verif } = {},
+  { zone, type, search, nart, gencod, marque, verif, pointrouge } = {},
 ) => {
   const params = new URLSearchParams();
   if (zone) params.set("zone", zone);
@@ -26,6 +26,8 @@ export const getBipagesCsvUrl = (
   // l'écran, qui reste accepté côté serveur.
   if (nart) params.set("nart", nart);
   if (gencod) params.set("gencod", gencod);
+  // Audit point rouge négatif (magasin).
+  if (pointrouge) params.set("pointrouge", "1");
   // L'export suit le filtre affiché : exporter « tout » depuis un écran filtré
   // sur les lignes corrigées serait un piège.
   if (marque) params.set("marque", marque);
@@ -48,6 +50,7 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         marque,
         surstock,
         verif,
+        pointrouge,
       }) => {
         const params = new URLSearchParams();
         if (zone) params.set("zone", zone);
@@ -59,6 +62,8 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         if (marque) params.set("marque", marque);
         // Sur-comptage : somme bipée par article > stock théorique.
         if (surstock) params.set("surstock", "1");
+        // Audit point rouge négatif (magasin) + bipages d'origine même NART.
+        if (pointrouge) params.set("pointrouge", "1");
         // Vérification contrôle : non = zones à vérifier, oui = vérifiées.
         if (verif) params.set("verif", verif);
         const qs = params.toString();

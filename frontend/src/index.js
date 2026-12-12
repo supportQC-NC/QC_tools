@@ -87,6 +87,7 @@ const AdminDetectionDoublonsScreen = chargerEcran(() => import("./screens/admin/
 const AdminVerificationPointRougeScreen = chargerEcran(() => import("./screens/admin/AdminVerificationPointRougeScreen"));
 const AdminInventaireBilansScreen = chargerEcran(() => import("./screens/admin/AdminInventaireBilansScreen"));
 const AdminZonesRetoucheesScreen = chargerEcran(() => import("./screens/admin/AdminZonesRetoucheesScreen"));
+const AdminZonesSansBipageScreen = chargerEcran(() => import("./screens/admin/AdminZonesSansBipageScreen"));
 const AdminEcartsZonesScreen = chargerEcran(() => import("./screens/admin/AdminEcartsZonesScreen"));
 const AdminReapprosScreen = chargerEcran(() => import("./screens/admin/AdminReapproScreen"));
 const AdminReapproMecalacScreen = chargerEcran(() => import("./screens/admin/AdminReapproMecalacScreen"));
@@ -474,6 +475,11 @@ const router = createBrowserRouter(
         <Route
           path="/admin/inventaire-progression"
           element={<AdminInventaireProgressionScreen />}
+        />
+        {/* Zones actives sans aucune ligne de bipage (reste à compter). */}
+        <Route
+          path="/admin/zones-sans-bipage"
+          element={<AdminZonesSansBipageScreen />}
         />
         {/* Tableau de bord de l'inventaire en cours : recoupe les stats
             existantes, n'ajoute aucun agrégat serveur. */}

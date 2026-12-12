@@ -15,6 +15,7 @@ import {
   getRecapZonePdf,
   deleteCollecte,
   getSuiviBipage,
+  getZonesSansBipage,
   getAgentsInventaire,
   updateObservationCollecte,
   supprimerBipageCollecte,
@@ -55,6 +56,15 @@ router
     checkEntrepriseAccess,
     checkModuleAccess("inventaire", "read"),
     getSuiviBipage,
+  );
+// Zones ACTIVES sans aucune ligne de bipage (diagnostic « reste à faire »).
+router
+  .route("/zones-sans-bipage/:entrepriseId")
+  .get(
+    protect,
+    checkEntrepriseAccess,
+    checkModuleAccess("inventaire", "read"),
+    getZonesSansBipage,
   );
 // Agents de l'inventaire (écran dédié) : synthèse par personne, collecteur +
 // coupons détachables réunis.

@@ -22,6 +22,7 @@ import {
   referenceImportsZone,
 } from "../services/ficheControleService.js";
 import { fmtQteDat } from "../utils/qteDat.js";
+import { variantesNart } from "../utils/codeBarres.js";
 import { emitInventaireMaj } from "../socket/inventaireEvents.js";
 import { ecrireFicheAjoutControleVierge } from "../services/ficheAjoutControleService.js";
 import { ZipArchive } from "archiver";
@@ -167,6 +168,53 @@ const buildFilter = (session, query) => {
   if (clauses.length === 1) Object.assign(filter, clauses[0]);
   else if (clauses.length > 1) filter.$and = clauses;
 
+  return filter;
+};
+
+/**
+ * AUDIT POINT ROUGE (12/12/2026) : restreint un filtre de lignes bipées aux
+ * bipages MAGASIN qui intéressent le diagnostic des deltas négatifs du module
+ * vérification point rouge :
+ *   (A) les lignes de vérification NÉGATIVES (le point rouge « scotch fait
+ *       foi » qui retire des unités) ;
+ *   (B) tout ce qui a été bipé AVANT pour les MÊMES NART, hors vérification
+ *       (les comptages d'origine que le point rouge corrige).
+ * MAGASIN est imposé (demande client). La correspondance NART suit les
+ * écritures équivalentes (« 12345 » / « 012345 », variantesNart) pour ne pas
+ * rater un bipage d'origine à cause du padding. Composé en $and avec le filtre
+ * existant (recherche NART/GENCODE conservée).
+ */
+const appliquerFiltrePointRouge = async (filter, session) => {
+  filter.zoneType = "MAGASIN";
+  const vneg = await LigneBipage.find({
+    session: session._id,
+    zoneType: "MAGASIN",
+    source: "verification",
+    qteScan: { $lt: 0 },
+  })
+    .select("nart eanArticle")
+    .lean();
+  const variants = new Set();
+  for (const l of vneg) {
+    const base = String(l.nart || l.eanArticle || "").trim();
+    if (base) for (const v of variantesNart(base)) variants.add(v);
+  }
+  const liste = [...variants];
+  const prClause = {
+    $or: [
+      { source: "verification", qteScan: { $lt: 0 } },
+      ...(liste.length
+        ? [
+            {
+              source: { $ne: "verification" },
+              $or: [{ nart: { $in: liste } }, { eanArticle: { $in: liste } }],
+            },
+          ]
+        : []),
+    ],
+  };
+  if (Array.isArray(filter.$and)) filter.$and.push(prClause);
+  else filter.$and = [prClause];
   return filter;
 };
 
@@ -430,6 +478,11 @@ const getBipages = asyncHandler(async (req, res) => {
   await backfillZoneType(session);
 
   const filter = buildFilter(session, req.query);
+
+  // AUDIT POINT ROUGE (?pointrouge=1, 12/12/2026) : voir appliquerFiltrePointRouge.
+  if (req.query.pointrouge === "1")
+    await appliquerFiltrePointRouge(filter, session);
+
   // Tri Mongo large (il borne le limit), puis remise dans l'ordre des fiches.
   // `.select()` : seuls les champs consommés par l'écran, le tri des fiches et
   // le résumé de correction — les ~30 champs complets doublaient la réponse.
@@ -2658,6 +2711,9 @@ const exportCsv = asyncHandler(async (req, res) => {
   await backfillZoneType(session);
 
   const filter = buildFilter(session, req.query);
+  // Le CSV suit le même filtre « audit point rouge » que la liste.
+  if (req.query.pointrouge === "1")
+    await appliquerFiltrePointRouge(filter, session);
   let lignes = await LigneBipage.find(filter)
     .sort({ zoneType: 1, zoneCode: 1, datFileName: 1, ordre: 1 })
     .lean();

@@ -429,6 +429,10 @@ const AdminBipagesScreen = () => {
   const [marque, setMarque] = useState("");
   // Sur-comptage : somme bipée par article (toutes zones) > stock théorique.
   const [surstock, setSurstock] = useState(false);
+  // AUDIT POINT ROUGE (12/12/2026) : isole, parmi les bipages MAGASIN, les
+  // lignes de vérification point rouge NÉGATIVES et les bipages d'origine des
+  // mêmes NART — pour diagnostiquer les deltas négatifs du module vérification.
+  const [pointrouge, setPointrouge] = useState(false);
   // VÉRIFICATION CONTRÔLE (01/12/2026) : étape manuelle qui suit le contrôle,
   // sans code-barres. "" (tout) | non (à vérifier) | oui (vérifiées) — le mode
   // « À vérifier » purge le tableau des zones déjà marquées.
@@ -608,6 +612,7 @@ const AdminBipagesScreen = () => {
         marque,
         surstock: surstock ? "1" : "",
         verif,
+        pointrouge: pointrouge ? "1" : "",
       },
       {
         skip: !selectedEntreprise,
@@ -1304,6 +1309,7 @@ const AdminBipagesScreen = () => {
         gencod: searchGencod,
         marque,
         verif,
+        pointrouge: pointrouge ? "1" : "",
       })}`;
       const res = await fetch(url, { credentials: "include" });
       if (!res.ok) throw new Error(`Export échoué (${res.status})`);
@@ -1894,6 +1900,24 @@ const AdminBipagesScreen = () => {
               Qté bipée &gt; stock
             </label>
 
+            {/* AUDIT POINT ROUGE (12/12/2026) : lignes de vérification point
+                rouge NÉGATIVES + bipages d'origine des mêmes NART, en MAGASIN.
+                Cocher force l'emplacement MAGASIN (le serveur l'impose aussi). */}
+            <label
+              className="surstock-filtre"
+              title="Diagnostic : parmi les bipages MAGASIN, isole les points rouges NÉGATIFS (deltas du module vérification) et tout ce qui a été bipé avant pour les mêmes NART"
+            >
+              <input
+                type="checkbox"
+                checked={pointrouge}
+                onChange={(e) => {
+                  setPointrouge(e.target.checked);
+                  if (e.target.checked) setType("MAGASIN");
+                }}
+              />
+              Point rouge négatif (magasin)
+            </label>
+
             {/* Recherche SÉPARÉE NART / GENCODE (12/12/2026, demande client) :
                 deux champs empilés — remplis tous les deux, ils se cumulent. */}
             <div className="search-col">
@@ -1979,6 +2003,7 @@ const AdminBipagesScreen = () => {
             verif ||
             marque ||
             surstock ||
+            pointrouge ||
             searchNart ||
             searchGencod) && (
             <div className="filtres-actifs">
@@ -2013,6 +2038,11 @@ const AdminBipagesScreen = () => {
                   Qté bipée &gt; stock
                 </ChipFiltre>
               )}
+              {pointrouge && (
+                <ChipFiltre onRetirer={() => setPointrouge(false)}>
+                  Point rouge négatif (magasin)
+                </ChipFiltre>
+              )}
               {searchNart && (
                 <ChipFiltre
                   onRetirer={() => {
@@ -2042,6 +2072,7 @@ const AdminBipagesScreen = () => {
                   setVerif("");
                   setMarque("");
                   setSurstock(false);
+                  setPointrouge(false);
                   setSearchNart("");
                   setSearchNartInput("");
                   setSearchGencod("");

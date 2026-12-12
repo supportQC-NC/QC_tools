@@ -3425,6 +3425,130 @@ const nomUtilisateur = (u) => {
 };
 
 /**
+ * @desc    ZONES SANS AUCUN BIPAGE (12/12/2026) : les zones ACTIVES d'un
+ *          inventaire (présentes au snapshot de la session, NON neutralisées)
+ *          qui n'ont AUCUNE ligne de bipage — jamais comptées, ni au
+ *          collecteur, ni par import, ni à la main. Diagnostic « qu'est-ce
+ *          qu'il reste à faire ».
+ *
+ *          « Aucune ligne de bipage » = aucune `LigneBipage` sur le couple
+ *          (zoneCode, zoneType) de la session. Une zone dont un bipage est
+ *          OUVERT mais pas encore déposé (pas de LigneBipage) remonte donc
+ *          ici, mais avec le drapeau `bipageEnCours` pour ne pas la confondre
+ *          avec une zone vraiment vierge.
+ * @route   GET /api/inventaires-collecte/zones-sans-bipage/:entrepriseId
+ * @query   session=active|<id> · type=<emplacement> · search=
+ * @access  Private (module inventaire, read)
+ */
+const getZonesSansBipage = asyncHandler(async (req, res) => {
+  const { entrepriseId } = req.params;
+  const { session: sessionFiltre = "active", type = "", search = "" } =
+    req.query;
+
+  const entreprise = await Entreprise.findById(entrepriseId);
+  if (!entreprise) {
+    res.status(404);
+    throw new Error("Entreprise non trouvée");
+  }
+
+  // Session de référence : l'active par défaut, ou une session précise.
+  let session = null;
+  if (sessionFiltre && sessionFiltre !== "active") {
+    session = await InventaireZoneSession.findOne({
+      _id: sessionFiltre,
+      entreprise: entreprise._id,
+    }).lean();
+  } else {
+    session = await InventaireZoneSession.findOne({
+      entreprise: entreprise._id,
+      statut: "actif",
+    }).lean();
+  }
+  if (!session) {
+    return res.json({
+      active: false,
+      session: null,
+      total: 0,
+      totalSansBipage: 0,
+      zones: [],
+    });
+  }
+
+  const norm = (v) => String(v || "").trim();
+  const cle = (code, t) => `${norm(code)}|${norm(t)}`;
+
+  // Couples (zoneCode, zoneType) qui portent AU MOINS une LigneBipage dans la
+  // session — toutes provenances confondues (collecteur, import proforma /
+  // Excel, ajout manuel, contrôle, vérification point rouge) : « aucune ligne
+  // de bipage » veut dire aucune, quelle qu'en soit l'origine.
+  const avecLignes = await LigneBipage.aggregate([
+    { $match: { session: session._id } },
+    { $group: { _id: { c: "$zoneCode", t: "$zoneType" } } },
+  ]);
+  const bipees = new Set(avecLignes.map((r) => cle(r._id.c, r._id.t)));
+
+  // Zones avec un bipage collecteur OUVERT (déposé → LigneBipage ; en cours →
+  // pas encore de ligne) : on les remonte quand même, mais signalées.
+  const collectesOuvertes = await InventaireCollecte.aggregate([
+    {
+      $match: {
+        session: session._id,
+        status: "en_cours",
+        annulee: { $ne: true },
+      },
+    },
+    { $group: { _id: { c: "$zoneCode", t: "$zoneType" } } },
+  ]);
+  const enCours = new Set(collectesOuvertes.map((r) => cle(r._id.c, r._id.t)));
+
+  const rxSearch = search
+    ? new RegExp(escapeRegex(norm(search)), "i")
+    : null;
+
+  // Zones ACTIVES du snapshot = non neutralisées. On garde celles SANS ligne.
+  const zonesActives = (session.zones || []).filter((z) => !z.neutralisee);
+  let zones = zonesActives
+    .filter((z) => !bipees.has(cle(z.code, z.type)))
+    .filter((z) => (type ? norm(z.type) === norm(type) : true))
+    .filter((z) =>
+      rxSearch ? rxSearch.test(z.code || "") || rxSearch.test(z.libelle || "") : true,
+    )
+    .map((z) => ({
+      code: z.code,
+      type: z.type || "",
+      libelle: z.libelle || "",
+      // État des phases (coupons détachables) : une zone « sans ligne » peut
+      // tout de même avoir un coupon papillonnage/bipage/contrôle scanné.
+      papillonnage: !!z.papillonnage?.fait,
+      bipage: !!z.bipage?.fait,
+      controle: !!z.controle?.fait,
+      // Bipage collecteur ouvert mais pas encore déposé.
+      bipageEnCours: enCours.has(cle(z.code, z.type)),
+    }))
+    .sort(
+      (a, b) =>
+        norm(a.type).localeCompare(norm(b.type), "fr") ||
+        a.code.localeCompare(b.code, "fr", { numeric: true }),
+    );
+
+  // Emplacements présents parmi les zones actives (pour le filtre de l'écran).
+  const types = [
+    ...new Set(zonesActives.map((z) => norm(z.type)).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b, "fr"));
+
+  res.json({
+    active: true,
+    session: { _id: session._id, nom: session.nom, statut: session.statut },
+    // Total des zones actives (dénominateur) et nb sans aucun bipage.
+    total: zonesActives.length,
+    totalSansBipage: zonesActives.filter((z) => !bipees.has(cle(z.code, z.type)))
+      .length,
+    types,
+    zones,
+  });
+});
+
+/**
  * @desc    Suivi des bipages : qui a bipé quelle zone, quand, combien de temps,
  *          et l'observation laissée par l'agent ou par le suivi.
  * @route   GET /api/inventaires-collecte/suivi-bipage/:entrepriseId
@@ -4313,6 +4437,7 @@ export {
   getSessionActive,
   createCollecte,
   getSuiviBipage,
+  getZonesSansBipage,
   supprimerBipageCollecte,
   setMiseAZeroCollecte,
   getLignesBipageCollecte,
