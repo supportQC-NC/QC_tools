@@ -764,10 +764,14 @@ const AdminBipagesScreen = () => {
     skip: !selectedEntreprise,
   });
   // Valeurs des filtres « par fiche article » (groupes + gisements du fichier
-  // articles) : chargées quand le mode écarts est ouvert, cachées 10 min.
+  // articles) : chargées dès que le panneau Réglages est OUVERT ou que le
+  // mode écarts est actif — ⚠️ pas seulement en mode écarts : les réglages
+  // servent aussi aux exports PDF/Excel sans passer par « Calcul des
+  // écarts » (constaté en prod le 13/12/2026 : dropdowns vides, seuls
+  // « Tous les groupes / gisements » affichés). Cache 10 min.
   const { data: filtresArticles } = useGetFiltresArticlesEcartsQuery(
     selectedEntreprise,
-    { skip: !selectedEntreprise || !modeEcarts },
+    { skip: !selectedEntreprise || !(modeEcarts || reglagesOuverts) },
   );
   useEffect(() => {
     // Changement de société : un regroupement artplus qui n'existe plus
