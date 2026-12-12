@@ -54,6 +54,18 @@ const FILTRES_ORIGINE = [
   { cle: "imports", label: "Imports (proforma / Excel)" },
 ];
 
+// Normalisation de recherche (13/12/2026) : minuscules SANS ACCENTS —
+// « electricite » trouve « Électricité », comme la recherche de la sidebar.
+const normTexte = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+
+// Valeur sentinelle du filtre d'emplacement pour les fiches SANS type (zones
+// historiques) : une chaîne vide voudrait dire « pas de filtre ».
+const SANS_TYPE = "__SANS__";
+
 // Fiche RÉÉDITÉE : marque « RÉÉDITION (n) - AJOUT » (ajout de bipage) OU
 // impression auto sautée (mise à 0 / suppression sans complément — pas de
 // marque dans le titre, mais pas d'impression automatique non plus).
@@ -134,6 +146,9 @@ const AdminFichesControleScreen = () => {
   // client du 30/10/2026. Filtrage local : la liste est déjà en mémoire.
   const [recherche, setRecherche] = useState("");
   const [filtreOrigine, setFiltreOrigine] = useState("");
+  // Filtre par EMPLACEMENT (DOCK / MAGASIN / …, 13/12/2026, demande client) :
+  // chips construites sur les types réellement présents dans les fiches.
+  const [filtreEmplacement, setFiltreEmplacement] = useState("");
   // Ne montrer que les fiches RÉÉDITÉES (ajout de bipage, mise à 0,
   // suppression) — elles ne sortent plus automatiquement sur l'imprimante
   // (demande client du 02/12/2026) : c'est ICI qu'on les retrouve toutes.
@@ -156,25 +171,58 @@ const AdminFichesControleScreen = () => {
     [fiches],
   );
 
+  // Emplacements présents dans les fiches (type + compteur) : alimente les
+  // chips DOCK / MAGASIN / … — jamais de liste en dur, les types viennent des
+  // fiches elles-mêmes (une société peut déclarer RESERVE, QUAI, MECALAC…).
+  const emplacementsFiches = useMemo(() => {
+    const parType = new Map();
+    for (const f of fiches) {
+      const t = String(f.zoneType || "").trim() || SANS_TYPE;
+      parType.set(t, (parType.get(t) || 0) + 1);
+    }
+    return [...parType.entries()]
+      .map(([type, nb]) => ({ type, nb }))
+      .sort((a, b) =>
+        (a.type === SANS_TYPE ? "zzz" : a.type).localeCompare(
+          b.type === SANS_TYPE ? "zzz" : b.type,
+          "fr",
+        ),
+      );
+  }, [fiches]);
+
   const fichesVisibles = useMemo(() => {
     let liste = fiches;
     if (filtreOrigine) {
       liste = liste.filter((f) => origineFiche(f) === filtreOrigine);
     }
+    if (filtreEmplacement) {
+      liste = liste.filter(
+        (f) =>
+          (String(f.zoneType || "").trim() || SANS_TYPE) === filtreEmplacement,
+      );
+    }
     if (filtreReedition) {
       liste = liste.filter(estReedition);
     }
-    const mots = recherche.toLowerCase().split(/\s+/).filter(Boolean);
+    // Recherche multi-mots SANS ACCENTS (13/12/2026) : tous les mots saisis
+    // doivent être présents, dans n'importe quel champ affiché — zone,
+    // libellé, emplacement, référence du fichier, proforma (n°, client,
+    // observation) et date de la fiche (« 12/12 » retrouve les fiches du
+    // jour).
+    const mots = normTexte(recherche).split(/\s+/).filter(Boolean);
     if (mots.length) {
       liste = liste.filter((f) => {
         const p = f.proforma || {};
-        const txt =
-          `${f.zoneCode} ${f.zoneLibelle} ${f.zoneType} ${f.datFileName} ${p.tiers ?? ""} ${p.nomClient ?? ""} ${p.observation ?? ""}`.toLowerCase();
+        const txt = normTexte(
+          `${f.zoneCode} ${f.zoneLibelle} ${f.zoneType} ${f.datFileName} ` +
+            `${p.tiers ?? ""} ${p.nomClient ?? ""} ${p.observation ?? ""} ` +
+            `${f.date ? new Date(f.date).toLocaleDateString("fr-FR") : ""}`,
+        );
         return mots.every((m) => txt.includes(m));
       });
     }
     return liste;
-  }, [fiches, filtreOrigine, filtreReedition, recherche]);
+  }, [fiches, filtreOrigine, filtreEmplacement, filtreReedition, recherche]);
 
   const aImprimer = useMemo(
     () => fichesVisibles.filter((f) => !f.printed),
@@ -428,16 +476,27 @@ const AdminFichesControleScreen = () => {
             </button>
           </div>
 
-          {/* ── Recherche + filtre d'origine ── */}
+          {/* ── Recherche + filtres origine / emplacement ── */}
           <div className="fiches-filtres">
             <div className="fiches-recherche">
               <HiSearch />
               <input
                 type="search"
-                placeholder="Rechercher une zone, un libellé, un n° de proforma…"
+                placeholder="Rechercher : zone, libellé, emplacement, n° proforma, client, fichier, date… (accents ignorés)"
                 value={recherche}
                 onChange={(e) => setRecherche(e.target.value)}
+                title="Tous les mots saisis doivent être présents — accents et majuscules ignorés. Exemples : « a_1 dock », « 735 », « 12/12/2026 »."
               />
+              {recherche && (
+                <button
+                  type="button"
+                  className="fiches-recherche-effacer"
+                  onClick={() => setRecherche("")}
+                  title="Effacer la recherche"
+                >
+                  ✕
+                </button>
+              )}
             </div>
             <div className="fiches-chips">
               {FILTRES_ORIGINE.map((fo) => (
@@ -454,6 +513,35 @@ const AdminFichesControleScreen = () => {
               {/* (le filtre « Ajouts / rééditions » est devenu le KPI
                   cliquable « rééditions » ci-dessus — Lot 3) */}
             </div>
+            {/* Filtre par EMPLACEMENT (13/12/2026, demande client) : une chip
+                par type présent dans les fiches (DOCK, MAGASIN, …), compteur
+                inclus — cliquer filtre, re-cliquer retire. Masqué quand les
+                fiches ne portent qu'un seul emplacement. */}
+            {emplacementsFiches.length > 1 && (
+              <div className="fiches-chips fiches-chips-empl">
+                <button
+                  type="button"
+                  className={`fiches-chip ${!filtreEmplacement ? "on" : ""}`}
+                  onClick={() => setFiltreEmplacement("")}
+                >
+                  Tous emplacements
+                </button>
+                {emplacementsFiches.map(({ type, nb }) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={`fiches-chip ${
+                      filtreEmplacement === type ? "on" : ""
+                    }`}
+                    onClick={() =>
+                      setFiltreEmplacement((cur) => (cur === type ? "" : type))
+                    }
+                  >
+                    {type === SANS_TYPE ? "Sans emplacement" : type} ({nb})
+                  </button>
+                ))}
+              </div>
+            )}
             <span className="fiches-compteur">
               {fichesOnglet.length} fiche{fichesOnglet.length > 1 ? "s" : ""}{" "}
               affichée{fichesOnglet.length > 1 ? "s" : ""}

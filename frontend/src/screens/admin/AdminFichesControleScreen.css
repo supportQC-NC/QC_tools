@@ -648,10 +648,32 @@ button.fiches-kpi.actif {
   width: 100%;
 }
 
+/* Croix d'effacement de la recherche (13/12/2026) : un vrai moteur de
+   recherche se vide d'un clic. */
+.fiches-recherche-effacer {
+  background: transparent;
+  border: none;
+  color: var(--admin-text-secondary);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.fiches-recherche-effacer:hover {
+  color: var(--admin-text);
+}
+
 .fiches-chips {
   display: flex;
   gap: 0.4rem;
   flex-wrap: wrap;
+}
+
+/* Rangée des chips d'EMPLACEMENT (13/12/2026) : sur sa propre ligne, pour ne
+   pas se mélanger aux chips d'origine. */
+.fiches-chips-empl {
+  flex-basis: 100%;
 }
 
 .fiches-chip {
