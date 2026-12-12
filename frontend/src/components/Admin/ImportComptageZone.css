@@ -616,6 +616,19 @@
 /* La case « sans les gisements GISMx » a été retirée le 13/12/2026 : son
    filtre est devenu la règle (la liste ne vient plus des fiches articles). */
 
+/* Couleur des gisements du dropdown selon leur état de bipage (13/12/2026) :
+   VERT = des articles déjà bipés, ROUGE = aucun bipage. Un <option> ne porte
+   que du texte : c'est la ligne entière qui prend la couleur (supporté par
+   Chrome/Edge desktop ; un navigateur qui l'ignore affiche le texte normal,
+   l'information écrite « N bipés / aucun bipage » reste). */
+.icz-select option.icz-opt-bipee {
+  color: #4ade80;
+}
+
+.icz-select option.icz-opt-vide {
+  color: #f87171;
+}
+
 /* Bouton SECONDAIRE des modales (13/12/2026, demande client) : « Ne pas
    imprimer » et « Retour » sortaient en .btn-icon — un lien gris qu'on ne
    lisait pas comme un bouton à côté du btn-primary. Même gabarit que le

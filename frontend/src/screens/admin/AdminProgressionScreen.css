@@ -779,6 +779,50 @@
   color: #c4b5fd;
 }
 
+/* ── Filtre par lettre d'allée (13/12/2026) ─────────────────────────────────
+   Une chip par première lettre de code (A B C…) avec son nombre de zones —
+   même famille visuelle que les chips de statut. */
+.zones-lettres {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.zone-lettre-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--prog-surface);
+  border: 1px solid var(--prog-ligne);
+  border-radius: 999px;
+  padding: 4px 11px;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.zone-lettre-chip b {
+  font-variant-numeric: tabular-nums;
+  color: var(--admin-text-muted, #8b8b9e);
+  font-weight: 600;
+}
+
+.zone-lettre-chip:hover {
+  border-color: #8b5cf6;
+}
+
+.zone-lettre-chip.actif {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.zone-lettre-chip.actif b {
+  color: #c4b5fd;
+}
+
 /* ── Tableau des zones ───────────────────────────────────────────────────── */
 .admin-prog-table-container {
   flex: 1;

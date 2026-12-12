@@ -66,6 +66,15 @@ const nomAgentPhase = (p) => {
     .join(", ");
 };
 
+// Première LETTRE du code de zone (A_1 → A, B22 → B, DOCK_DQ → D) ; « # »
+// pour un code qui ne commence pas par une lettre. Filtre « commençant
+// par » du tableau (13/12/2026) — volontairement plus simple que la notion
+// d'allée de la vérif point rouge (où DOCK_DQ est sa propre allée).
+const lettreDe = (code) => {
+  const c = String(code || "").trim().toUpperCase();
+  return /^[A-Z]/.test(c) ? c[0] : "#";
+};
+
 // Libellé de l'entrée « zones sans emplacement » du filtre. Valeur sentinelle :
 // une chaîne vide dans un <select> vaut « tous les emplacements ».
 const SANS_EMPLACEMENT = "__sans__";
@@ -204,6 +213,10 @@ const AdminInventaireProgressionScreen = () => {
   // l'avancement : pendant un inventaire on pilote une zone géographique à la
   // fois, et le pourcentage global ne dit rien de l'avancement du dock.
   const [emplacement, setEmplacement] = useState("");
+  // Filtre par LETTRE d'allée (13/12/2026, demande client) : ne montrer que
+  // les rayons commençant par A, B, C… — chips construites sur les codes
+  // réellement présents. "" = toutes les allées.
+  const [lettreFiltre, setLettreFiltre] = useState("");
   // Filtre par STATUT (08/12/2026) : la légende des pastilles devient
   // cliquable — un clic sur « À faire » ne montre que les zones à faire.
   // Affichage seulement, "" = tous.
@@ -377,6 +390,24 @@ const AdminInventaireProgressionScreen = () => {
     return c;
   }, [zonesEmplacement]);
 
+  // Lettres réellement présentes (périmètre = emplacement filtré), avec leur
+  // nombre de zones — alimente la rangée de chips A B C…
+  const lettresDisponibles = useMemo(() => {
+    const parLettre = new Map();
+    for (const z of zonesEmplacement) {
+      const l = lettreDe(z.code);
+      parLettre.set(l, (parLettre.get(l) || 0) + 1);
+    }
+    const liste = [...parLettre.entries()]
+      .map(([lettre, nb]) => ({ lettre, nb }))
+      .sort((a, b) => a.lettre.localeCompare(b.lettre, "fr"));
+    // La lettre filtrée reste affichée même sortie du périmètre (changement
+    // d'emplacement) : sans ça, impossible de retirer le filtre d'un clic.
+    if (lettreFiltre && !parLettre.has(lettreFiltre))
+      liste.push({ lettre: lettreFiltre, nb: 0 });
+    return liste;
+  }, [zonesEmplacement, lettreFiltre]);
+
   const filteredZones = useMemo(() => {
     const q = search.trim().toLowerCase();
     let lot = q
@@ -386,6 +417,8 @@ const AdminInventaireProgressionScreen = () => {
           ),
         )
       : zonesEmplacement;
+    if (lettreFiltre)
+      lot = lot.filter((z) => lettreDe(z.code) === lettreFiltre);
     if (statutFiltre) lot = lot.filter((z) => zoneStatut(z) === statutFiltre);
     // Tri par code À L'AFFICHAGE : une zone ajoutée après l'initialisation de
     // l'inventaire (fiche créée à la main) est AJOUTÉE EN FIN du tableau de la
@@ -399,7 +432,7 @@ const AdminInventaireProgressionScreen = () => {
         numeric: true,
       }),
     );
-  }, [zonesEmplacement, search, statutFiltre]);
+  }, [zonesEmplacement, search, statutFiltre, lettreFiltre]);
 
   // Avancement du PÉRIMÈTRE AFFICHÉ. Recalculé côté client sur les mêmes règles
   // que le serveur (une zone = 3 phases) : sans ça, filtrer sur le dock
@@ -1138,6 +1171,44 @@ const AdminInventaireProgressionScreen = () => {
               )}
             </span>
           </div>
+
+          {/* Filtre par LETTRE d'allée (13/12/2026, demande client) : une
+              chip par première lettre de code présente (avec son nombre de
+              zones) — cliquer ne garde que les rayons commençant par cette
+              lettre, re-cliquer retire le filtre. Suit le filtre
+              d'emplacement ; se cumule avec la recherche et le statut. */}
+          {lettresDisponibles.length > 1 && (
+            <div className="zones-lettres">
+              <button
+                type="button"
+                className={`zone-lettre-chip${!lettreFiltre ? " actif" : ""}`}
+                onClick={() => setLettreFiltre("")}
+                title="Toutes les allées"
+              >
+                Toutes
+              </button>
+              {lettresDisponibles.map(({ lettre, nb }) => (
+                <button
+                  key={lettre}
+                  type="button"
+                  className={`zone-lettre-chip${
+                    lettreFiltre === lettre ? " actif" : ""
+                  }`}
+                  onClick={() =>
+                    setLettreFiltre((cur) => (cur === lettre ? "" : lettre))
+                  }
+                  title={
+                    lettreFiltre === lettre
+                      ? "Retirer le filtre"
+                      : `Ne montrer que les rayons commençant par ${lettre} (${nb} zone${nb > 1 ? "s" : ""})`
+                  }
+                >
+                  {lettre}
+                  <b>{nb}</b>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Tableau zones */}
           <div className="admin-prog-table-container">

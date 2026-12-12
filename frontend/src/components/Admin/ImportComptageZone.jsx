@@ -369,7 +369,22 @@ const ImportComptageZone = ({
                         : "Aucun gisement pour cet emplacement"}
                 </option>
                 {zonesEmplacement.map((z) => (
-                  <option key={cleZone(z)} value={cleZone(z)}>
+                  /* Couleur = état du bipage (13/12/2026, demande client) :
+                     VERT quand la zone porte déjà des articles bipés, ROUGE
+                     quand « aucun bipage ». Un <option> ne se colore qu'en
+                     entier (texte brut), d'où la classe sur toute la ligne ;
+                     pas d'info bipage (backend pas déployé) → pas de couleur. */
+                  <option
+                    key={cleZone(z)}
+                    value={cleZone(z)}
+                    className={
+                      z.nbBipes === undefined
+                        ? ""
+                        : z.nbBipes > 0
+                          ? "icz-opt-bipee"
+                          : "icz-opt-vide"
+                    }
+                  >
                     {libelleZone(z)}
                     {z.nbArticles ? ` · ${z.nbArticles} art. ERP` : ""}
                     {/* Déjà compté sur l'inventaire actif (13/12/2026) :
