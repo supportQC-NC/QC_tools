@@ -504,10 +504,19 @@ const ordonnerCommeLesFiches = (lignes) => {
 
 const getBipages = asyncHandler(async (req, res) => {
   const entreprise = req.entreprise;
+  // ⚠️ SELECT de session (perf 13/12/2026) : le snapshot complet (452 zones
+  // chez QC, chacune avec libellé, 4 EAN et l'historique des phases) pèse
+  // lourd et était rechargé À CHAQUE GET — y compris chaque frappe de
+  // recherche — alors que ce handler n'utilise que les champs listés ici.
+  // Si un nouveau besoin lit un autre champ de session dans CE handler,
+  // L'AJOUTER AU SELECT, sinon il sortira undefined silencieusement.
   const session = await InventaireZoneSession.findOne({
     entreprise: entreprise._id,
     statut: "actif",
-  });
+  }).select(
+    "nom statut stockFige verificationsControle " +
+      "zones.code zones.type zones.neutralisee",
+  );
   if (!session) {
     return res.json({
       active: false,
@@ -525,6 +534,18 @@ const getBipages = asyncHandler(async (req, res) => {
   // AUDIT POINT ROUGE (?pointrouge=1, 12/12/2026) : voir appliquerFiltrePointRouge.
   if (req.query.pointrouge === "1")
     await appliquerFiltrePointRouge(filter, session);
+
+  // ── Travaux INDÉPENDANTS lancés EN PARALLÈLE de la requête principale
+  // (perf 13/12/2026 — mesuré en prod : chaque GET payait ~0,6-1,1 s en
+  // SÉRIE ; l'agrégation des zones et la photo de stock figé ne dépendent
+  // pas des lignes). Le résultat est enveloppé pour que l'erreur éventuelle
+  // ne devienne pas une « unhandled rejection » si le find principal jette
+  // d'abord : elle est relancée au moment du await correspondant.
+  const enveloppe = (p) =>
+    p.then((valeur) => ({ valeur })).catch((err) => ({ err }));
+  const promZonesMeta = enveloppe(buildZonesMeta(session, entreprise));
+  const promStockFige =
+    req.query.surstock === "1" ? enveloppe(chargerStockFige(session)) : null;
 
   // Tri Mongo large (il borne le limit), puis remise dans l'ordre des fiches.
   // `.select()` : seuls les champs consommés par l'écran, le tri des fiches et
@@ -586,7 +607,11 @@ const getBipages = asyncHandler(async (req, res) => {
     ]);
     const sommes = new Map(aggr.map((r) => [r._id, r.somme]));
 
-    const fige = await chargerStockFige(session);
+    // Photo de stock figé chargée EN PARALLÈLE depuis le début du GET (les
+    // blocs du snapshot peuvent porter 90 000 articles) — voir plus haut.
+    const resFige = await promStockFige;
+    if (resFige.err) throw resFige.err;
+    const fige = resFige.valeur;
     let acache = null;
     if (!fige) {
       await articleCacheService.preload(entreprise).catch(() => {});
@@ -609,19 +634,22 @@ const getBipages = asyncHandler(async (req, res) => {
     );
   }
 
-  // Rattrapage des lignes bipées AVANT l'ajout du champ `gencod` : on le
-  // résout depuis le cache articles pour l'affichage, sans réécrire en base
-  // (une lecture ne doit pas écrire). Les lignes créées depuis le portent.
-  await completerGencod(entreprise, lignes);
-
-  // Geste complet de la vérification point rouge (scotch, total trouvé,
-  // verdict, horodatage) sur les lignes qui en viennent.
-  await joindreJournalVerification(lignes);
+  // Rattrapage des lignes bipées AVANT l'ajout du champ `gencod` (résolution
+  // cache articles, sans réécrire en base) et geste complet de la vérification
+  // point rouge sur les lignes qui en viennent : deux enrichissements
+  // indépendants (champs disjoints), menés DE FRONT.
+  await Promise.all([
+    completerGencod(entreprise, lignes),
+    joindreJournalVerification(lignes),
+  ]);
 
   // Zone par zone, dans l'ordre du bipage — le même que celui des fiches PDF.
   lignes = ordonnerCommeLesFiches(lignes);
 
-  const { zonesMeta, types } = await buildZonesMeta(session, entreprise);
+  // Agrégation des zones lancée en parallèle au début du GET.
+  const resZones = await promZonesMeta;
+  if (resZones.err) throw resZones.err;
+  const { zonesMeta, types } = resZones.valeur;
 
   res.json({
     active: true,
@@ -1739,10 +1767,13 @@ const updateBipage = asyncHandler(async (req, res) => {
   // archivés restent en base — sans cette borne, un onglet resté ouvert sur
   // l'inventaire précédent pourrait corriger une ligne HISTORIQUE et fausser
   // la régénération des fiches archivées. Même garde que chargerLigneControle.
+  // `.select("_id")` (perf 13/12/2026) : seule la borne compte ici — recharger
+  // le snapshot complet (600+ zones) à CHAQUE correction pèse pour rien quand
+  // plusieurs utilisateurs corrigent en rafale.
   const session = await InventaireZoneSession.findOne({
     entreprise: entreprise._id,
     statut: "actif",
-  });
+  }).select("_id");
   if (!session) {
     res.status(400);
     throw new Error("Aucun inventaire actif.");

@@ -5,6 +5,7 @@ import React, {
   useRef,
   useMemo,
   useCallback,
+  startTransition,
 } from "react";
 import {
   HiClipboardList,
@@ -857,7 +858,16 @@ const AdminBipagesScreen = () => {
 
   const [lignes, setLignes] = useState([]);
   useEffect(() => {
-    setLignes(data?.lignes || []);
+    // Swap NON BLOQUANT (perf 13/12/2026, mesuré en prod) : remplacer les
+    // 5 000 lignes re-rend tout le tableau et gelait l'interface 1,4-2,4 s à
+    // chaque réponse serveur — et DEUX fois par changement de filtre (le
+    // cache s'affiche, puis le réseau resynchronise). startTransition rend ce
+    // re-rendu interruptible : la frappe, le défilement et les menus restent
+    // fluides pendant que React monte le nouveau tableau par tranches.
+    // Mêmes données, même ordre, aucun changement visuel.
+    startTransition(() => {
+      setLignes(data?.lignes || []);
+    });
     dirty.current = new Set();
   }, [data]);
   // Miroir de `lignes` lisible par des callbacks STABLES : `saveLine` ne doit
