@@ -1059,8 +1059,30 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     /* repère absent, la feuille reste utilisable */
   }
 
-  // Cumul par article. Clé = NART résolu, repli sur le code scanné : deux zones
-  // qui comptent le même article doivent s'additionner, pas se doubler.
+  // ⚠️ Le cache articles doit être chargé AVANT le cumul : la clé d'agrégation
+  // est le NART RÉSOLU (lookupNart), pas le NART brut de la ligne. Sans ça,
+  // « 12345 » et « 012345 » (l'ERP mélange les deux écritures du même C(6),
+  // cf. gencod-zeros-de-tete) formaient DEUX articles distincts sur la feuille,
+  // et `univers.get(cle)` retombait sur `undefined` dès qu'une écriture non
+  // canonique rencontrait sa fiche catalogue (clé réécrite en NART canonique).
+  await articleCacheService.preload(entreprise).catch(() => {});
+  const acache = await articleCacheService.getArticles(entreprise);
+
+  // NART canonique : la forme exacte du catalogue quand l'article y est
+  // (lookupNart tolère les zéros de tête), sinon le code brut majusculé —
+  // ainsi un code bipé inconnu du catalogue reste raccroché à lui-même.
+  const canonNart = (code) => {
+    const brut = String(code || "").trim().toUpperCase();
+    if (!brut) return "";
+    const idx = articleCacheService.lookupNart(acache, brut);
+    return idx !== undefined
+      ? String(acache.records[idx].NART || "").trim().toUpperCase()
+      : brut;
+  };
+
+  // Cumul par article. Clé = NART RÉSOLU, repli sur le code scanné : deux zones
+  // (ou deux écritures « 12345 » / « 012345 ») qui comptent le même article
+  // doivent s'additionner, pas se doubler.
   // ⚠️ PLUS AUCUNE FUSION dans le détail (demande client 12/12/2026, aligné
   // sur la fiche de contrôle) : `lignesBipees` garde UNE entrée PAR LigneBipage
   // — un article bipé deux fois dans le MÊME rayon sort en deux sous-lignes,
@@ -1068,8 +1090,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // l'article (`qte`) reste cumulé : l'écart se juge contre le stock.
   const compte = new Map();
   for (const l of lignes) {
-    const cle = String(l.nart || l.eanArticle || "").trim().toUpperCase();
-    if (!cle) continue;
+    const brut = String(l.nart || l.eanArticle || "").trim().toUpperCase();
+    if (!brut) continue;
+    const cle = canonNart(brut);
     const cur = compte.get(cle) || {
       qte: 0,
       design: "",
@@ -1116,9 +1139,6 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
     compte.set(cle, cur);
   }
-
-  await articleCacheService.preload(entreprise).catch(() => {});
-  const acache = await articleCacheService.getArticles(entreprise);
 
   // STOCK FIGÉ : quand une photo existe, le stock théorique vient d'elle et
   // non du DBF réel (qui bouge pendant l'inventaire). Les métadonnées article
@@ -1232,6 +1252,18 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     } else {
       for (const idx of acache.articlesEnStock)
         ajouterArticle(acache.records[idx]);
+      // ⚠️ `articlesEnStock` = stock total STRICTEMENT > 0 : les articles à
+      // stock NÉGATIF (ERP survendu, ex. −3) en sont absents et ne sortaient
+      // donc JAMAIS sur la feuille, même « stock complet » — alors que c'est un
+      // écart bien réel à contrôler (12/12/2026). On balaie le catalogue pour
+      // les rattraper (une passe, ~100 k fiches, périmètre déjà lourd).
+      for (let idx = 0; idx < acache.records.length; idx++) {
+        const rec = acache.records[idx];
+        const nartCle = String(rec.NART || "").trim().toUpperCase();
+        if (!nartCle || univers.has(nartCle)) continue;
+        if (articleCacheService.calculateStockTotal(rec) < 0)
+          ajouterArticle(rec);
+      }
     }
   }
 
@@ -1290,8 +1322,19 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // Article de la liste d'exclusion : JAMAIS sur la feuille (12/12/2026),
     // même corrigé, même au-dessus du seuil, même saisi en « Liste de NART ».
     if (exclus && exclus.has(row.cle)) continue;
-    const diff = row.qte - row.stock;
+    // Écart arrondi à 3 décimales (articles au mètre) : sans l'arrondi, une
+    // addition flottante (5,1 − 5,1 = 2e-16) faisait sortir des écarts
+    // fantômes à seuil 0.
+    const diff = Math.round((row.qte - row.stock) * 1000) / 1000;
     const diffval = Math.round(diff * row.prev);
+    // Seuil = filtre sur la VALEUR de l'écart (XPF). ⚠️ Un article sans prix de
+    // revient (PREV = 0) a toujours diffval = 0 : à seuil 0 (« tout »), on ne
+    // doit pas l'écarter alors qu'il a un vrai écart de QUANTITÉ — sinon des
+    // centaines d'articles bipés disparaissent de la feuille tout en figurant
+    // au Détail des bipages (constaté client, 12/12/2026). À seuil 0 c'est donc
+    // l'écart de quantité qui décide ; au-dessus, la valeur comme avant.
+    const sousSeuil =
+      seuil === 0 ? diff === 0 : Math.abs(diffval) <= seuil;
     // Un article CORRIGÉ (correction non purgée) reste affiché même quand son
     // écart repasse sous le seuil — c'est tout l'intérêt de la correction : on
     // doit voir que l'écart a été traité, pas le voir disparaître (demande
@@ -1300,7 +1343,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // « Positifs avec seuil 10 000 » doit sortir UNIQUEMENT les positifs
     // au-dessus du seuil — les corrigées sous le seuil, à zéro ou du mauvais
     // signe sortaient quand même et noyaient la feuille.
-    if (Math.abs(diffval) <= seuil && !(row.corrige && !anomalie)) continue;
+    if (sousSeuil && !(row.corrige && !anomalie)) continue;
     const flags = [];
     if (row.doublon) flags.push("D");
     if (row.qte > row.stock) flags.push("XX");
