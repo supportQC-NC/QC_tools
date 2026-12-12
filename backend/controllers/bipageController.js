@@ -10,6 +10,7 @@ import InventaireCollecte from "../models/InventaireCollecteModel.js";
 import InventaireStockSnapshot, {
   TAILLE_BLOC_SNAPSHOT,
 } from "../models/InventaireStockSnapshotModel.js";
+import VerificationInventaire from "../models/VerificationInventaireModel.js";
 import articleCacheService from "../services/articleService.js";
 import {
   config,
@@ -216,6 +217,48 @@ const appliquerFiltrePointRouge = async (filter, session) => {
   if (Array.isArray(filter.$and)) filter.$and.push(prClause);
   else filter.$and = [prClause];
   return filter;
+};
+
+/**
+ * Joint le JOURNAL de la vérification point rouge aux lignes qui en viennent
+ * (source "verification", 13/12/2026 — audit des points rouges négatifs).
+ *
+ * La ligne de bipage ne porte que le DELTA écrit (qteScan) : elle ne dit pas
+ * ce que l'agent a RÉELLEMENT fait au collecteur. Le journal
+ * (VerificationInventaire) garde le geste complet — quantité lue sur le
+ * scotch, total déjà bipé trouvé dans le rayon AU MOMENT du bip, verdict,
+ * allée, horodatage — rattaché à la ligne par `ligneBipage`. On l'expose en
+ * `l.verif` pour la sous-ligne d'audit de l'écran et les colonnes VERIF_* du
+ * CSV. Les lignes de vérification antérieures au lien (ou dont le journal a
+ * été purgé) restent sans `verif` : l'écran n'affiche alors rien de plus.
+ */
+const joindreJournalVerification = async (lignes) => {
+  const ids = lignes
+    .filter((l) => l.source === "verification")
+    .map((l) => l._id);
+  if (!ids.length) return;
+  const journaux = await VerificationInventaire.find({
+    ligneBipage: { $in: ids },
+  })
+    .select(
+      "ligneBipage verdict qteScotch qteTrouvee delta allee agentNom createdAt",
+    )
+    .lean();
+  const parLigne = new Map(journaux.map((j) => [String(j.ligneBipage), j]));
+  for (const l of lignes) {
+    if (l.source !== "verification") continue;
+    const j = parLigne.get(String(l._id));
+    if (!j) continue;
+    l.verif = {
+      verdict: j.verdict,
+      qteScotch: j.qteScotch,
+      qteTrouvee: j.qteTrouvee,
+      delta: j.delta,
+      allee: j.allee || "",
+      agentNom: j.agentNom || "",
+      at: j.createdAt,
+    };
+  }
 };
 
 /**
@@ -570,6 +613,10 @@ const getBipages = asyncHandler(async (req, res) => {
   // résout depuis le cache articles pour l'affichage, sans réécrire en base
   // (une lecture ne doit pas écrire). Les lignes créées depuis le portent.
   await completerGencod(entreprise, lignes);
+
+  // Geste complet de la vérification point rouge (scotch, total trouvé,
+  // verdict, horodatage) sur les lignes qui en viennent.
+  await joindreJournalVerification(lignes);
 
   // Zone par zone, dans l'ordre du bipage — le même que celui des fiches PDF.
   lignes = ordonnerCommeLesFiches(lignes);
@@ -2727,6 +2774,10 @@ const exportCsv = asyncHandler(async (req, res) => {
   // Même ordre qu'à l'écran et que les fiches : zone par zone, ordre du bipage.
   lignes = ordonnerCommeLesFiches(lignes);
 
+  // Colonnes VERIF_* : le geste complet de la vérification point rouge
+  // (13/12/2026) — vides sur toutes les autres lignes.
+  await joindreJournalVerification(lignes);
+
   const sep = ";";
   const esc = (v) => {
     const s = v === null || v === undefined ? "" : String(v);
@@ -2742,7 +2793,16 @@ const exportCsv = asyncHandler(async (req, res) => {
     "DESIGNATION",
     "OBSERVATION",
     "STOCK",
+    "AGENT",
+    "DATE",
+    "SOURCE",
+    "VERIF_VERDICT",
+    "VERIF_QTE_SCOTCH",
+    "VERIF_QTE_TROUVEE",
+    "VERIF_ALLEE",
   ];
+  const fmtDate = (d) =>
+    d ? new Date(d).toLocaleString("fr-FR", { timeZone: "Pacific/Noumea" }) : "";
   const lines = lignes.map((l) =>
     [
       l.zoneCode,
@@ -2756,6 +2816,13 @@ const exportCsv = asyncHandler(async (req, res) => {
       l.designation,
       l.observation,
       l.stock === null || l.stock === undefined ? "" : l.stock,
+      l.agentNom || l.agentCode || "",
+      fmtDate(l.verif?.at || l.createdAt),
+      l.source || "dat",
+      l.verif?.verdict || "",
+      l.verif?.qteScotch ?? "",
+      l.verif?.qteTrouvee ?? "",
+      l.verif?.allee || "",
     ]
       .map(esc)
       .join(sep),

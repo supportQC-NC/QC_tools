@@ -183,6 +183,7 @@ const LigneTableau = React.memo(function LigneTableau({
   onKeyDown,
 }) {
   return (
+    <>
     <tr
       className={`${l.found ? "" : "row-unknown"} ${
         l.modeImport === "deduction" ? "row-deduction" : ""
@@ -344,6 +345,40 @@ const LigneTableau = React.memo(function LigneTableau({
         {l.stock === null || l.stock === undefined ? "—" : l.stock}
       </td>
     </tr>
+    {/* SOUS-LIGNE D'AUDIT VÉRIF POINT ROUGE (13/12/2026, demande client) :
+        la ligne ne porte que le DELTA écrit — ici le GESTE complet de l'agent
+        au collecteur, relu depuis le journal VerificationInventaire : quantité
+        lue sur le scotch, total déjà bipé trouvé dans le rayon AU MOMENT du
+        bip, verdict, allée, heure exacte. Indispensable pour rejouer/rattraper
+        une vérification douteuse (les lignes des autres provenances n'ont pas
+        de journal : pas de sous-ligne). */}
+    {l.verif && (
+      <tr className="row-verif-detail">
+        <td className="marq-cell" />
+        <td colSpan={11}>
+          <HiBadgeCheck className="verif-detail-ico" />
+          <strong>Vérif point rouge</strong>
+          {l.verif.allee ? ` — allée ${l.verif.allee}` : ""} · scotch lu :{" "}
+          <strong>
+            {l.verif.qteScotch == null ? "—" : fmtQteE(l.verif.qteScotch)}
+          </strong>{" "}
+          · déjà bipé dans ce rayon au moment du bip :{" "}
+          <strong>{fmtQteE(l.verif.qteTrouvee)}</strong> · delta écrit :{" "}
+          <strong>{fmtQteE(l.verif.delta)}</strong>
+          {l.verif.verdict === "ajout"
+            ? " (article absent des bipages du rayon)"
+            : " (quantité différente — le scotch fait foi)"}
+          {l.verif.at
+            ? ` · le ${new Date(l.verif.at).toLocaleString("fr-FR", {
+                dateStyle: "short",
+                timeStyle: "short",
+              })}`
+            : ""}
+          {l.verif.agentNom ? ` · par ${l.verif.agentNom}` : ""}
+        </td>
+      </tr>
+    )}
+    </>
   );
 });
 

@@ -1386,6 +1386,33 @@
   background: rgba(59, 130, 246, 0.06);
 }
 
+/* Sous-ligne d'AUDIT de la vérif point rouge (13/12/2026) : le geste complet
+   de l'agent (scotch lu, total trouvé au moment du bip, delta, heure), relu
+   depuis le journal VerificationInventaire — même rouge que la provenance. */
+.row-verif-detail td {
+  background: rgba(248, 113, 113, 0.07);
+  color: var(--admin-text-soft, #cbd5e1);
+  font-size: 0.78rem;
+  font-style: italic;
+  padding: 3px 8px;
+  border-top: none;
+}
+
+.row-verif-detail td:first-child {
+  box-shadow: inset 3px 0 0 #f87171;
+}
+
+.row-verif-detail strong {
+  color: #f87171;
+  font-style: normal;
+}
+
+.row-verif-detail .verif-detail-ico {
+  color: #f87171;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
 .src-badge.manuel {
   color: #60a5fa;
   background: rgba(59, 130, 246, 0.14);
