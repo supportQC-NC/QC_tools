@@ -1203,15 +1203,14 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     throw new Error("Aucun inventaire actif.");
   }
 
-  // Regroupement : famille (2 1ers car. NART, historique), fournisseur,
-  // GROUPE de la fiche article (champ article.GROUPE, 13/12/2026 — distinct
-  // du groupe artplus), ou — quand la société a un artplus.dbf — groupe /
-  // famille / sous-famille artplus (demande client du 17/11/2026, mêmes
-  // rôles que l'API partenaire).
+  // Regroupement : famille (2 1ers car. NART, historique), fournisseur, ou —
+  // quand la société a un artplus.dbf — groupe / famille / sous-famille
+  // artplus (demande client du 17/11/2026, mêmes rôles que l'API partenaire).
+  // (Le GROUPE de la fiche article n'est PAS un regroupement : c'est un
+  // FILTRE — voir `groupe=` / `gisement=` plus bas, 13/12/2026.)
   const GROUP_BY = [
     "famille",
     "fournisseur",
-    "groupe_erp",
     "ap_groupe",
     "ap_famille",
     "ap_sousfamille",
@@ -1252,6 +1251,15 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // périmètre « comptés » dans l'univers « stock complet ». Chaque article
   // sort avec qté 0 et tout son stock en écart.
   const nonBipes = req.query.perimetre === "nonbipes";
+  // FILTRES PAR FICHE ARTICLE Stock XL (13/12/2026, demande client — « les
+  // écarts uniquement de ce groupe / de ce gisement ») : la feuille ne garde
+  // que les articles dont la fiche ERP porte CE groupe (article.GROUPE) et/ou
+  // CE gisement (GISM1 rayon OU GISM2 dock). S'applique à TOUS les
+  // périmètres — « non bipés » + gisement = ce qui manque dans un rayon.
+  // Un article inconnu du catalogue n'a ni groupe ni gisement : il sort de la
+  // feuille dès qu'un de ces filtres est actif.
+  const groupeFiltre = String(req.query.groupe || "").trim().toUpperCase();
+  const gisementFiltre = String(req.query.gisement || "").trim().toUpperCase();
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client du
   // 17/11/2026 — remplace le NART historique), `?ordre=nart` pour l'ancien tri.
   const ordre = req.query.ordre === "nart" ? "nart" : "design";
@@ -1592,6 +1600,20 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     // Article de la liste d'exclusion : JAMAIS sur la feuille (12/12/2026),
     // même corrigé, même au-dessus du seuil, même saisi en « Liste de NART ».
     if (exclus && exclus.has(row.cle)) continue;
+    // Filtres par FICHE ARTICLE (groupe / gisement Stock XL) : voir plus haut.
+    if (groupeFiltre || gisementFiltre) {
+      const idx = articleCacheService.lookupNart(acache, row.nart);
+      const rec = idx !== undefined ? acache.records[idx] : null;
+      if (groupeFiltre) {
+        const g = rec ? String(rec.GROUPE || "").trim().toUpperCase() : "";
+        if (g !== groupeFiltre) continue;
+      }
+      if (gisementFiltre) {
+        const g1 = rec ? String(rec.GISM1 || "").trim().toUpperCase() : "";
+        const g2 = rec ? String(rec.GISM2 || "").trim().toUpperCase() : "";
+        if (g1 !== gisementFiltre && g2 !== gisementFiltre) continue;
+      }
+    }
     // Écart arrondi à 3 décimales (articles au mètre) : sans l'arrondi, une
     // addition flottante (5,1 − 5,1 = 2e-16) faisait sortir des écarts
     // fantômes à seuil 0.
@@ -1700,7 +1722,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
             ? "Liste de NART"
             : groupBy === "fournisseur"
               ? "Fournisseur"
-              : groupBy === "groupe_erp" || groupBy === "ap_groupe"
+              : groupBy === "ap_groupe"
                 ? "Groupe"
                 : "Famille",
         grandTotal: 0,
@@ -1767,22 +1789,6 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
   }
 
-  // Regroupement sur le GROUPE DE LA FICHE ARTICLE (article.GROUPE,
-  // 13/12/2026, demande client) — distinct du groupe artplus : c'est le champ
-  // de l'ERP lui-même, disponible pour TOUTES les sociétés (pas besoin
-  // d'artplus.dbf). Même canal `artplusKey` que les regroupements artplus
-  // (grouperEcarts le lit pour toute clé « libre »).
-  if (groupBy === "groupe_erp") {
-    for (const r of rowsFiltres) {
-      const idx = articleCacheService.lookupNart(acache, r.nart);
-      r.artplusKey = libelleDos(
-        String(
-          (idx !== undefined && acache.records[idx].GROUPE) || "",
-        ).trim(),
-      );
-    }
-  }
-
   const { groupes, grandTotal, groupLabel } = grouperEcarts(
     rowsFiltres,
     groupBy,
@@ -1807,6 +1813,8 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   const filtreLabel = [
     req.query.type ? `emplacement ${req.query.type}` : "",
     req.query.zone ? `zone ${req.query.zone}` : "",
+    groupeFiltre ? `groupe ${groupeFiltre}` : "",
+    gisementFiltre ? `gisement ${gisementFiltre}` : "",
     anomalie ? ANOMALIE_LABELS[anomalie] : "",
     // Exclusions actives : le document doit le dire — le lecteur d'une feuille
     // imprimée ne voit pas la case cochée à l'écran.
@@ -1828,7 +1836,6 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   const GROUP_BY_LABELS = {
     famille: "famille",
     fournisseur: "fournisseur",
-    groupe_erp: "groupe (fiche article)",
     ap_groupe: "groupe (artplus)",
     ap_famille: "famille (artplus)",
     ap_sousfamille: "sous-famille (artplus)",
@@ -2265,6 +2272,47 @@ const getArtplusGroupes = asyncHandler(async (req, res) => {
     /* artplus illisible = indisponible, sans erreur à l'écran */
   }
   res.json(dispo);
+});
+
+/**
+ * @desc    VALEURS DISPONIBLES des filtres « par fiche article » de la
+ *          feuille d'écarts (13/12/2026, demande client) : les GROUPES
+ *          (article.GROUPE) et les GISEMENTS (GISM1 rayon + GISM2 dock)
+ *          réellement présents dans le fichier articles, avec leur nombre
+ *          d'articles — pour les deux dropdowns des réglages. Lecture pure
+ *          du cache articles (en mémoire).
+ * @route   GET /api/bipages/:entrepriseId/filtres-articles
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const getFiltresArticles = asyncHandler(async (req, res) => {
+  const entreprise = req.entreprise;
+  await articleCacheService.preload(entreprise).catch(() => {});
+  const acache = await articleCacheService.getArticles(entreprise);
+
+  // Une valeur « réelle » contient au moins un alphanumérique ASCII (écarte
+  // les remplissages DOS « ÄÄÄÄÄÄ » — même règle que les gisements d'import).
+  const reel = (v) => /[A-Za-z0-9]/.test(v);
+  const groupes = new Map();
+  const gisements = new Map();
+  for (const rec of acache.records) {
+    const g = String(rec.GROUPE || "").trim();
+    if (g && reel(g)) {
+      const cle = g.toUpperCase();
+      groupes.set(cle, (groupes.get(cle) || 0) + 1);
+    }
+    for (const champ of ["GISM1", "GISM2"]) {
+      const v = String(rec[champ] || "").trim();
+      if (!v || !reel(v)) continue;
+      const cle = v.toUpperCase();
+      gisements.set(cle, (gisements.get(cle) || 0) + 1);
+    }
+  }
+  const trier = (m) =>
+    [...m.entries()]
+      .map(([code, nb]) => ({ code, nb }))
+      .sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true }));
+
+  res.json({ groupes: trier(groupes), gisements: trier(gisements) });
 });
 
 /**
@@ -4986,6 +5034,7 @@ export {
   resoudreArticleControle,
   ajouterLigneControle,
   ajouterLignesControle,
+  getFiltresArticles,
   modifierLigneControle,
   supprimerLigneControle,
   ficheViergeControle,

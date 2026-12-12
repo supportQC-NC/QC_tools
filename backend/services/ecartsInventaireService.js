@@ -389,16 +389,13 @@ export const dessinerDocInventaire = async ({
  * les désignations identiques pour un ordre stable).
  * @returns { groupes, grandTotal, groupLabel }
  */
-// Regroupements à CLÉ LIBRE (17/11/2026, écarts bipage seulement) :
-// l'appelant a pré-rempli `r.artplusKey` — attribut groupe/famille/ss-famille
-// artplus, ou depuis le 13/12/2026 le champ GROUPE de la fiche article
-// (`groupe_erp`). Ce service n'ouvre jamais artplus ni le cache articles
-// lui-même.
+// Regroupements ARTPLUS (17/11/2026, écarts bipage seulement) : l'appelant a
+// pré-rempli `r.artplusKey` (valeur de l'attribut groupe/famille/ss-famille de
+// l'article) — ce service n'ouvre jamais artplus lui-même.
 const LABELS_ARTPLUS = {
   ap_groupe: "Groupe",
   ap_famille: "Famille",
   ap_sousfamille: "Sous-famille",
-  groupe_erp: "Groupe",
 };
 
 export const grouperEcarts = (rows, groupBy, ordre = "nart") => {

@@ -295,12 +295,19 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         nart,
         gencod,
         marque,
+        groupe,
+        gisement,
       }) => {
         const params = new URLSearchParams({ format: "json" });
         if (groupBy) params.set("groupBy", groupBy);
         if (seuil) params.set("seuil", seuil);
         if (perimetre) params.set("perimetre", perimetre);
         if (ordre) params.set("ordre", ordre);
+        // Filtres « par fiche article » (groupe / gisement Stock XL,
+        // 13/12/2026) : la feuille ne garde que les articles de ce groupe /
+        // de ce gisement (GISM1 ou GISM2).
+        if (groupe) params.set("groupe", groupe);
+        if (gisement) params.set("gisement", gisement);
         // Type d'anomalie : manquant | excedent | multizone | inconnu.
         if (anomalie) params.set("anomalie", anomalie);
         // Regroupement « Liste de NART » : les NART saisis (séparés par des
@@ -359,6 +366,14 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
     // Tout à false quand la société n'a pas d'artplus.dbf.
     getArtplusGroupes: builder.query({
       query: (entrepriseId) => `${BASE}/${entrepriseId}/artplus-groupes`,
+      keepUnusedDataFor: 600,
+    }),
+
+    // Valeurs disponibles des filtres « par fiche article » des réglages de
+    // la feuille d'écarts : groupes (article.GROUPE) et gisements (GISM1 +
+    // GISM2) du fichier articles, avec compteur (13/12/2026).
+    getFiltresArticlesEcarts: builder.query({
+      query: (entrepriseId) => `${BASE}/${entrepriseId}/filtres-articles`,
       keepUnusedDataFor: 600,
     }),
 
@@ -534,6 +549,7 @@ export const {
   useSetEcartsExclusionsMutation,
   usePurgerCorrectionsEcartsMutation,
   useGetArtplusGroupesQuery,
+  useGetFiltresArticlesEcartsQuery,
   useGetGisementsEmplacementQuery,
   useLazyGetProformasBipageQuery,
   useApercuImportProformasMutation,

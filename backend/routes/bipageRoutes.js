@@ -19,6 +19,7 @@ import {
   resoudreArticleControle,
   ajouterLigneControle,
   ajouterLignesControle,
+  getFiltresArticles,
   modifierLigneControle,
   supprimerLigneControle,
   ficheViergeControle,
@@ -90,6 +91,9 @@ router.get("/:entrepriseId/ecarts", protect, canReadImport, checkEntrepriseAcces
 // Attributs artplus disponibles (groupe/famille/sous-famille) : conditionne
 // les options « Regrouper par » de la feuille d'écarts.
 router.get("/:entrepriseId/artplus-groupes", protect, canReadImport, checkEntrepriseAccess, getArtplusGroupes);
+// Valeurs des filtres « par fiche article » (groupe / gisement Stock XL) des
+// réglages de la feuille d'écarts (13/12/2026).
+router.get("/:entrepriseId/filtres-articles", protect, canReadImport, checkEntrepriseAccess, getFiltresArticles);
 
 // Correction du TOTAL bipé d'un article dans UN gisement, depuis le mode
 // « Calcul des écarts » (la différence est appliquée à la ligne la plus

@@ -41,6 +41,7 @@ import {
   useSetEcartsExclusionsMutation,
   usePurgerCorrectionsEcartsMutation,
   useGetArtplusGroupesQuery,
+  useGetFiltresArticlesEcartsQuery,
   getBipagesCsvUrl,
 } from "../../slices/bipageApiSlice";
 import { useSelector } from "react-redux";
@@ -517,7 +518,12 @@ const AdminBipagesScreen = () => {
   // saisie après 500 ms, ou immédiatement à la sortie du champ.
   const [seuilInput, setSeuilInput] = useState("");
   const [seuil, setSeuil] = useState(""); // valeur appliquée à la requête
-  const [perimetre, setPerimetre] = useState("comptes"); // comptes | stock
+  const [perimetre, setPerimetre] = useState("comptes"); // comptes | stock | nonbipes
+  // Filtres « par fiche article » Stock XL (13/12/2026, demande client) :
+  // ne garder que les articles de CE groupe (article.GROUPE) et/ou de CE
+  // gisement (GISM1 rayon ou GISM2 dock). "" = pas de filtre.
+  const [groupeFiltre, setGroupeFiltre] = useState("");
+  const [gisementFiltre, setGisementFiltre] = useState("");
   // Tri DANS les groupes (document ET mode écarts) : NART ou désignation.
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client 17/11/2026).
   const [ordre, setOrdre] = useState("design"); // design | nart
@@ -705,6 +711,8 @@ const AdminBipagesScreen = () => {
       nart: searchNart,
       gencod: searchGencod,
       marque,
+      groupe: groupeFiltre,
+      gisement: gisementFiltre,
     },
     {
       // En « Liste de NART », pas de calcul tant que rien n'est saisi.
@@ -755,6 +763,12 @@ const AdminBipagesScreen = () => {
   const { data: artplusDispo } = useGetArtplusGroupesQuery(selectedEntreprise, {
     skip: !selectedEntreprise,
   });
+  // Valeurs des filtres « par fiche article » (groupes + gisements du fichier
+  // articles) : chargées quand le mode écarts est ouvert, cachées 10 min.
+  const { data: filtresArticles } = useGetFiltresArticlesEcartsQuery(
+    selectedEntreprise,
+    { skip: !selectedEntreprise || !modeEcarts },
+  );
   useEffect(() => {
     // Changement de société : un regroupement artplus qui n'existe plus
     // retombe sur la famille NART plutôt que de produire une erreur 400.
@@ -1327,6 +1341,9 @@ const AdminBipagesScreen = () => {
       if (searchGencodInput.trim())
         params.set("gencod", searchGencodInput.trim());
       if (marque) params.set("marque", marque);
+      // Filtres « par fiche article » (groupe / gisement Stock XL).
+      if (groupeFiltre) params.set("groupe", groupeFiltre);
+      if (gisementFiltre) params.set("gisement", gisementFiltre);
 
       const url = `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`;
       const res = await fetch(url, { credentials: "include" });
@@ -1476,7 +1493,6 @@ const AdminBipagesScreen = () => {
       : {
           famille: "par famille",
           fournisseur: "par fournisseur",
-          groupe_erp: "par groupe (fiche article)",
           ap_groupe: "par groupe (artplus)",
           ap_famille: "par famille (artplus)",
           ap_sousfamille: "par sous-famille (artplus)",
@@ -1495,6 +1511,8 @@ const AdminBipagesScreen = () => {
         : perimetre === "nonbipes"
           ? "non bipés"
           : "articles comptés",
+    groupeFiltre ? `groupe ${groupeFiltre}` : null,
+    gisementFiltre ? `gisement ${gisementFiltre}` : null,
     // Exclusion active : panneau replié, l'utilisateur doit savoir que des
     // articles sont volontairement retirés du document.
     exclusActif && exclusInput.trim()
@@ -1601,10 +1619,6 @@ const AdminBipagesScreen = () => {
               >
                 <option value="famille">Famille (2 1ers car. NART)</option>
                 <option value="fournisseur">Fournisseur</option>
-                {/* GROUPE de la fiche article (article.GROUPE, 13/12/2026) :
-                    champ de l'ERP lui-même — disponible pour toutes les
-                    sociétés, distinct du groupe artplus. */}
-                <option value="groupe_erp">Groupe (fiche article)</option>
                 {artplusDispo?.groupe && (
                   <option value="ap_groupe">Groupe (artplus)</option>
                 )}
@@ -1761,6 +1775,45 @@ const AdminBipagesScreen = () => {
                 {/* NON BIPÉS (13/12/2026, demande client) : le complément
                     exact — uniquement les articles à stock jamais comptés. */}
                 <option value="nonbipes">Non bipés</option>
+              </select>
+            </label>
+
+            {/* Filtres « par fiche article » Stock XL (13/12/2026, demande
+                client) : la feuille ne garde que les articles de CE groupe
+                (article.GROUPE) et/ou de CE gisement (GISM1 rayon ou GISM2
+                dock). Combinés au périmètre : « Non bipés » + un gisement =
+                ce qui manque dans un rayon. */}
+            <label>
+              Groupe (fiche article)
+              <select
+                className="filter-select"
+                value={groupeFiltre}
+                onChange={(e) => setGroupeFiltre(e.target.value)}
+                title="Ne garder que les articles de ce groupe (champ GROUPE de la fiche article Stock XL) — à l'écran comme sur le document imprimé"
+              >
+                <option value="">Tous les groupes</option>
+                {(filtresArticles?.groupes || []).map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.code} · {g.nb} art.
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Gisement (fiche article)
+              <select
+                className="filter-select"
+                value={gisementFiltre}
+                onChange={(e) => setGisementFiltre(e.target.value)}
+                title="Ne garder que les articles dont la fiche article Stock XL porte ce gisement (GISM1 rayon ou GISM2 dock) — à l'écran comme sur le document imprimé"
+              >
+                <option value="">Tous les gisements</option>
+                {(filtresArticles?.gisements || []).map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.code} · {g.nb} art.
+                  </option>
+                ))}
               </select>
             </label>
 
