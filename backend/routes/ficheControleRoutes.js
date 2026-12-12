@@ -10,6 +10,7 @@ import {
   telechargerPdf,
   supprimerFiche,
   marquerImprimees,
+  rechercheArticleFiches,
 } from "../controllers/ficheControleController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import {
@@ -31,6 +32,10 @@ router.post("/watch/start", protect, canWrite, demarrerSurveillance);
 router.post("/watch/stop", protect, canWrite, arreterSurveillance);
 
 router.get("/:entrepriseId", protect, canRead, checkEntrepriseAccess, getFiches);
+
+// Recherche par article (13/12/2026) : NART ou gencode → zones où l'article a
+// été compté, pour retrouver ses fiches.
+router.get("/:entrepriseId/recherche-article", protect, canRead, checkEntrepriseAccess, rechercheArticleFiches);
 
 router.post("/:entrepriseId/scan", protect, canWrite, checkEntrepriseAccess, scanMaintenant);
 

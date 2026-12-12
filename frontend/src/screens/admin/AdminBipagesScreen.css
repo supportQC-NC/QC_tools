@@ -567,6 +567,14 @@
   line-height: 13px;
 }
 
+/* Anomalie D'ORIGINE (13/12/2026) : le comptage du terrain la portait, la
+   ligne a été corrigée depuis — estompée + pointillés, mais toujours là (et
+   le filtre Anomalie la retient). */
+.marq.marq-anomalie.marq-anomalie-origine {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
 .row-unknown {
   background: rgba(255, 107, 107, 0.08);
 }

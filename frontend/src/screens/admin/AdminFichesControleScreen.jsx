@@ -1,5 +1,5 @@
 // src/screens/admin/AdminFichesControleScreen.jsx
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   HiDocumentReport,
   HiRefresh,
@@ -18,6 +18,7 @@ import { Link } from "react-router-dom";
 import AideBulle from "../../components/ui/AideBulle/AideBulle";
 import {
   useGetFichesQuery,
+  useLazyRechercheArticleFichesQuery,
   useScanFichesMutation,
   useReprintFicheMutation,
   useMarquerImprimeesMutation,
@@ -149,6 +150,35 @@ const AdminFichesControleScreen = () => {
   // Filtre par EMPLACEMENT (DOCK / MAGASIN / …, 13/12/2026, demande client) :
   // chips construites sur les types réellement présents dans les fiches.
   const [filtreEmplacement, setFiltreEmplacement] = useState("");
+  // Recherche par ARTICLE (13/12/2026, demande client) : NART ou gencode →
+  // le serveur dit dans quelles ZONES l'article a été compté (résolution
+  // tolérante : zéros de tête, renvois GENDOUBL), et la liste ne garde que
+  // les fiches de ces zones.
+  const [articleInput, setArticleInput] = useState("");
+  const [articleCode, setArticleCode] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setArticleCode(articleInput.trim()), 400);
+    return () => clearTimeout(t);
+  }, [articleInput]);
+  const [chercherArticle, { data: articleData, isFetching: articleFetching }] =
+    useLazyRechercheArticleFichesQuery();
+  useEffect(() => {
+    if (articleCode && selectedEntreprise)
+      chercherArticle({ entrepriseId: selectedEntreprise, code: articleCode });
+  }, [articleCode, selectedEntreprise, chercherArticle]);
+  // Résultat pris en compte seulement s'il correspond au code SAISI (le lazy
+  // query ressert la dernière réponse pendant la frappe).
+  const rechercheArticle =
+    articleCode && articleData?.code === articleCode ? articleData : null;
+  const zonesArticle = useMemo(() => {
+    if (!rechercheArticle) return null;
+    return new Set(
+      (rechercheArticle.zones || []).map(
+        (z) =>
+          `${String(z.zoneCode || "").trim().toUpperCase()}||${String(z.zoneType || "").trim().toUpperCase()}`,
+      ),
+    );
+  }, [rechercheArticle]);
   // Ne montrer que les fiches RÉÉDITÉES (ajout de bipage, mise à 0,
   // suppression) — elles ne sortent plus automatiquement sur l'imprimante
   // (demande client du 02/12/2026) : c'est ICI qu'on les retrouve toutes.
@@ -204,6 +234,16 @@ const AdminFichesControleScreen = () => {
     if (filtreReedition) {
       liste = liste.filter(estReedition);
     }
+    // Recherche par ARTICLE : ne garder que les fiches des zones où le code
+    // saisi a été compté (réponse serveur). Tant que la réponse n'est pas
+    // arrivée, la liste reste entière (le bandeau dit « Recherche… »).
+    if (zonesArticle) {
+      liste = liste.filter((f) =>
+        zonesArticle.has(
+          `${String(f.zoneCode || "").trim().toUpperCase()}||${String(f.zoneType || "").trim().toUpperCase()}`,
+        ),
+      );
+    }
     // Recherche multi-mots SANS ACCENTS (13/12/2026) : tous les mots saisis
     // doivent être présents, dans n'importe quel champ affiché — zone,
     // libellé, emplacement, référence du fichier, proforma (n°, client,
@@ -222,7 +262,14 @@ const AdminFichesControleScreen = () => {
       });
     }
     return liste;
-  }, [fiches, filtreOrigine, filtreEmplacement, filtreReedition, recherche]);
+  }, [
+    fiches,
+    filtreOrigine,
+    filtreEmplacement,
+    filtreReedition,
+    zonesArticle,
+    recherche,
+  ]);
 
   const aImprimer = useMemo(
     () => fichesVisibles.filter((f) => !f.printed),
@@ -498,6 +545,29 @@ const AdminFichesControleScreen = () => {
                 </button>
               )}
             </div>
+            {/* Recherche par ARTICLE (13/12/2026) : NART ou gencode (douchette
+                acceptée) → seules les fiches des zones où l'article a été
+                compté restent listées. */}
+            <div className="fiches-recherche fiches-recherche-article">
+              <HiSearch />
+              <input
+                type="search"
+                placeholder="Article : NART ou gencode…"
+                value={articleInput}
+                onChange={(e) => setArticleInput(e.target.value)}
+                title="Taper un NART ou doucher un gencode : la liste ne garde que les fiches des zones où cet article a été compté (zéros de tête et renvois GENDOUBL gérés)."
+              />
+              {articleInput && (
+                <button
+                  type="button"
+                  className="fiches-recherche-effacer"
+                  onClick={() => setArticleInput("")}
+                  title="Effacer la recherche article"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
             <div className="fiches-chips">
               {FILTRES_ORIGINE.map((fo) => (
                 <button
@@ -588,6 +658,51 @@ const AdminFichesControleScreen = () => {
               </button>
             )}
           </div>
+
+          {/* Résultat de la recherche par article : où l'article a été
+              compté — ou « aucun bipage » (le code et l'inventaire font foi). */}
+          {articleCode && (
+            <div
+              className={`fiches-article-resultat${
+                rechercheArticle && !rechercheArticle.zones?.length
+                  ? " vide"
+                  : ""
+              }`}
+            >
+              {articleFetching && !rechercheArticle ? (
+                <>Recherche de l'article « {articleCode} »…</>
+              ) : rechercheArticle ? (
+                rechercheArticle.zones.length ? (
+                  <>
+                    Article{" "}
+                    <b>
+                      {rechercheArticle.article?.designation || articleCode}
+                    </b>
+                    {rechercheArticle.article?.nart
+                      ? ` (NART ${rechercheArticle.article.nart})`
+                      : ""}{" "}
+                    — compté dans {rechercheArticle.zones.length} zone
+                    {rechercheArticle.zones.length > 1 ? "s" : ""} :{" "}
+                    {rechercheArticle.zones
+                      .map(
+                        (z) =>
+                          `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""} : ${z.qte}`,
+                      )
+                      .join(" · ")}
+                    . Seules les fiches de ces zones sont listées.
+                  </>
+                ) : (
+                  <>
+                    Aucun bipage pour « {articleCode} » sur cet inventaire
+                    {rechercheArticle.article?.found
+                      ? ` (${rechercheArticle.article.designation})`
+                      : " — code inconnu du catalogue"}
+                    .
+                  </>
+                )
+              ) : null}
+            </div>
+          )}
 
           <div className="admin-fiches-table-container">
             <table className="admin-table">

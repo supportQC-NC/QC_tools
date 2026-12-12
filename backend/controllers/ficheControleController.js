@@ -21,6 +21,10 @@ import {
   enteteFicheImport,
   enregistrerFicheZoneImports,
 } from "../services/bipageImportService.js";
+// Même résolution de code que partout (zéros de tête, renvois GENDOUBL) —
+// motif déjà utilisé par la Vérification point rouge.
+import { resoudreArticleActif } from "./bipageController.js";
+import { variantesCodeBarres, variantesNart } from "../utils/codeBarres.js";
 
 /**
  * @desc    Liste des fiches de l'inventaire actif
@@ -371,6 +375,93 @@ const marquerImprimees = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    RECHERCHE PAR ARTICLE (13/12/2026, demande client) : taper un NART
+ *          ou doucher un gencode → les ZONES de l'inventaire ACTIF où
+ *          l'article a été compté, pour retrouver la ou les fiches qui le
+ *          portent. Résolution tolérante : écritures équivalentes (zéros de
+ *          tête, variantesCodeBarres/variantesNart) et renvois GENDOUBL
+ *          suivis vers la fiche active (resoudreArticleActif). Toutes
+ *          provenances confondues (.DAT, imports, ajouts, vérif) : la
+ *          question est « où cet article a-t-il été compté ».
+ * @route   GET /api/fiches-controle/:entrepriseId/recherche-article?code=
+ * @access  Private (module fiches_controle_admin, read)
+ */
+const rechercheArticleFiches = asyncHandler(async (req, res) => {
+  const code = String(req.query.code || "").trim();
+  if (!code) {
+    res.status(400);
+    throw new Error("Code article requis (NART ou gencode).");
+  }
+  const session = await InventaireZoneSession.findOne({
+    entreprise: req.entreprise._id,
+    statut: "actif",
+  }).select("_id");
+  if (!session) {
+    return res.json({ active: false, code, article: null, zones: [] });
+  }
+
+  const { record, renvoye } = await resoudreArticleActif(req.entreprise, code);
+  const nartResolu = record ? String(record.NART || "").trim() : "";
+  const gencodResolu = record ? String(record.GENCOD || "").trim() : "";
+
+  // Toutes les écritures équivalentes du code saisi + celles du NART et du
+  // gencode résolus : une ligne stockée peut porter n'importe laquelle.
+  const variantes = new Set();
+  for (const v of variantesCodeBarres(code)) variantes.add(v);
+  for (const v of variantesNart(code)) variantes.add(v);
+  if (nartResolu) for (const v of variantesNart(nartResolu)) variantes.add(v);
+  if (gencodResolu)
+    for (const v of variantesCodeBarres(gencodResolu)) variantes.add(v);
+  const liste = [...variantes].filter(Boolean);
+
+  const lignes = await LigneBipage.find({
+    session: session._id,
+    $or: [
+      { nart: { $in: liste } },
+      { gencod: { $in: liste } },
+      { codeScanne: { $in: liste } },
+      { eanArticle: { $in: liste } },
+    ],
+  })
+    .select("zoneCode zoneType qteScan")
+    .lean();
+
+  const parZone = new Map();
+  for (const l of lignes) {
+    const zoneCode = String(l.zoneCode || "").trim();
+    const zoneType = String(l.zoneType || "").trim();
+    const cle = `${zoneCode}||${zoneType}`;
+    const e = parZone.get(cle) || { zoneCode, zoneType, nbLignes: 0, qte: 0 };
+    e.nbLignes += 1;
+    e.qte += Number(l.qteScan) || 0;
+    parZone.set(cle, e);
+  }
+  const zones = [...parZone.values()]
+    .map((z) => ({ ...z, qte: Math.round(z.qte * 1000) / 1000 }))
+    .sort(
+      (a, b) =>
+        a.zoneCode.localeCompare(b.zoneCode, "fr", { numeric: true }) ||
+        a.zoneType.localeCompare(b.zoneType, "fr"),
+    );
+
+  res.json({
+    active: true,
+    code,
+    article: record
+      ? {
+          found: true,
+          renvoye,
+          nart: nartResolu,
+          gencod: gencodResolu,
+          designation: String(record.DESIGN || "").trim(),
+        }
+      : { found: false, nart: "", gencod: "", designation: "" },
+    zones,
+    totalLignes: lignes.length,
+  });
+});
+
 export {
   getFiches,
   scanMaintenant,
@@ -381,4 +472,5 @@ export {
   telechargerPdf,
   supprimerFiche,
   marquerImprimees,
+  rechercheArticleFiches,
 };

@@ -67,6 +67,16 @@ export const ficheControleApiSlice = apiSlice.injectEndpoints({
       providesTags: ["FicheControle"],
     }),
 
+    // Recherche par article (13/12/2026) : NART ou gencode → zones de
+    // l'inventaire actif où l'article a été compté (résolution tolérante :
+    // zéros de tête, renvois GENDOUBL). Lazy : déclenchée à la saisie,
+    // debouncée côté écran.
+    rechercheArticleFiches: builder.query({
+      query: ({ entrepriseId, code }) =>
+        `${BASE}/${entrepriseId}/recherche-article?code=${encodeURIComponent(code)}`,
+      keepUnusedDataFor: 30,
+    }),
+
     scanFiches: builder.mutation({
       query: (entrepriseId) => ({
         url: `${BASE}/${entrepriseId}/scan`,
@@ -123,6 +133,7 @@ export const ficheControleApiSlice = apiSlice.injectEndpoints({
 
 export const {
   useGetFichesQuery,
+  useLazyRechercheArticleFichesQuery,
   useScanFichesMutation,
   useReprintFicheMutation,
   useMarquerImprimeesMutation,

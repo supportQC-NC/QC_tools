@@ -676,6 +676,31 @@ button.fiches-kpi.actif {
   flex-basis: 100%;
 }
 
+/* Champ « Article : NART ou gencode » : saisie code, chasse fixe. */
+.fiches-recherche-article {
+  min-width: 220px;
+}
+
+.fiches-recherche-article input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Bandeau de résultat de la recherche par article (13/12/2026). */
+.fiches-article-resultat {
+  margin: 0 0 0.8rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--admin-radius);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--admin-text);
+  font-size: 0.82rem;
+}
+
+.fiches-article-resultat.vide {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.1);
+}
+
 .fiches-chip {
   background: var(--admin-bg-secondary);
   color: var(--admin-text-secondary);

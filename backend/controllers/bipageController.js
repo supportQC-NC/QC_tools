@@ -436,6 +436,37 @@ const completerGencod = async (entreprise, lignes) => {
 };
 
 /**
+ * ANOMALIES D'ORIGINE (13/12/2026, demande client) : le filtre « Anomalie »
+ * du Détail des bipages doit GARDER les lignes corrigées — « je veux voir
+ * les anomalies même corrigées ». Pour le repère A (article inconnu),
+ * l'écran doit savoir si le NART D'ORIGINE résolvait dans le catalogue : on
+ * le calcule ici (`foundOrigine`), en mémoire sur le cache articles, pour
+ * les seules lignes corrigées dont le NART a changé. Lecture seule, rien
+ * n'est réécrit en base.
+ */
+const completerFoundOrigine = async (entreprise, lignes) => {
+  const aResoudre = lignes.filter(
+    (l) =>
+      l.nartOrigine !== null &&
+      l.nartOrigine !== undefined &&
+      String(l.nartOrigine) !== String(l.nart || ""),
+  );
+  if (!aResoudre.length) return;
+  let cache = null;
+  try {
+    cache = await articleCacheService.getArticles(entreprise);
+  } catch {
+    return; // cache indisponible : l'écran retombe sur `found` courant
+  }
+  for (const l of aResoudre) {
+    const nartO = String(l.nartOrigine || "").trim();
+    l.foundOrigine = nartO
+      ? articleCacheService.lookupNart(cache, nartO) !== undefined
+      : false;
+  }
+};
+
+/**
  * Ordonne les lignes COMME LES FICHES DE CONTRÔLE : zone par zone, et dans
  * chaque zone dans l'ORDRE DU BIPAGE.
  *
@@ -635,12 +666,13 @@ const getBipages = asyncHandler(async (req, res) => {
     );
   }
 
-  // Rattrapage des lignes bipées AVANT l'ajout du champ `gencod` (résolution
-  // cache articles, sans réécrire en base) et geste complet de la vérification
-  // point rouge sur les lignes qui en viennent : deux enrichissements
-  // indépendants (champs disjoints), menés DE FRONT.
+  // Rattrapage des lignes bipées AVANT l'ajout du champ `gencod`, résolution
+  // du NART D'ORIGINE des lignes corrigées (filtre Anomalie) et geste complet
+  // de la vérification point rouge : trois enrichissements indépendants
+  // (champs disjoints), menés DE FRONT, aucun n'écrit en base.
   await Promise.all([
     completerGencod(entreprise, lignes),
+    completerFoundOrigine(entreprise, lignes),
     joindreJournalVerification(lignes),
   ]);
 

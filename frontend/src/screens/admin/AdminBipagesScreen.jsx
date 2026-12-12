@@ -249,21 +249,34 @@ const LigneTableau = React.memo(function LigneTableau({
           />
         )}
         {/* Anomalies : LES MÊMES LETTRES que la colonne ATT de la fiche de
-            contrôle (A / X / D). */}
+            contrôle (A / X / D). Une lettre suffixée « * » est une anomalie
+            D'ORIGINE (le terrain la portait, la ligne a été corrigée
+            depuis) : estompée, mais toujours là — et le filtre Anomalie la
+            retient (13/12/2026). */}
         {anomalies &&
-          anomalies.split("|").map((a) => (
-            <span
-              key={a}
-              className="marq marq-anomalie"
-              style={{
-                color: ANOMALIE_META[a]?.color,
-                borderColor: ANOMALIE_META[a]?.color,
-              }}
-              title={ANOMALIE_META[a]?.label || a}
-            >
-              {a}
-            </span>
-          ))}
+          anomalies.split("|").map((a) => {
+            const lettre = a.replace("*", "");
+            const dOrigine = a.endsWith("*");
+            return (
+              <span
+                key={a}
+                className={`marq marq-anomalie${
+                  dOrigine ? " marq-anomalie-origine" : ""
+                }`}
+                style={{
+                  color: ANOMALIE_META[lettre]?.color,
+                  borderColor: ANOMALIE_META[lettre]?.color,
+                }}
+                title={`${ANOMALIE_META[lettre]?.label || lettre}${
+                  dOrigine
+                    ? " — anomalie du comptage d'origine, corrigée depuis"
+                    : ""
+                }`}
+              >
+                {lettre}
+              </span>
+            );
+          })}
       </td>
       <td className="zone-cell">{l.zoneCode}</td>
       <td className="zone-cell">{l.zoneType || "—"}</td>
@@ -887,40 +900,91 @@ const AdminBipagesScreen = () => {
   //       DEUX lignes de la zone — la QUANTITÉ est IGNORÉE, contrairement à
   //       l'écran Détection doublons (même article + même quantité), qui est
   //       une sécurité SUPPLÉMENTAIRE, indépendante de cette vue.
-  // Map id → « A|X|D » (chaîne : primitive pour React.memo).
+  // Map id → « A|X|D » (chaîne : primitive pour React.memo). Une lettre
+  // suffixée « * » est une anomalie D'ORIGINE : le comptage du terrain la
+  // portait, mais la ligne a été CORRIGÉE depuis (13/12/2026, demande
+  // client — « je veux voir les anomalies même corrigées ») : affichée
+  // estompée, et le filtre Anomalie la retient comme les autres.
   const anomaliesParId = useMemo(() => {
     // dupKey = la même clé de doublon que la fiche : NART résolu, sinon
-    // gencod, sinon le code brut.
-    const dupKeyDe = (l) => {
-      const nart = String(l.nart || "").trim();
+    // gencod, sinon le code brut. `origine: true` → valeurs AVANT correction
+    // (nartOrigine / qteScanOrigine, figées à la première correction).
+    const dupKeyDe = (l, origine) => {
+      const nart = String(
+        (origine && l.nartOrigine !== null && l.nartOrigine !== undefined
+          ? l.nartOrigine
+          : l.nart) || "",
+      ).trim();
       if (nart) return `NART:${nart.toUpperCase()}`;
       const gencod = String(l.gencod || "").trim();
       if (gencod) return `GENCOD:${gencod}`;
       return `CODE:${String(l.codeScanne || l.eanArticle || "").trim()}`;
     };
-    const counts = new Map();
-    const sommes = new Map();
-    for (const l of lignes) {
-      const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l)}`;
-      counts.set(cle, (counts.get(cle) || 0) + 1);
-      sommes.set(cle, (sommes.get(cle) || 0) + (Number(l.qteScan) || 0));
-    }
-    const m = new Map();
-    for (const l of lignes) {
-      const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l)}`;
+    const qteDe = (l, origine) =>
+      Number(
+        origine && l.qteScanOrigine !== null && l.qteScanOrigine !== undefined
+          ? l.qteScanOrigine
+          : l.qteScan,
+      ) || 0;
+    const foundDe = (l, origine) =>
+      origine && l.foundOrigine !== undefined ? l.foundOrigine : l.found;
+
+    // Comptes et sommes dans LES DEUX états : courant et d'origine.
+    const compter = (origine) => {
+      const counts = new Map();
+      const sommes = new Map();
+      for (const l of lignes) {
+        const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l, origine)}`;
+        counts.set(cle, (counts.get(cle) || 0) + 1);
+        sommes.set(cle, (sommes.get(cle) || 0) + qteDe(l, origine));
+      }
+      return { counts, sommes };
+    };
+    const courant = compter(false);
+    const origine = compter(true);
+
+    const lettresDe = (l, etat, surOrigine) => {
+      const cle = `${l.zoneCode}|${l.zoneType || ""}|${dupKeyDe(l, surOrigine)}`;
       const liste = [];
-      if (!l.found) liste.push("A");
+      if (!foundDe(l, surOrigine)) liste.push("A");
       else if (
         Number.isFinite(Number(l.stock)) &&
-        (sommes.get(cle) ?? 0) > Number(l.stock)
+        (etat.sommes.get(cle) ?? 0) > Number(l.stock)
       )
         liste.push("X");
-      if ((counts.get(cle) || 0) > 1) liste.push("D");
+      if ((etat.counts.get(cle) || 0) > 1) liste.push("D");
+      return liste;
+    };
+
+    const m = new Map();
+    for (const l of lignes) {
+      const actuelles = lettresDe(l, courant, false);
+      // Lettres d'origine SEULEMENT en plus des actuelles : une ligne jamais
+      // corrigée a des valeurs d'origine identiques, rien ne change pour elle.
+      const dOrigine = lettresDe(l, origine, true).filter(
+        (a) => !actuelles.includes(a),
+      );
+      const liste = [...actuelles, ...dOrigine.map((a) => `${a}*`)];
       if (liste.length) m.set(l._id, liste.join("|"));
     }
     return m;
   }, [lignes]);
-  const lignesAffichees = lignes;
+
+  // Filtre ANOMALIE (13/12/2026) : mêmes lettres que la fiche de contrôle —
+  // et les lettres d'origine (« * ») comptent : une ligne corrigée RESTE
+  // dans son filtre. "toutes" = au moins une anomalie, "" = pas de filtre.
+  const [anomalieFiltre, setAnomalieFiltre] = useState("");
+  const lignesAffichees = useMemo(() => {
+    if (!anomalieFiltre) return lignes;
+    return lignes.filter((l) => {
+      const a = anomaliesParId.get(l._id) || "";
+      if (!a) return false;
+      if (anomalieFiltre === "toutes") return true;
+      return a
+        .split("|")
+        .some((x) => x.replace("*", "") === anomalieFiltre);
+    });
+  }, [lignes, anomaliesParId, anomalieFiltre]);
 
   // Imports (proformas / Excel) présents dans les lignes AFFICHÉES de la zone
   // filtrée : répond à « quelles proformas ont été intégrées dans cette
@@ -1930,6 +1994,24 @@ const AdminBipagesScreen = () => {
               <option value="touchees">Ajoutées + modifiées</option>
             </select>
 
+            {/* Filtre ANOMALIE (13/12/2026, demande client) : les mêmes
+                lettres que la fiche de contrôle — et une ligne CORRIGÉE reste
+                dans son filtre (anomalie d'origine, lettre estompée) : le
+                filtre sert justement à relire ce qui a été traité. Filtre
+                LOCAL, sur les lignes chargées (comme les badges). */}
+            <select
+              className="filter-select"
+              value={anomalieFiltre}
+              onChange={(e) => setAnomalieFiltre(e.target.value)}
+              title="Ne montrer que les lignes portant une anomalie (A / X / D) — les lignes corrigées restent dans le filtre (anomalie d'origine)"
+            >
+              <option value="">Anomalies : toutes lignes</option>
+              <option value="toutes">Toutes les anomalies</option>
+              <option value="A">A — Article inconnu</option>
+              <option value="X">X — Surplus (qté &gt; stock)</option>
+              <option value="D">D — Doublon</option>
+            </select>
+
             {/* Sur-comptage : articles dont la SOMME bipée (toutes zones de la
                 session confondues) dépasse le stock théorique — figé si la
                 photo est active, réel sinon. */}
@@ -2047,6 +2129,7 @@ const AdminBipagesScreen = () => {
             zone ||
             verif ||
             marque ||
+            anomalieFiltre ||
             surstock ||
             pointrouge ||
             searchNart ||
@@ -2076,6 +2159,13 @@ const AdminBipagesScreen = () => {
               {marque && (
                 <ChipFiltre onRetirer={() => setMarque("")}>
                   {MARQUE_LABELS[marque] || marque}
+                </ChipFiltre>
+              )}
+              {anomalieFiltre && (
+                <ChipFiltre onRetirer={() => setAnomalieFiltre("")}>
+                  {anomalieFiltre === "toutes"
+                    ? "Toutes les anomalies"
+                    : `Anomalie ${anomalieFiltre}`}
                 </ChipFiltre>
               )}
               {surstock && (
@@ -2116,6 +2206,7 @@ const AdminBipagesScreen = () => {
                   setZone("");
                   setVerif("");
                   setMarque("");
+                  setAnomalieFiltre("");
                   setSurstock(false);
                   setPointrouge(false);
                   setSearchNart("");
