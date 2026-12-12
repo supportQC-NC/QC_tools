@@ -58,6 +58,7 @@ import {
   lignesImportProforma,
   importerProformas,
   previsualiserImportProformas,
+  previsualiserImportExcel,
   genererModeleExcelBipage,
   importerExcelBipage,
   resoudreZoneImport,
@@ -3424,10 +3425,47 @@ const modeleExcelBipage = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    APERÇU d'un import Excel sur une zone (13/12/2026) : ce qui va
+ *          changer, article par article, SANS RIEN ÉCRIRE — même écran de
+ *          confirmation que l'import de proformas. Le fichier est renvoyé une
+ *          seconde fois à l'import réel après confirmation.
+ * @route   POST /api/bipages/:entrepriseId/import-excel/apercu?mode=&zoneCode=&emplacement=
+ * @access  Private (module inventaire ou bipage, read)
+ */
+const apercuImportExcel = asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer) {
+    res.status(400);
+    throw new Error("Aucun fichier reçu.");
+  }
+  const mode = req.query.mode === "deduction" ? "deduction" : "inventaire";
+  const { zoneCode, emplacement } = req.query;
+
+  const session = await sessionActiveOuErreur(req.entreprise, res);
+
+  let zone;
+  try {
+    zone = await resoudreZoneImport(req.entreprise._id, zoneCode, emplacement);
+  } catch (e) {
+    res.status(400);
+    throw e;
+  }
+
+  const apercu = await previsualiserImportExcel(
+    req.entreprise,
+    session,
+    zone,
+    req.file.originalname,
+    req.file.buffer,
+    mode,
+  );
+  res.json(apercu);
+});
+
+/**
  * @desc    Import d'un comptage Excel (multipart, champ "file") SUR UNE ZONE
  *          CHOISIE dans l'écran. Le nom du fichier ne sert qu'à tracer la
  *          provenance et à ne pas réimporter deux fois le même.
- * @route   POST /api/bipages/:entrepriseId/import-excel?mode=&zoneCode=&emplacement=
+ * @route   POST /api/bipages/:entrepriseId/import-excel?mode=&zoneCode=&emplacement=[&imprimer=0]
  * @access  Private (module inventaire ou bipage, write)
  */
 const importExcelBipage = asyncHandler(async (req, res) => {
@@ -3462,6 +3500,9 @@ const importExcelBipage = asyncHandler(async (req, res) => {
       userId: req.user._id,
       nom: `${req.user.prenom || ""} ${req.user.nom || ""}`.trim() || req.user.email,
     },
+    // `imprimer=0` (13/12/2026) : l'écran demande APRÈS l'import si la fiche
+    // part à l'imprimante — défaut true = impression auto historique.
+    { imprimer: req.query.imprimer !== "0" },
   );
   res.json({
     message:
@@ -4708,6 +4749,7 @@ export {
   apercuImportProformas,
   importProformasBipage,
   modeleExcelBipage,
+  apercuImportExcel,
   importExcelBipage,
   // Réutilisée par la Vérification point rouge (verificationInventaire…) :
   // même résolution de code que partout (zéros de tête, renvois GENDOUBL).

@@ -52,6 +52,7 @@ import {
   useApercuImportProformasMutation,
   useImportProformasBipageMutation,
   useImprimerFicheImportsZoneMutation,
+  useApercuImportExcelBipageMutation,
   useImportExcelBipageMutation,
   useGetGisementsEmplacementQuery,
   getModeleExcelBipageUrl,
@@ -108,6 +109,18 @@ const ImportComptageZone = ({
 
   const [importExcel, { isLoading: importingExcel }] =
     useImportExcelBipageMutation();
+  // Aperçu AVANT écriture (13/12/2026, demande client) : comme pour les
+  // proformas, on montre d'abord ce que le fichier va faire au comptage.
+  const [apercuExcelMut, { isLoading: calculApercuExcel }] =
+    useApercuImportExcelBipageMutation();
+  const [imprimerFicheExcel, { isLoading: impressionExcelEnCours }] =
+    useImprimerFicheImportsZoneMutation();
+  // { apercu, file } — le fichier est gardé pour l'import réel après
+  // confirmation (il repart une seconde fois au serveur).
+  const [apercuExcel, setApercuExcel] = useState(null);
+  // { message, ficheExistait, zone } — fenêtre « imprimer la fiche ? » de fin
+  // d'import Excel ; la zone est figée au moment de l'import.
+  const [finImportExcel, setFinImportExcel] = useState(null);
 
   // Emplacements proposés : ceux de la SOCIÉTÉ (dictionnaire des rayons +
   // fiches de zone, zones manuelles comprises), plus ceux portés par les zones
@@ -213,20 +226,85 @@ const ImportComptageZone = ({
   const pretAImporter = !!zoneChoisie && !!entrepriseId;
   const filtreOk = filtreRenseigne(filtreProformas);
 
-  const lancerExcel = async (file) => {
+  // ÉTAPE 1 — aperçu SANS écriture : le récap des lignes du fichier et leur
+  // effet sur le comptage de la zone, pour vérification (13/12/2026 — même
+  // parcours que l'import de proformas).
+  const verifierExcel = async (file) => {
     if (!zoneChoisie) return;
     try {
-      const r = await importExcel({
+      const r = await apercuExcelMut({
         entrepriseId,
         file,
         mode,
         zoneCode: zoneChoisie.code,
         emplacement: zoneChoisie.type || "",
       }).unwrap();
-      onMessage?.(r?.message || "Fichier importé.", "success");
+      setApercuExcel({ apercu: r, file });
     } catch (err) {
+      onMessage?.(
+        err?.data?.message || "Lecture du fichier impossible.",
+        "error",
+      );
+    }
+  };
+
+  // ÉTAPE 2 — écriture réelle, après confirmation de l'aperçu. `imprimer:
+  // false` : c'est la fenêtre de FIN qui demande si la fiche doit sortir de
+  // l'imprimante (archivage et lignes identiques dans les deux cas).
+  const lancerExcel = async () => {
+    if (!zoneChoisie || !apercuExcel) return;
+    try {
+      const r = await importExcel({
+        entrepriseId,
+        file: apercuExcel.file,
+        mode,
+        zoneCode: zoneChoisie.code,
+        emplacement: zoneChoisie.type || "",
+        imprimer: false,
+      }).unwrap();
+      setApercuExcel(null);
+      setFinImportExcel({
+        message: r?.message || "Fichier importé.",
+        ficheExistait: !!r?.fiche?.existait,
+        zone: zoneChoisie,
+      });
+    } catch (err) {
+      setApercuExcel(null);
       onMessage?.(err?.data?.message || "Import Excel impossible.", "error");
     }
+  };
+
+  // ÉTAPE 3 — le choix d'impression (mêmes chemins que les proformas).
+  const terminerExcelAvecImpression = async () => {
+    const fin = finImportExcel;
+    setFinImportExcel(null);
+    try {
+      const r = await imprimerFicheExcel({
+        entrepriseId,
+        zoneCode: fin.zone.code,
+        emplacement: fin.zone.type || "",
+      }).unwrap();
+      onMessage?.(
+        `${fin.message} ${r?.message || "Fiche envoyée à l'imprimante."}`,
+        "success",
+      );
+    } catch (e) {
+      // L'import, lui, est FAIT : on le dit, avec l'échec d'impression.
+      onMessage?.(
+        `${fin.message} ⚠️ Impression impossible (${
+          e?.data?.message || "erreur"
+        }) — la fiche reste imprimable depuis l'écran Fiches de contrôle.`,
+        "success",
+      );
+    }
+  };
+  const terminerExcelSansImpression = () => {
+    const fin = finImportExcel;
+    setFinImportExcel(null);
+    onMessage?.(
+      `${fin.message} Fiche non imprimée — elle reste dans « À imprimer » de l'écran Fiches de contrôle.`,
+      "success",
+    );
   };
 
   return (
@@ -324,14 +402,19 @@ const ImportComptageZone = ({
             <button
               className={`btn-primary ${deduction ? "icz-btn-deduction" : ""}`}
               onClick={() => fileRef.current?.click()}
-              disabled={!pretAImporter || importingExcel}
+              disabled={!pretAImporter || importingExcel || calculApercuExcel}
               title={
                 pretAImporter
-                  ? "Importer un fichier Excel (colonnes CODE et QUANTITE)"
+                  ? "Importer un fichier Excel (colonnes CODE et QUANTITE) — un récap de vérification s'affiche avant toute écriture"
                   : "Choisissez d'abord une zone"
               }
             >
-              <HiUpload /> {importingExcel ? "Import…" : "Importer un Excel"}
+              <HiUpload />{" "}
+              {calculApercuExcel
+                ? "Analyse…"
+                : importingExcel
+                  ? "Import…"
+                  : "Importer un Excel"}
             </button>
 
             <button
@@ -355,7 +438,9 @@ const ImportComptageZone = ({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = ""; // permet de réimporter le même fichier
-                if (file) lancerExcel(file);
+                // Aperçu d'abord : rien n'est écrit tant que le récap n'est
+                // pas confirmé (13/12/2026).
+                if (file) verifierExcel(file);
               }}
             />
 
@@ -407,6 +492,30 @@ const ImportComptageZone = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Récap de vérification de l'import Excel : même fenêtre que les
+          proformas — rien n'est écrit tant que ce n'est pas confirmé. */}
+      {apercuExcel && (
+        <ApercuImportModal
+          apercu={apercuExcel.apercu}
+          enCours={importingExcel}
+          onRetour={() => setApercuExcel(null)}
+          onConfirmer={lancerExcel}
+        />
+      )}
+
+      {/* Fin d'import Excel : imprimer la fiche, ou pas — même fenêtre que
+          les proformas. */}
+      {finImportExcel && (
+        <ModaleChoixImpression
+          zone={finImportExcel.zone}
+          message={finImportExcel.message}
+          ficheExistait={finImportExcel.ficheExistait}
+          enCours={impressionExcelEnCours}
+          onImprimer={terminerExcelAvecImpression}
+          onSansImpression={terminerExcelSansImpression}
+        />
       )}
 
       {editionFiltre && (
@@ -1104,66 +1213,88 @@ const ProformasModal = ({
         />
       )}
 
-      {/* FIN D'IMPORT — proposer l'impression de la fiche de contrôle.
-          Pas de clic sur l'overlay pour fermer : le choix doit être explicite
-          (les deux boutons ferment la fenêtre). ⚠️ stopPropagation sur
-          l'overlay AUSSI : il est rendu DANS l'overlay parent, dont le onClick
-          fermerait toute la fenêtre sans choix. */}
+      {/* FIN D'IMPORT — proposer l'impression de la fiche de contrôle
+          (fenêtre partagée avec l'import Excel). */}
       {finImport && (
-        <div className="icz-overlay" onClick={(e) => e.stopPropagation()}>
-          <div
-            className="icz-modal icz-modal-etroit"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="icz-modal-head">
-              <h2>
-                <HiPrinter /> Import terminé — imprimer la fiche ?
-              </h2>
-            </div>
-            <div className="icz-msg ok">{finImport.message}</div>
-            <p className="icz-hint">
-              La fiche de contrôle de la zone <b>{libelleZone(zone)}</b> a été{" "}
-              {finImport.ficheExistait ? (
-                <>
-                  <b>régénérée</b> (réédition : cet import s'ajoute à ceux déjà
-                  intégrés sur la zone)
-                </>
-              ) : (
-                <>
-                  <b>créée</b> (première édition pour cette zone)
-                </>
-              )}{" "}
-              et archivée. Les lignes sont déjà dans le Détail des bipages et
-              le calcul des écarts — <b>quel que soit votre choix</b>, seul le
-              départ vers l'imprimante en dépend.
-            </p>
-            <div className="icz-modal-actions">
-              <button
-                className="btn-icon"
-                onClick={terminerSansImpression}
-                disabled={impressionEnCours}
-              >
-                Ne pas imprimer
-              </button>
-              <button
-                className="btn-primary"
-                onClick={terminerAvecImpression}
-                disabled={impressionEnCours}
-              >
-                <HiPrinter />{" "}
-                {impressionEnCours
-                  ? "Envoi…"
-                  : finImport.ficheExistait
-                    ? "Imprimer (réédition)"
-                    : "Imprimer la fiche"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ModaleChoixImpression
+          zone={zone}
+          message={finImport.message}
+          ficheExistait={finImport.ficheExistait}
+          enCours={impressionEnCours}
+          onImprimer={terminerAvecImpression}
+          onSansImpression={terminerSansImpression}
+        />
       )}
     </div>
   );
 };
+
+// ───────────────────────────────────────────────────────────────────────────
+//  MODALE « Import terminé — imprimer la fiche ? »
+//
+//  Partagée par l'import de proformas et l'import Excel (13/12/2026). Pas de
+//  clic sur l'overlay pour fermer : le choix doit être explicite (les deux
+//  boutons ferment la fenêtre). ⚠️ stopPropagation sur l'overlay AUSSI :
+//  rendue DANS l'overlay de la fenêtre proforma, dont le onClick fermerait
+//  tout sans choix. « Ne pas imprimer » est un VRAI bouton (icz-btn-sec),
+//  même gabarit que « Imprimer » — demande client du 13/12/2026.
+// ───────────────────────────────────────────────────────────────────────────
+
+const ModaleChoixImpression = ({
+  zone,
+  message,
+  ficheExistait,
+  enCours,
+  onImprimer,
+  onSansImpression,
+}) => (
+  <div className="icz-overlay" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="icz-modal icz-modal-etroit"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="icz-modal-head">
+        <h2>
+          <HiPrinter /> Import terminé — imprimer la fiche ?
+        </h2>
+      </div>
+      <div className="icz-msg ok">{message}</div>
+      <p className="icz-hint">
+        La fiche de contrôle de la zone <b>{libelleZone(zone)}</b> a été{" "}
+        {ficheExistait ? (
+          <>
+            <b>régénérée</b> (réédition : cet import s'ajoute à ceux déjà
+            intégrés sur la zone)
+          </>
+        ) : (
+          <>
+            <b>créée</b> (première édition pour cette zone)
+          </>
+        )}{" "}
+        et archivée. Les lignes sont déjà dans le Détail des bipages et le
+        calcul des écarts — <b>quel que soit votre choix</b>, seul le départ
+        vers l'imprimante en dépend.
+      </p>
+      <div className="icz-modal-actions">
+        <button
+          className="icz-btn-sec"
+          onClick={onSansImpression}
+          disabled={enCours}
+        >
+          <HiX /> Ne pas imprimer
+        </button>
+        <button className="btn-primary" onClick={onImprimer} disabled={enCours}>
+          <HiPrinter />{" "}
+          {enCours
+            ? "Envoi…"
+            : ficheExistait
+              ? "Imprimer (réédition)"
+              : "Imprimer la fiche"}
+        </button>
+      </div>
+    </div>
+  </div>
+);
 
 // ───────────────────────────────────────────────────────────────────────────
 //  MODALE « Vérifier avant d'intégrer »
@@ -1265,7 +1396,16 @@ const ApercuImportModal = ({ apercu, enCours, onRetour, onConfirmer }) => {
 
         <div className="icz-resultats">
           <span>
-            {t.nbProformas} proforma(s) · <b>{t.nbArticles}</b> article(s) ·{" "}
+            {/* Même fenêtre pour les DEUX sources (13/12/2026) : proformas
+                (totaux.nbProformas) ou fichier Excel (apercu.fichier). */}
+            {t.nbProformas !== undefined && <>{t.nbProformas} proforma(s) · </>}
+            {apercu.fichier && (
+              <>
+                Fichier <b>{apercu.fichier.nom}</b> · {apercu.fichier.lignes}{" "}
+                ligne(s) ·{" "}
+              </>
+            )}
+            <b>{t.nbArticles}</b> article(s) ·{" "}
             {fmtQte(t.unitesAvant)} déjà compté(s) → <b>{fmtQte(t.unitesApres)}</b>{" "}
             après ({fmtMouvement(t.unitesMouvement)})
             {t.nbNouveaux > 0 && (
@@ -1288,6 +1428,20 @@ const ApercuImportModal = ({ apercu, enCours, onRetour, onConfirmer }) => {
           <div className="icz-msg err">
             {echecs.length} proforma(s) ignorée(s) :{" "}
             {echecs.map((p) => `${p.numfact} (${p.message})`).join(", ")}.
+          </div>
+        )}
+
+        {/* Lignes du fichier Excel écartées à la lecture : dites AVANT
+            l'écriture, pas après. */}
+        {(apercu.fichier?.ignorees || []).length > 0 && (
+          <div className="icz-msg attention">
+            {apercu.fichier.ignorees.length} ligne(s) du fichier ignorée(s)
+            (quantité absente ou nulle) :{" "}
+            {apercu.fichier.ignorees
+              .slice(0, 10)
+              .map((l) => `ligne ${l.ligne} (${l.code})`)
+              .join(", ")}
+            {apercu.fichier.ignorees.length > 10 ? ", …" : ""}.
           </div>
         )}
 
@@ -1353,8 +1507,8 @@ const ApercuImportModal = ({ apercu, enCours, onRetour, onConfirmer }) => {
         </div>
 
         <div className="icz-modal-actions">
-          <button className="btn-icon" onClick={onRetour}>
-            Retour
+          <button className="icz-btn-sec" onClick={onRetour}>
+            <HiX /> Retour
           </button>
           <button
             className={`btn-primary ${deduction ? "icz-btn-deduction" : ""}`}

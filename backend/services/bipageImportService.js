@@ -1339,28 +1339,19 @@ export const genererModeleExcelBipage = async () => {
  * comptage). Deux fichiers de noms différents s'additionnent, et les deux modes
  * coexistent.
  */
-export const importerExcelBipage = async (
-  entreprise,
-  session,
-  zone,
-  nomFichier,
-  buffer,
-  mode = "inventaire",
-  agent = {},
-) => {
-  const deduction = mode === "deduction";
-  const zoneCode = trim(zone?.code);
-  const emplacement = trim(zone?.type);
-  // Photographié AVANT l'import : voir importerProformas.
-  const premierComptage = await zoneJamaisComptee(session, zone);
-
+/**
+ * Lecture d'un fichier Excel de comptage : UNE SEULE implémentation, partagée
+ * par l'aperçu et l'import réel (13/12/2026) — l'aperçu doit montrer
+ * EXACTEMENT ce que l'import écrira, un deuxième parseur finirait par dériver.
+ * Repérage des colonnes CODE / QUANTITE sur la première ligne, quel que soit
+ * leur ordre ; à défaut on prend les deux premières colonnes.
+ */
+const parserExcelBipage = async (buffer) => {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const ws = wb.getWorksheet("Bipage") || wb.worksheets[0];
   if (!ws) throw new Error("Fichier Excel vide.");
 
-  // Repérage des colonnes CODE / QUANTITE sur la première ligne, quel que soit
-  // leur ordre ; à défaut on prend les deux premières colonnes.
   const entetes = {};
   ws.getRow(1).eachCell((cell, col) => {
     const t = trim(cell.value).toUpperCase();
@@ -1392,13 +1383,162 @@ export const importerExcelBipage = async (
   if (!aCompter.length) {
     throw new Error("Aucune ligne exploitable (colonnes CODE et QUANTITE).");
   }
+  return { aCompter, ignorees };
+};
 
-  const { rows } = await construireLignes(entreprise, aCompter);
-  // La référence identifie l'import : mode + fichier + zone. Deux modes, deux
-  // fichiers ou deux zones ne s'écrasent donc jamais ; le même trio, si.
-  const reference = `${deduction ? "deduction" : "excel"} ${trim(nomFichier)} ${zoneCode}${
+// La référence identifie l'import : mode + fichier + zone. Deux modes, deux
+// fichiers ou deux zones ne s'écrasent donc jamais ; le même trio, si.
+// Partagée par l'import ET l'aperçu (le « déjà compté » doit exclure les
+// lignes que ce même fichier va remplacer).
+const referenceExcelBipage = (nomFichier, zoneCode, emplacement, deduction) =>
+  `${deduction ? "deduction" : "excel"} ${trim(nomFichier)} ${zoneCode}${
     emplacement ? `_${emplacement}` : ""
   }`;
+
+/**
+ * APERÇU d'un import Excel sur une zone : ce qui va changer, article par
+ * article, SANS RIEN ÉCRIRE (demande client du 13/12/2026 — même écran de
+ * confirmation que l'import de proformas). Même forme de réponse que
+ * `previsualiserImportProformas`, avec `fichier` à la place de `proformas`.
+ */
+export const previsualiserImportExcel = async (
+  entreprise,
+  session,
+  zone,
+  nomFichier,
+  buffer,
+  mode = "inventaire",
+) => {
+  const deduction = mode === "deduction";
+  const zoneCode = trim(zone?.code);
+  const emplacement = trim(zone?.type);
+
+  const etat = etatZoneImport(session, zone);
+  const reference = referenceExcelBipage(
+    nomFichier,
+    zoneCode,
+    emplacement,
+    deduction,
+  );
+  const dejaCompte = await comptageExistant(session, zone, [reference]);
+
+  // Même cas piégeux que l'aperçu proforma : zone déposée au collecteur mais
+  // .DAT pas encore traité → « 0 déjà compté » serait lu de travers.
+  const comptageEnAttente =
+    dejaCompte.size === 0 &&
+    !!(await InventaireCollecte.exists({
+      session: session._id,
+      zoneCode: zone.code,
+      zoneType: zone.type || "",
+    }));
+
+  const { aCompter, ignorees } = await parserExcelBipage(buffer);
+  const { rows } = await construireLignes(entreprise, aCompter);
+
+  const mouvements = new Map();
+  for (const r of rows) {
+    const cle = cleArticle(r.nart === "-" ? "" : r.nart, r.code);
+    if (!cle) continue;
+    const acc = mouvements.get(cle) || {
+      cle,
+      code: r.code,
+      nart: r.nart === "-" ? "" : r.nart,
+      gencod: r.gencod || "",
+      designation: r.designation,
+      stock: typeof r.stock === "number" ? r.stock : null,
+      inconnu: !!r.nonTrouve,
+      quantite: 0,
+    };
+    acc.quantite += r.qte;
+    if (!acc.designation && r.designation) acc.designation = r.designation;
+    mouvements.set(cle, acc);
+  }
+
+  const articles = [...mouvements.values()].map((m) => {
+    const avant = dejaCompte.get(m.cle)?.quantite || 0;
+    const mouvement = deduction ? -m.quantite : m.quantite;
+    const apres = avant + mouvement;
+    return {
+      code: m.code,
+      nart: m.nart,
+      designation: m.designation || dejaCompte.get(m.cle)?.designation || "",
+      stock: m.stock,
+      inconnu: m.inconnu,
+      avant,
+      mouvement,
+      apres,
+      nouveau: !dejaCompte.has(m.cle),
+      negatif: apres < 0,
+    };
+  });
+
+  // Ce qui demande une décision remonte : négatifs, puis nouveautés.
+  articles.sort((a, b) => {
+    if (a.negatif !== b.negatif) return a.negatif ? -1 : 1;
+    if (a.nouveau !== b.nouveau) return a.nouveau ? -1 : 1;
+    return (a.designation || "").localeCompare(b.designation || "");
+  });
+
+  return {
+    mode: deduction ? "deduction" : "inventaire",
+    zone: { code: zoneCode, libelle: trim(zone?.libelle), type: emplacement },
+    etat,
+    comptageEnAttente,
+    fichier: {
+      nom: trim(nomFichier),
+      lignes: rows.length,
+      unites: rows.reduce((t, r) => t + r.qte, 0),
+      ignorees,
+      inconnus: rows.filter((r) => r.nonTrouve).length,
+    },
+    articles,
+    totaux: {
+      nbArticles: articles.length,
+      nbNouveaux: articles.filter((a) => a.nouveau).length,
+      nbNegatifs: articles.filter((a) => a.negatif).length,
+      unitesMouvement: articles.reduce((t, a) => t + a.mouvement, 0),
+      unitesAvant: articles.reduce((t, a) => t + a.avant, 0),
+      unitesApres: articles.reduce((t, a) => t + a.apres, 0),
+    },
+  };
+};
+
+export const importerExcelBipage = async (
+  entreprise,
+  session,
+  zone,
+  nomFichier,
+  buffer,
+  mode = "inventaire",
+  agent = {},
+  options = {},
+) => {
+  const deduction = mode === "deduction";
+  // `imprimer` (13/12/2026, aligné sur importerProformas) : l'écran importe
+  // avec `imprimer: false` puis demande si la fiche doit sortir. Défaut TRUE :
+  // comportement historique (impression automatique) pour tout appelant qui
+  // ne passe rien.
+  const imprimer = options.imprimer !== false;
+  const zoneCode = trim(zone?.code);
+  const emplacement = trim(zone?.type);
+  // Photographié AVANT l'import : voir importerProformas.
+  const premierComptage = await zoneJamaisComptee(session, zone);
+  // La fiche groupée existait-elle déjà ? (= cet import est un AJOUT, la
+  // fiche sera une RÉÉDITION). Sert au message « imprimer ou non » de l'écran.
+  const ficheExistait = !!(await FicheControle.exists({
+    session: session._id,
+    datFileName: referenceImportsZone(zoneCode, emplacement),
+  }));
+
+  const { aCompter, ignorees } = await parserExcelBipage(buffer);
+
+  const { rows } = await construireLignes(entreprise, aCompter);
+  const reference = referenceExcelBipage(
+    nomFichier,
+    zoneCode,
+    emplacement,
+    deduction,
+  );
 
   await LigneBipage.deleteMany({ session: session._id, datFileName: reference });
   await LigneBipage.insertMany(
@@ -1429,11 +1569,13 @@ export const importerExcelBipage = async (
 
   // LA fiche de contrôle de la ZONE (cumul de tous ses imports), régénérée
   // complète — pas une fiche par fichier (demande client du 16/11/2026).
+  // `impressionAuto` suit le choix de l'écran, comme l'import de proformas.
   await enregistrerFicheZoneImports({
     entreprise,
     session,
     zoneCode,
     zoneType: emplacement,
+    impressionAuto: imprimer,
   });
 
   // Premier comptage de la zone : papillonnage et bipage passent à « fait ».
@@ -1452,6 +1594,7 @@ export const importerExcelBipage = async (
     nonTrouves: rows.filter((r) => r.nonTrouve).length,
     phasesMarquees,
     ignorees,
+    fiche: { existait: ficheExistait },
   };
 };
 
@@ -1462,6 +1605,7 @@ export default {
   getProformasEligibles,
   importerProformas,
   previsualiserImportProformas,
+  previsualiserImportExcel,
   etatZoneImport,
   genererModeleExcelBipage,
   importerExcelBipage,

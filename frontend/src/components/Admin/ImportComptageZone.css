@@ -615,3 +615,33 @@
 
 /* La case « sans les gisements GISMx » a été retirée le 13/12/2026 : son
    filtre est devenu la règle (la liste ne vient plus des fiches articles). */
+
+/* Bouton SECONDAIRE des modales (13/12/2026, demande client) : « Ne pas
+   imprimer » et « Retour » sortaient en .btn-icon — un lien gris qu'on ne
+   lisait pas comme un bouton à côté du btn-primary. Même gabarit que le
+   bouton principal, en neutre. ⚠️ Autosuffisant : un composant lazy ne doit
+   jamais compter sur le CSS d'un autre écran. */
+.icz-btn-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-primary, #e2e8f0);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.icz-btn-sec:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.22);
+  border-color: rgba(148, 163, 184, 0.7);
+}
+
+.icz-btn-sec:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

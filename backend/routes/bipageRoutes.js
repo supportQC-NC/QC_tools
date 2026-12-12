@@ -36,6 +36,7 @@ import {
   importProformasBipage,
   ficheProformaImportee,
   modeleExcelBipage,
+  apercuImportExcel,
   importExcelBipage,
 } from "../controllers/bipageController.js";
 import { protect } from "../middleware/authMiddleware.js";
@@ -150,6 +151,10 @@ router.get("/:entrepriseId/proformas/:numfact/fiche-pdf", protect, canReadImport
 
 // ─── Import depuis un fichier Excel ───────────────────────────────────────
 router.get("/:entrepriseId/modele-excel", protect, canReadImport, checkEntrepriseAccess, modeleExcelBipage);
+// Aperçu sans écriture (13/12/2026) : le fichier est renvoyé une seconde fois
+// à l'import réel après confirmation — même garde de lecture que l'aperçu
+// proforma.
+router.post("/:entrepriseId/import-excel/apercu", protect, canReadImport, checkEntrepriseAccess, uploadExcel, apercuImportExcel);
 router.post("/:entrepriseId/import-excel", protect, canWriteImport, checkEntrepriseAccess, uploadExcel, importExcelBipage);
 
 // ─── Ajout contrôle inventaire ────────────────────────────────────────────

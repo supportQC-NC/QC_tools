@@ -440,7 +440,9 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
     // Le nom du fichier n'a plus aucun rôle fonctionnel : zone, emplacement et
     // mode voyagent en query (et non en champs de formulaire), ils restent
     // lisibles côté serveur quel que soit l'ordre des parties du multipart.
-    importExcelBipage: builder.mutation({
+    // Aperçu AVANT écriture (13/12/2026) : même écran de confirmation que les
+    // proformas — le fichier est renvoyé une seconde fois à l'import réel.
+    apercuImportExcelBipage: builder.mutation({
       query: ({ entrepriseId, file, mode, zoneCode, emplacement }) => {
         const formData = new FormData();
         formData.append("file", file, file.name);
@@ -449,6 +451,25 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
           zoneCode: zoneCode || "",
         });
         if (emplacement) params.set("emplacement", emplacement);
+        return {
+          url: `${BASE}/${entrepriseId}/import-excel/apercu?${params.toString()}`,
+          method: "POST",
+          body: formData,
+        };
+      },
+    }),
+    importExcelBipage: builder.mutation({
+      // `imprimer: false` (13/12/2026) : l'écran demande APRÈS l'import si la
+      // fiche part à l'imprimante — défaut (omis) = impression auto historique.
+      query: ({ entrepriseId, file, mode, zoneCode, emplacement, imprimer }) => {
+        const formData = new FormData();
+        formData.append("file", file, file.name);
+        const params = new URLSearchParams({
+          mode: mode === "deduction" ? "deduction" : "inventaire",
+          zoneCode: zoneCode || "",
+        });
+        if (emplacement) params.set("emplacement", emplacement);
+        if (imprimer === false) params.set("imprimer", "0");
         return {
           url: `${BASE}/${entrepriseId}/import-excel?${params.toString()}`,
           method: "POST",
@@ -504,5 +525,6 @@ export const {
   useLazyGetProformasBipageQuery,
   useApercuImportProformasMutation,
   useImportProformasBipageMutation,
+  useApercuImportExcelBipageMutation,
   useImportExcelBipageMutation,
 } = bipageApiSlice;
