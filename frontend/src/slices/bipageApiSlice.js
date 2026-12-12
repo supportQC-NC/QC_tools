@@ -13,15 +13,19 @@ const BASE = "/api/bipages";
 const tagsBipage = (entrepriseId, ...facettes) =>
   facettes.map((f) => ({ type: "Bipage", id: `${f}-${entrepriseId}` }));
 
-/** URL d'export CSV (relative à BASE_URL). Inclut zone, type et search. */
+/** URL d'export CSV (relative à BASE_URL). Inclut zone, type et recherches. */
 export const getBipagesCsvUrl = (
   entrepriseId,
-  { zone, type, search, marque, verif } = {},
+  { zone, type, search, nart, gencod, marque, verif } = {},
 ) => {
   const params = new URLSearchParams();
   if (zone) params.set("zone", zone);
   if (type) params.set("type", type);
   if (search) params.set("search", search);
+  // Recherches SÉPARÉES NART / GENCODE (12/12/2026) — remplacent `search` à
+  // l'écran, qui reste accepté côté serveur.
+  if (nart) params.set("nart", nart);
+  if (gencod) params.set("gencod", gencod);
   // L'export suit le filtre affiché : exporter « tout » depuis un écran filtré
   // sur les lignes corrigées serait un piège.
   if (marque) params.set("marque", marque);
@@ -34,11 +38,24 @@ export const getBipagesCsvUrl = (
 export const bipageApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getBipages: builder.query({
-      query: ({ entrepriseId, zone, type, search, marque, surstock, verif }) => {
+      query: ({
+        entrepriseId,
+        zone,
+        type,
+        search,
+        nart,
+        gencod,
+        marque,
+        surstock,
+        verif,
+      }) => {
         const params = new URLSearchParams();
         if (zone) params.set("zone", zone);
         if (type) params.set("type", type);
         if (search) params.set("search", search);
+        // Recherches séparées NART / GENCODE (12/12/2026).
+        if (nart) params.set("nart", nart);
+        if (gencod) params.set("gencod", gencod);
         if (marque) params.set("marque", marque);
         // Sur-comptage : somme bipée par article > stock théorique.
         if (surstock) params.set("surstock", "1");
@@ -258,6 +275,8 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         zone,
         type,
         search,
+        nart,
+        gencod,
         marque,
       }) => {
         const params = new URLSearchParams({ format: "json" });
@@ -273,6 +292,9 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         if (zone) params.set("zone", zone);
         if (type) params.set("type", type);
         if (search) params.set("search", search);
+        // Recherches séparées NART / GENCODE (12/12/2026).
+        if (nart) params.set("nart", nart);
+        if (gencod) params.set("gencod", gencod);
         if (marque) params.set("marque", marque);
         return `${BASE}/${entrepriseId}/ecarts?${params.toString()}`;
       },
@@ -328,11 +350,14 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
     // filtres normaux. Portée = les filtres COURANTS de l'écran. La trace de
     // correction (repère du mode lignes, valeurs d'origine) est conservée.
     purgerCorrectionsEcarts: builder.mutation({
-      query: ({ entrepriseId, zone, type, search, marque }) => {
+      query: ({ entrepriseId, zone, type, search, nart, gencod, marque }) => {
         const params = new URLSearchParams();
         if (zone) params.set("zone", zone);
         if (type) params.set("type", type);
         if (search) params.set("search", search);
+        // Recherches séparées NART / GENCODE (12/12/2026).
+        if (nart) params.set("nart", nart);
+        if (gencod) params.set("gencod", gencod);
         if (marque) params.set("marque", marque);
         const qs = params.toString();
         return {

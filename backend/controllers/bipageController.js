@@ -90,8 +90,26 @@ const buildFilter = (session, query) => {
     // `gencod` et `codeScanne` sont dans la recherche parce qu'ils sont
     // AFFICHÉS : l'utilisateur qui lit un code à l'écran doit pouvoir le
     // retaper ici, qu'il s'agisse du code bipé ou du gencode du catalogue.
+    // (Paramètre HISTORIQUE, conservé : l'écran envoie désormais `nart` et
+    // `gencod` séparés — voir ci-dessous.)
     clauses.push({
       $or: [{ nart: rx }, { eanArticle: rx }, { gencod: rx }, { codeScanne: rx }],
+    });
+  }
+
+  // Recherche SÉPARÉE NART / GENCODE (12/12/2026, demande client) : deux
+  // champs distincts à l'écran. `nart` ne fouille QUE le NART résolu ;
+  // `gencod` fouille les trois champs de code-barres affichés (gencode du
+  // catalogue, EAN de la fiche, code réellement bipé — l'utilisateur retape
+  // ce qu'il lit, quelle que soit la colonne). Les deux se cumulent (ET).
+  if (query.nart) {
+    const rx = new RegExp(escapeRegex(String(query.nart).trim()), "i");
+    clauses.push({ nart: rx });
+  }
+  if (query.gencod) {
+    const rx = new RegExp(escapeRegex(String(query.gencod).trim()), "i");
+    clauses.push({
+      $or: [{ gencod: rx }, { eanArticle: rx }, { codeScanne: rx }],
     });
   }
 

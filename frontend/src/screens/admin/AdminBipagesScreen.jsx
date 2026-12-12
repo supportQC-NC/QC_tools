@@ -418,7 +418,11 @@ const AdminBipagesScreen = () => {
   const paramsUrl = new URLSearchParams(window.location.search);
   const [type, setType] = useState(paramsUrl.get("type") || "");
   const [zone, setZone] = useState(paramsUrl.get("zone") || "");
-  const [searchInput, setSearchInput] = useState("");
+  // Recherche SÉPARÉE NART / GENCODE (12/12/2026, demande client — remplace le
+  // champ unique « NART ou GENCODE ») : deux inputs empilés, chacun débouncé.
+  // Les deux se CUMULENT (ET) quand les deux sont remplis.
+  const [searchNartInput, setSearchNartInput] = useState("");
+  const [searchGencodInput, setSearchGencodInput] = useState("");
   // Provenance : "" (tout) | ajoutees | modifiees | touchees.
   // Répond à la question de fin d'inventaire : « qu'est-ce qui n'est pas brut
   // de collecteur ? » — c'est ce qu'un contrôleur veut relire en priorité.
@@ -436,7 +440,9 @@ const AdminBipagesScreen = () => {
   // du client : une ligne corrigée sortait du filtre pendant la correction,
   // la liste bougeait sous les doigts. Les PASTILLES d'anomalie sur les
   // lignes restent — c'est le filtre qui perturbait, pas le repère.)
-  const [search, setSearch] = useState("");
+  // Valeurs APPLIQUÉES des deux recherches (débouncées depuis les inputs).
+  const [searchNart, setSearchNart] = useState("");
+  const [searchGencod, setSearchGencod] = useState("");
   const [msg, setMsg] = useState("");
   const [exporting, setExporting] = useState(false);
   // Feuille d'écarts : mêmes réglages que l'écran Inventaire proforma, le
@@ -534,11 +540,15 @@ const AdminBipagesScreen = () => {
   const nartModifie = useRef(new Set());
   const [enResolution, setEnResolution] = useState(() => new Set());
 
-  // debounce de la recherche
+  // debounce des deux recherches (NART / GENCODE)
   useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput), 300);
+    const t = setTimeout(() => setSearchNart(searchNartInput.trim()), 300);
     return () => clearTimeout(t);
-  }, [searchInput]);
+  }, [searchNartInput]);
+  useEffect(() => {
+    const t = setTimeout(() => setSearchGencod(searchGencodInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchGencodInput]);
 
   // debounce de la liste de NART : saisie libre (retour à la ligne, virgule,
   // point-virgule, espace), normalisée en liste à virgules pour l'API.
@@ -593,7 +603,8 @@ const AdminBipagesScreen = () => {
         entrepriseId: selectedEntreprise,
         zone,
         type,
-        search,
+        nart: searchNart,
+        gencod: searchGencod,
         marque,
         surstock: surstock ? "1" : "",
         verif,
@@ -637,7 +648,8 @@ const AdminBipagesScreen = () => {
       narts: groupBy === "narts" ? nartsListe : "",
       zone,
       type,
-      search,
+      nart: searchNart,
+      gencod: searchGencod,
       marque,
     },
     {
@@ -1179,7 +1191,11 @@ const AdminBipagesScreen = () => {
       // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
       if (zone) params.set("zone", zone);
       if (type) params.set("type", type);
-      if (search) params.set("search", search);
+      // Recherches SAISIES (pas les valeurs débouncées) : même règle que le
+      // seuil, le clic peut précéder l'application de la dernière frappe.
+      if (searchNartInput.trim()) params.set("nart", searchNartInput.trim());
+      if (searchGencodInput.trim())
+        params.set("gencod", searchGencodInput.trim());
       if (marque) params.set("marque", marque);
 
       const url = `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`;
@@ -1261,7 +1277,8 @@ const AdminBipagesScreen = () => {
         entrepriseId: selectedEntreprise,
         zone,
         type,
-        search,
+        nart: searchNart,
+        gencod: searchGencod,
         marque,
       }).unwrap();
       setMsg(
@@ -1283,7 +1300,8 @@ const AdminBipagesScreen = () => {
       const url = `${BASE_URL}${getBipagesCsvUrl(selectedEntreprise, {
         zone,
         type,
-        search,
+        nart: searchNart,
+        gencod: searchGencod,
         marque,
         verif,
       })}`;
@@ -1876,14 +1894,29 @@ const AdminBipagesScreen = () => {
               Qté bipée &gt; stock
             </label>
 
-            <div className="search-box">
-              <HiSearch />
-              <input
-                type="text"
-                placeholder="Rechercher NART ou GENCODE…"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
+            {/* Recherche SÉPARÉE NART / GENCODE (12/12/2026, demande client) :
+                deux champs empilés — remplis tous les deux, ils se cumulent. */}
+            <div className="search-col">
+              <div className="search-box">
+                <HiSearch />
+                <input
+                  type="text"
+                  placeholder="Rechercher par NART…"
+                  value={searchNartInput}
+                  onChange={(e) => setSearchNartInput(e.target.value)}
+                  title="Recherche UNIQUEMENT sur le NART (référence interne)"
+                />
+              </div>
+              <div className="search-box">
+                <HiSearch />
+                <input
+                  type="text"
+                  placeholder="Rechercher par GENCODE…"
+                  value={searchGencodInput}
+                  onChange={(e) => setSearchGencodInput(e.target.value)}
+                  title="Recherche UNIQUEMENT sur les codes-barres : gencode du catalogue, EAN de la fiche et code réellement bipé"
+                />
+              </div>
             </div>
 
             <span className="bipages-count">
@@ -1946,7 +1979,8 @@ const AdminBipagesScreen = () => {
             verif ||
             marque ||
             surstock ||
-            search) && (
+            searchNart ||
+            searchGencod) && (
             <div className="filtres-actifs">
               <span className="filtres-actifs-titre">Filtres :</span>
               {type && (
@@ -1979,14 +2013,24 @@ const AdminBipagesScreen = () => {
                   Qté bipée &gt; stock
                 </ChipFiltre>
               )}
-              {search && (
+              {searchNart && (
                 <ChipFiltre
                   onRetirer={() => {
-                    setSearch("");
-                    setSearchInput("");
+                    setSearchNart("");
+                    setSearchNartInput("");
                   }}
                 >
-                  « {search} »
+                  NART « {searchNart} »
+                </ChipFiltre>
+              )}
+              {searchGencod && (
+                <ChipFiltre
+                  onRetirer={() => {
+                    setSearchGencod("");
+                    setSearchGencodInput("");
+                  }}
+                >
+                  Gencode « {searchGencod} »
                 </ChipFiltre>
               )}
               <button
@@ -1998,8 +2042,10 @@ const AdminBipagesScreen = () => {
                   setVerif("");
                   setMarque("");
                   setSurstock(false);
-                  setSearch("");
-                  setSearchInput("");
+                  setSearchNart("");
+                  setSearchNartInput("");
+                  setSearchGencod("");
+                  setSearchGencodInput("");
                 }}
               >
                 Tout effacer

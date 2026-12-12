@@ -391,6 +391,22 @@
   width: 100%;
 }
 
+/* Recherche SÉPARÉE NART / GENCODE (12/12/2026) : deux champs empilés dans la
+   colonne — chacun garde le style .search-box, en plus compact pour que la
+   paire ne dépasse pas trop la hauteur des autres filtres de la barre. */
+.admin-bipages .search-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.admin-bipages .search-col .search-box {
+  padding: 4px 10px;
+  min-width: 0;
+}
+
 .bipages-count {
   font-size: 12px;
   color: var(--text-secondary);
@@ -1698,7 +1714,8 @@
   }
 
   .bipages-toolbar .filter-select,
-  .admin-bipages .search-box {
+  .admin-bipages .search-box,
+  .admin-bipages .search-col {
     width: 100%;
     min-width: 0;
   }
