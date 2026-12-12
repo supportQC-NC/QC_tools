@@ -1458,13 +1458,15 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     if (Array.isArray(r.zonesBipees) && r.zonesBipees.length) {
       for (const z of r.zonesBipees) z.libelle = libelleRayon(z.code, z.type);
       r.detail = r.zonesBipees.map((z) => ({
-        // « ligne 12/125 » = position de l'article sur la fiche de contrôle
-        // bipage de cette zone : le contrôleur va droit à la bonne ligne.
+        // « 12/125 » = position de l'article sur la fiche de contrôle bipage
+        // de cette zone : le contrôleur va droit à la bonne ligne.
         // « ajout » = le gisement comprend un bipage d'AJOUT (zone complétée).
-        texte: `Gisement ${z.code}${z.libelle ? ` — ${z.libelle}` : ""}${
+        // ⚠️ Pas de mot « Gisement » ni « ligne » (demande client du
+        // 13/12/2026) : ils tronquaient le libellé du rayon sur le PDF.
+        texte: `${z.code}${z.libelle ? ` — ${z.libelle}` : ""}${
           z.type ? ` · ${z.type}` : ""
         }${
-          z.ligne ? ` · ligne ${z.ligne}${z.lignesFiche ? `/${z.lignesFiche}` : ""}` : ""
+          z.ligne ? ` · ${z.ligne}${z.lignesFiche ? `/${z.lignesFiche}` : ""}` : ""
         }${z.ajout ? " · ajout" : ""}`,
         numfact: "",
         qte: z.qte,

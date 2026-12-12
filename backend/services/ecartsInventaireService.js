@@ -230,40 +230,43 @@ export const dessinerDocInventaire = async ({
 
       // Sous-lignes "bipé où / combien" (articles sur ≥ 2 proformas)
       if (Array.isArray(r.detail) && r.detail.length) {
+        // Cellules DÉSIGNATION → STOCK fusionnées (13/12/2026, demande
+        // client) : le texte du gisement (code + libellé du rayon + repère de
+        // ligne) déborde sur les colonnes vides au lieu d'être tronqué à la
+        // seule largeur de la désignation. Pas de « ↳ » : le glyphe n'existe
+        // pas dans la police standard du PDF et sortait en « ! ».
+        const iDesign = COLS.findIndex((c) => c.key === "design");
+        const iQte = COLS.findIndex((c) => c.key === "qte");
+        const wFusion = COLS.slice(iDesign, iQte).reduce((a, c) => a + c.w, 0);
         for (const d of r.detail) {
           const sh = 12;
           ensureSpace(sh);
           // Les sous-lignes proforma portent un numéro de document ; celles
           // des gisements bipés n'en ont pas — pas de parenthèses vides.
-          const sub = {
-            nart: "",
-            att: "",
-            design: `   ↳ ${d.texte ? d.texte + " " : ""}${d.numfact ? `(${d.numfact})` : ""}`.trimEnd(),
-            refer: "",
-            gencod: "",
-            fourn: "",
-            fournNom: "",
-            stock: "",
-            stockLive: "",
-            qte: d.qte,
-            diff: "",
-            diffval: "",
-            ctl: "",
-          };
+          const texte = `   ${d.texte ? d.texte + " " : ""}${
+            d.numfact ? `(${d.numfact})` : ""
+          }`.trimEnd();
           doc.save();
           doc.rect(left, y, tableW, sh).fill("#f4f1fb");
           doc.restore();
           let xs = left;
           doc.font("Helvetica-Oblique").fontSize(7).fillColor("#555");
           doc.strokeColor("#ddd");
-          COLS.forEach((c) => {
-            doc.rect(xs, y, c.w, sh).stroke();
-            let val = sub[c.key];
-            if (["stock", "qte"].includes(c.key)) {
-              val = val === "" ? "" : fmtQteDoc(val);
+          COLS.forEach((c, i) => {
+            // Colonnes couvertes par la cellule fusionnée : pas de bordure
+            // verticale, le texte de la désignation passe au-dessus.
+            if (i > iDesign && i < iQte) {
+              xs += c.w;
+              return;
             }
-            doc.text(fit(val == null ? "" : String(val), c.w), xs + 2, y + 3, {
-              width: c.w - 4,
+            const w = i === iDesign ? wFusion : c.w;
+            doc.rect(xs, y, w, sh).stroke();
+            let val = "";
+            if (i === iDesign) val = texte;
+            else if (c.key === "qte")
+              val = d.qte === "" || d.qte == null ? "" : fmtQteDoc(d.qte);
+            doc.text(fit(val, w), xs + 2, y + 3, {
+              width: w - 4,
               align: c.align,
             });
             xs += c.w;
