@@ -1159,12 +1159,15 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     throw new Error("Aucun inventaire actif.");
   }
 
-  // Regroupement : famille (2 1ers car. NART, historique), fournisseur, ou —
-  // quand la société a un artplus.dbf — groupe / famille / sous-famille
-  // artplus (demande client du 17/11/2026, mêmes rôles que l'API partenaire).
+  // Regroupement : famille (2 1ers car. NART, historique), fournisseur,
+  // GROUPE de la fiche article (champ article.GROUPE, 13/12/2026 — distinct
+  // du groupe artplus), ou — quand la société a un artplus.dbf — groupe /
+  // famille / sous-famille artplus (demande client du 17/11/2026, mêmes
+  // rôles que l'API partenaire).
   const GROUP_BY = [
     "famille",
     "fournisseur",
+    "groupe_erp",
     "ap_groupe",
     "ap_famille",
     "ap_sousfamille",
@@ -1200,6 +1203,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   }
   const seuil = Math.max(0, Number(req.query.seuil) || 0);
   const toutLeStock = req.query.perimetre === "stock";
+  // Périmètre « NON BIPÉS » (13/12/2026, demande client) : UNIQUEMENT les
+  // articles à stock jamais comptés sur l'inventaire — le complément exact du
+  // périmètre « comptés » dans l'univers « stock complet ». Chaque article
+  // sort avec qté 0 et tout son stock en écart.
+  const nonBipes = req.query.perimetre === "nonbipes";
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client du
   // 17/11/2026 — remplace le NART historique), `?ordre=nart` pour l'ancien tri.
   const ordre = req.query.ordre === "nart" ? "nart" : "design";
@@ -1436,7 +1444,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
   }
 
-  if (toutLeStock && !parListeNart) {
+  if ((toutLeStock || nonBipes) && !parListeNart) {
     if (fige) {
       // Périmètre « stock » figé = les articles qui avaient du stock AU MOMENT
       // de la photo (pas la liste réelle du cache : un article vendu depuis en
@@ -1478,6 +1486,14 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   }
 
   for (const [cle, info] of compte) {
+    // Périmètre « non bipés » : un article COMPTÉ sort de l'univers — ne
+    // restent que les articles à stock jamais bipés. Les comptages ne sont
+    // pas fusionnés (qté 0 partout, pas de repères D/C/AJ : rien n'a été
+    // compté sur ce qui reste).
+    if (nonBipes) {
+      univers.delete(cle);
+      continue;
+    }
     // Liste de NART : un article bipé hors liste n'entre pas sur la feuille.
     if (clesListe && !clesListe.has(cle)) continue;
     if (!univers.has(cle)) {
@@ -1640,7 +1656,9 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
             ? "Liste de NART"
             : groupBy === "fournisseur"
               ? "Fournisseur"
-              : "Famille",
+              : groupBy === "groupe_erp" || groupBy === "ap_groupe"
+                ? "Groupe"
+                : "Famille",
         grandTotal: 0,
         groupes: [],
         stockFige: fige
@@ -1705,6 +1723,22 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
   }
 
+  // Regroupement sur le GROUPE DE LA FICHE ARTICLE (article.GROUPE,
+  // 13/12/2026, demande client) — distinct du groupe artplus : c'est le champ
+  // de l'ERP lui-même, disponible pour TOUTES les sociétés (pas besoin
+  // d'artplus.dbf). Même canal `artplusKey` que les regroupements artplus
+  // (grouperEcarts le lit pour toute clé « libre »).
+  if (groupBy === "groupe_erp") {
+    for (const r of rowsFiltres) {
+      const idx = articleCacheService.lookupNart(acache, r.nart);
+      r.artplusKey = libelleDos(
+        String(
+          (idx !== undefined && acache.records[idx].GROUPE) || "",
+        ).trim(),
+      );
+    }
+  }
+
   const { groupes, grandTotal, groupLabel } = grouperEcarts(
     rowsFiltres,
     groupBy,
@@ -1715,9 +1749,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // le sélecteur « Périmètre » est sans effet, le titre doit le dire.
   const perimetreLabel = parListeNart
     ? `liste saisie (${nartsSaisis.length} NART)`
-    : toutLeStock
-      ? "stock complet"
-      : "articles comptés";
+    : nonBipes
+      ? "articles NON bipés"
+      : toutLeStock
+        ? "stock complet"
+        : "articles comptés";
   const ANOMALIE_LABELS = {
     manquant: "manquants seuls",
     excedent: "excédents seuls",
@@ -1748,6 +1784,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   const GROUP_BY_LABELS = {
     famille: "famille",
     fournisseur: "fournisseur",
+    groupe_erp: "groupe (fiche article)",
     ap_groupe: "groupe (artplus)",
     ap_famille: "famille (artplus)",
     ap_sousfamille: "sous-famille (artplus)",

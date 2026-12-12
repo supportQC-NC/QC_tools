@@ -1460,6 +1460,7 @@ const AdminBipagesScreen = () => {
       : {
           famille: "par famille",
           fournisseur: "par fournisseur",
+          groupe_erp: "par groupe (fiche article)",
           ap_groupe: "par groupe (artplus)",
           ap_famille: "par famille (artplus)",
           ap_sousfamille: "par sous-famille (artplus)",
@@ -1475,7 +1476,9 @@ const AdminBipagesScreen = () => {
       ? null
       : perimetre === "stock"
         ? "stock complet"
-        : "articles comptés",
+        : perimetre === "nonbipes"
+          ? "non bipés"
+          : "articles comptés",
     // Exclusion active : panneau replié, l'utilisateur doit savoir que des
     // articles sont volontairement retirés du document.
     exclusActif && exclusInput.trim()
@@ -1582,6 +1585,10 @@ const AdminBipagesScreen = () => {
               >
                 <option value="famille">Famille (2 1ers car. NART)</option>
                 <option value="fournisseur">Fournisseur</option>
+                {/* GROUPE de la fiche article (article.GROUPE, 13/12/2026) :
+                    champ de l'ERP lui-même — disponible pour toutes les
+                    sociétés, distinct du groupe artplus. */}
+                <option value="groupe_erp">Groupe (fiche article)</option>
                 {artplusDispo?.groupe && (
                   <option value="ap_groupe">Groupe (artplus)</option>
                 )}
@@ -1703,6 +1710,12 @@ const AdminBipagesScreen = () => {
                         n'ont jamais été comptés sortent avec une quantité de 0
                         et un écart négatif égal à tout leur stock.
                       </p>
+                      <p>
+                        <b>Non bipés</b> — UNIQUEMENT les articles à stock
+                        jamais comptés sur l'inventaire (le complément de
+                        « Articles comptés ») : la liste de ce qui reste à
+                        faire, ou de ce qui a disparu.
+                      </p>
                       <p className="ecarts-aide-regle">
                         <b>Pendant l'inventaire</b>, gardez « Articles comptés » :
                         les rayons pas encore faits rempliraient le document
@@ -1729,6 +1742,9 @@ const AdminBipagesScreen = () => {
               >
                 <option value="comptes">Articles comptés</option>
                 <option value="stock">Stock complet</option>
+                {/* NON BIPÉS (13/12/2026, demande client) : le complément
+                    exact — uniquement les articles à stock jamais comptés. */}
+                <option value="nonbipes">Non bipés</option>
               </select>
             </label>
 
