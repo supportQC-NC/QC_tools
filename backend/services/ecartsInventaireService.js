@@ -150,7 +150,20 @@ export const dessinerDocInventaire = async ({
 
   drawHeaderRow();
 
+  let premierGroupe = true;
   for (const g of groupes) {
+    // SAUT DE PAGE À CHAQUE GROUPE (12/12/2026, demande client) : quel que
+    // soit le regroupement choisi (famille, fournisseur, groupe / famille /
+    // sous-famille artplus — « (non classé) » compris), chaque groupe commence
+    // sur une page neuve. Le premier reste sous le titre ; en mode « Liste de
+    // NART » il n'y a qu'un groupe, donc aucun saut.
+    if (!premierGroupe) {
+      doc.addPage();
+      y = margin;
+      drawHeaderRow();
+    }
+    premierGroupe = false;
+
     // En-tête de groupe
     ensureSpace(16 + 13);
     doc.rect(left, y, tableW, 16).fillAndStroke("#d9d9d9", "#999");
