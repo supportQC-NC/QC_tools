@@ -83,13 +83,18 @@ export const dessinerDocInventaire = async ({
   // le texte PASSE À LA LIGNE dans la cellule au lieu d'être tronqué — la
   // hauteur de ligne s'adapte (voir la boucle des lignes). GENCODE (66) tient
   // ses 13 chiffres en entier à cette taille de police.
+  // TITRES D'EN-TÊTE SUR UNE SEULE LIGNE (13/12/2026, demande client) :
+  // « FOURN. » et « QTÉ CONTRÔLÉE » sortaient coupés sur deux lignes — leurs
+  // colonnes sont élargies (DÉSIGNATION cède la largeur : elle passe à la
+  // ligne de toute façon, rien n'est perdu) et drawHeaderRow interdit le
+  // retour à la ligne (police réduite au besoin pour les titres restants).
   const COLS = [
     { key: "nart", label: "NART", w: 40, align: "left" },
     { key: "att", label: "ATT", w: 26, align: "center" },
-    { key: "design", label: "DÉSIGNATION", w: avecLive ? 194 : 230, align: "left" },
+    { key: "design", label: "DÉSIGNATION", w: avecLive ? 174 : 210, align: "left" },
     { key: "refer", label: "RÉFÉRENCE", w: 62, align: "left" },
     { key: "gencod", label: "GENCODE", w: 66, align: "left" },
-    { key: "fourn", label: "FOURN.", w: 28, align: "left" },
+    { key: "fourn", label: "FOURN.", w: 36, align: "left" },
     { key: "fournNom", label: "FOURNISSEUR", w: avecLive ? 64 : 72, align: "left" },
     { key: "stock", label: avecLive ? "STOCK FIGÉ" : "STOCK", w: 44, align: "right" },
     ...(avecLive
@@ -98,7 +103,7 @@ export const dessinerDocInventaire = async ({
     { key: "qte", label: "QTÉ", w: 44, align: "right" },
     { key: "diff", label: "DIFF", w: 46, align: "right" },
     { key: "diffval", label: "DIFF (XPF)", w: 72, align: "right" },
-    { key: "ctl", label: "QTÉ CONTRÔLÉE", w: 62, align: "center" },
+    { key: "ctl", label: "QTÉ CONTRÔLÉE", w: 74, align: "center" },
   ];
   const tableW = COLS.reduce((a, c) => a + c.w, 0);
   const tableRight = left + tableW;
@@ -120,9 +125,22 @@ export const dessinerDocInventaire = async ({
     const h = 16;
     let x = left;
     doc.rect(left, y, tableW, h).fillAndStroke("#333", "#333");
-    doc.fillColor("#fff").font("Helvetica-Bold").fontSize(8);
+    doc.fillColor("#fff").font("Helvetica-Bold");
     COLS.forEach((c) => {
-      doc.text(c.label, x + 2, y + 4, { width: c.w - 4, align: c.align });
+      // Jamais de retour à la ligne dans un titre : si le libellé ne tient
+      // pas à 8 pt (« STOCK FIGÉ » / « STOCK LIVE » sur 44 pt), la police
+      // descend par demi-points jusqu'à 6 pt — jamais de troncature.
+      let size = 8;
+      doc.fontSize(size);
+      while (size > 6 && doc.widthOfString(c.label) > c.w - 4) {
+        size -= 0.5;
+        doc.fontSize(size);
+      }
+      doc.text(c.label, x + 2, y + 4, {
+        width: c.w - 4,
+        align: c.align,
+        lineBreak: false,
+      });
       x += c.w;
     });
     doc.fillColor("#000");
