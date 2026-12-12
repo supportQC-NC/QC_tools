@@ -60,7 +60,15 @@ export const dessinerDocInventaire = async ({
   const PDFDocument = mod.default;
 
   const margin = 24;
-  const doc = new PDFDocument({ size: "A4", layout: "landscape", margin });
+  // bufferPages : les pages restent en mémoire jusqu'au doc.end(), pour
+  // pouvoir y repasser écrire « Page i / n » une fois le total connu —
+  // même motif que la fiche de contrôle (ecrirePDF).
+  const doc = new PDFDocument({
+    size: "A4",
+    layout: "landscape",
+    margin,
+    bufferPages: true,
+  });
   const stream = fs.createWriteStream(outPath);
   doc.pipe(stream);
 
@@ -345,6 +353,25 @@ export const dessinerDocInventaire = async ({
       { width: tableW },
     );
   doc.fillColor("#000");
+
+  // ---- Numérotation des pages (bas à droite, demande client du 13/12/2026) ----
+  // « Page i / n » sur chaque page, total connu seulement à la fin grâce à
+  // bufferPages — même mécanique que la fiche de contrôle.
+  const pages = doc.bufferedPageRange();
+  for (let i = pages.start; i < pages.start + pages.count; i += 1) {
+    doc.switchToPage(i);
+    // Écrire SOUS la marge basse sans déclencher l'ajout automatique d'une
+    // page : pdfkit ajoute une page dès qu'un texte dépasse margins.bottom.
+    const margeBasse = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.fillColor("#000").font("Helvetica").fontSize(8);
+    doc.text(`Page ${i + 1} / ${pages.count}`, left, doc.page.height - 18, {
+      width: pageRight - left,
+      align: "right",
+      lineBreak: false,
+    });
+    doc.page.margins.bottom = margeBasse;
+  }
 
   doc.end();
   await new Promise((resolve, reject) => {
