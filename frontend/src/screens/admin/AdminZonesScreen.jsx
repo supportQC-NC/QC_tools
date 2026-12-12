@@ -272,6 +272,28 @@ const AdminZonesScreen = () => {
     }
   };
 
+  // Bascule « zone en déduction » depuis le tableau (13/12/2026) : la fiche
+  // fait foi — le serveur force le mode déduction sur tout import visant une
+  // zone marquée.
+  const basculerDeduction = async (z) => {
+    setErrorMsg("");
+    setInfoMsg("");
+    try {
+      await updateZone({
+        entrepriseId: selectedEntreprise,
+        id: z._id,
+        deduction: !z.deduction,
+      }).unwrap();
+      setInfoMsg(
+        z.deduction
+          ? `Fiche ${z.code} (${z.type}) : déduction retirée — les imports acceptent de nouveau les deux modes.`
+          : `Fiche ${z.code} (${z.type}) marquée EN DÉDUCTION : tout import y sera automatiquement retranché (quantités négatives).`,
+      );
+    } catch (err) {
+      setErrorMsg(err?.data?.message || "Changement impossible.");
+    }
+  };
+
   const handleConfirmDeleteAll = async () => {
     setConfirm(null);
     setErrorMsg("");
@@ -295,6 +317,7 @@ const AdminZonesScreen = () => {
         libelle: formZone.libelle,
         type: formZone.type,
         metreLineaire: formZone.metreLineaire,
+        deduction: !!formZone.deduction,
       }).unwrap();
       setInfoMsg(
         creee?.ajouteeAInventaireActif
@@ -567,6 +590,7 @@ const AdminZonesScreen = () => {
                     libelle: "",
                     type: "MAGASIN",
                     metreLineaire: "",
+                    deduction: false,
                   });
                 }}
                 title="Ajouter une fiche rayon qui n'existe pas dans le dictionnaire"
@@ -638,6 +662,9 @@ const AdminZonesScreen = () => {
                     <th>Libellé</th>
                     <th>Type</th>
                     <th>Origine</th>
+                    <th title="Zone en déduction : tout import de comptage (proforma / Excel) y est automatiquement retranché (quantités négatives). Cliquer sur la pastille pour basculer.">
+                      Déduction
+                    </th>
                     <th>Mètre lin.</th>
                     <th>EAN principal</th>
                     <th>EAN papillonnage</th>
@@ -649,7 +676,7 @@ const AdminZonesScreen = () => {
                 <tbody>
                   {filteredZones.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="no-data">
+                      <td colSpan={12} className="no-data">
                         {fetchingZones
                           ? "Chargement…"
                           : zones.length === 0
@@ -689,6 +716,25 @@ const AdminZonesScreen = () => {
                                 {z.origine === "csv" ? "CSV" : "dictionnaire"}
                               </span>
                             )}
+                          </td>
+                          {/* ZONE EN DÉDUCTION (13/12/2026) : pastille
+                              cliquable — tout import sur la zone est forcé
+                              en négatif quand elle est active. */}
+                          <td>
+                            <button
+                              type="button"
+                              className={`zones-deduction-toggle${
+                                z.deduction ? " actif" : ""
+                              }`}
+                              onClick={() => basculerDeduction(z)}
+                              title={
+                                z.deduction
+                                  ? "Zone EN DÉDUCTION : tout import y est automatiquement retranché (négatif). Cliquer pour revenir au comportement normal."
+                                  : "Marquer cette zone en déduction : tout import (proforma / Excel) y sera automatiquement retranché (quantités négatives)."
+                              }
+                            >
+                              {z.deduction ? "DÉDUCTION" : "—"}
+                            </button>
                           </td>
                           <td className="num-cell">
                             {Number(z.metreLineaire || 0).toFixed(2)}
@@ -836,6 +882,26 @@ const AdminZonesScreen = () => {
                         })
                       }
                     />
+                  </label>
+
+                  {/* ZONE EN DÉDUCTION (13/12/2026, demande client) : tout
+                      import de comptage (proforma / Excel) sur cette zone
+                      sera automatiquement enregistré en NÉGATIF. */}
+                  <label className="form-wide zones-deduction-case">
+                    <input
+                      type="checkbox"
+                      checked={!!formZone.deduction}
+                      onChange={(e) =>
+                        setFormZone({
+                          ...formZone,
+                          deduction: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      Zone <b>en déduction</b> — tout import (proforma / Excel)
+                      y sera automatiquement retranché (quantités négatives)
+                    </span>
                   </label>
                 </div>
 

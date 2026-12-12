@@ -164,6 +164,10 @@ const ImportComptageZone = ({
     // serveur avec la liste. Absent (backend pas encore déployé) : on
     // n'affiche rien plutôt qu'un faux « aucun bipage ».
     const bipes = gisementsData?.bipesParZone || null;
+    // Zones marquées EN DÉDUCTION (13/12/2026) : le mode sera forcé sur
+    // « Déduction » dès qu'une de ces zones est choisie (le serveur l'impose
+    // de toute façon à l'import).
+    const enDeduction = new Set(gisementsData?.zonesEnDeduction || []);
     const parCode = new Map();
     // Le serveur ne renvoie plus que le DICTIONNAIRE DES RAYONS (demande
     // client du 13/12/2026 — plus jamais les gisements GISMx des fiches
@@ -193,9 +197,11 @@ const ImportComptageZone = ({
         parCode.set(cle, { code: z.code, type: emplacement, libelle: z.libelle || "" });
       }
     }
-    // Nombre d'articles déjà bipés (null = information indisponible).
-    if (bipes) {
-      for (const [cle, e] of parCode) e.nbBipes = bipes[cle] || 0;
+    // Nombre d'articles déjà bipés (null = information indisponible) et
+    // marquage « zone en déduction ».
+    for (const [cle, e] of parCode) {
+      if (bipes) e.nbBipes = bipes[cle] || 0;
+      e.deduction = enDeduction.has(cle);
     }
     const liste = [...parCode.values()].sort((a, b) =>
       a.code.localeCompare(b.code, "fr", { numeric: true }),
@@ -209,6 +215,7 @@ const ImportComptageZone = ({
         code: emplacement,
         type: emplacement,
         libelle: "tout l'emplacement",
+        deduction: enDeduction.has(emplacement.toUpperCase()),
         ...(bipes
           ? { nbBipes: bipes[emplacement.toUpperCase()] || 0 }
           : {}),
@@ -221,6 +228,13 @@ const ImportComptageZone = ({
     () => zonesEmplacement.find((z) => cleZone(z) === zoneKey) || null,
     [zonesEmplacement, zoneKey],
   );
+
+  // Zone marquée EN DÉDUCTION : le mode est FORCÉ sur « Déduction » (et le
+  // sélecteur verrouillé plus bas) — le serveur l'impose de toute façon à
+  // l'import (13/12/2026, demande client).
+  useEffect(() => {
+    if (zoneChoisie?.deduction && mode !== "deduction") setMode("deduction");
+  }, [zoneChoisie, mode]);
 
   const deduction = mode === "deduction";
   const pretAImporter = !!zoneChoisie && !!entrepriseId;
@@ -394,6 +408,7 @@ const ImportComptageZone = ({
                       : z.nbBipes > 0
                         ? ` · ${z.nbBipes} bipé${z.nbBipes > 1 ? "s" : ""}`
                         : " · aucun bipage"}
+                    {z.deduction ? " · DÉDUCTION" : ""}
                   </option>
                 ))}
               </select>
@@ -405,7 +420,14 @@ const ImportComptageZone = ({
                 className="icz-select"
                 value={mode}
                 onChange={(e) => setMode(e.target.value)}
-                title="Comptage : les quantités s'ajoutent. Déduction : elles sont retranchées (ventes d'une partie du magasin restée ouverte)."
+                // Zone marquée EN DÉDUCTION : mode verrouillé (le serveur
+                // l'impose de toute façon à l'import).
+                disabled={!!zoneChoisie?.deduction}
+                title={
+                  zoneChoisie?.deduction
+                    ? "Zone marquée EN DÉDUCTION : tout import y est automatiquement retranché (quantités négatives). Le mode est verrouillé."
+                    : "Comptage : les quantités s'ajoutent. Déduction : elles sont retranchées (ventes d'une partie du magasin restée ouverte)."
+                }
               >
                 <option value="inventaire">Comptage (+)</option>
                 <option value="deduction">Déduction (−)</option>
@@ -497,7 +519,11 @@ const ImportComptageZone = ({
               {deduction && (
                 <>
                   {" "}
-                  — les quantités seront enregistrées en <b>négatif</b>.
+                  — les quantités seront enregistrées en <b>négatif</b>
+                  {zoneChoisie.deduction && (
+                    <> (zone marquée <b>EN DÉDUCTION</b> : mode imposé)</>
+                  )}
+                  .
                 </>
               )}
             </div>

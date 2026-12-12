@@ -11,6 +11,7 @@ import InventaireStockSnapshot, {
   TAILLE_BLOC_SNAPSHOT,
 } from "../models/InventaireStockSnapshotModel.js";
 import VerificationInventaire from "../models/VerificationInventaireModel.js";
+import Zone from "../models/ZoneModel.js";
 import articleCacheService from "../services/articleService.js";
 import {
   config,
@@ -1060,7 +1061,27 @@ const getGisementsEmplacement = asyncHandler(async (req, res) => {
     }
   }
 
-  res.json({ emplacement: empl, champ, gisements, bipesParZone });
+  // Zones marquées EN DÉDUCTION pour cet emplacement (13/12/2026) : l'écran
+  // d'import force et verrouille le mode « Déduction » dès qu'une de ces
+  // zones est choisie — le serveur l'impose de toute façon à l'import.
+  const zonesEnDeduction = [];
+  try {
+    const marquees = await Zone.find({
+      entreprise: entreprise._id,
+      deduction: true,
+    })
+      .select("code type")
+      .lean();
+    for (const z of marquees) {
+      const typeBrut = String(z.type || "").trim();
+      if (!typeBrut || normEmplacement(typeBrut) !== empl) continue;
+      zonesEnDeduction.push(String(z.code || "").trim().toUpperCase());
+    }
+  } catch {
+    /* liste vide : l'écran n'affiche rien, le serveur force quand même */
+  }
+
+  res.json({ emplacement: empl, champ, gisements, bipesParZone, zonesEnDeduction });
 });
 
 const genererDatIntegration = asyncHandler(async (req, res) => {
@@ -3577,7 +3598,7 @@ const apercuImportProformas = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Aucune proforma sélectionnée.");
   }
-  const mode = req.body.mode === "deduction" ? "deduction" : "inventaire";
+  let mode = req.body.mode === "deduction" ? "deduction" : "inventaire";
 
   const session = await sessionActiveOuErreur(req.entreprise, res);
 
@@ -3588,6 +3609,9 @@ const apercuImportProformas = asyncHandler(async (req, res) => {
     res.status(400);
     throw e;
   }
+  // ZONE EN DÉDUCTION (13/12/2026) : le serveur FORCE le mode — l'aperçu
+  // montre donc déjà les quantités en négatif, quel que soit le mode choisi.
+  if (zone.deduction) mode = "deduction";
 
   const apercu = await previsualiserImportProformas(
     req.entreprise,
@@ -3616,7 +3640,7 @@ const importProformasBipage = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Aucune proforma sélectionnée.");
   }
-  const mode = req.body.mode === "deduction" ? "deduction" : "inventaire";
+  let mode = req.body.mode === "deduction" ? "deduction" : "inventaire";
 
   const session = await sessionActiveOuErreur(req.entreprise, res);
 
@@ -3627,6 +3651,9 @@ const importProformasBipage = asyncHandler(async (req, res) => {
     res.status(400);
     throw e;
   }
+  // ZONE EN DÉDUCTION (13/12/2026) : le mode est FORCÉ côté serveur — rien
+  // ne peut écrire du positif sur une zone marquée en déduction.
+  if (zone.deduction) mode = "deduction";
 
   // `imprimer: false` (08/12/2026) : l'écran importe SANS impression
   // automatique puis demande à l'utilisateur — la fiche est archivée et les
@@ -3742,7 +3769,7 @@ const apercuImportExcel = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Aucun fichier reçu.");
   }
-  const mode = req.query.mode === "deduction" ? "deduction" : "inventaire";
+  let mode = req.query.mode === "deduction" ? "deduction" : "inventaire";
   const { zoneCode, emplacement } = req.query;
 
   const session = await sessionActiveOuErreur(req.entreprise, res);
@@ -3754,6 +3781,8 @@ const apercuImportExcel = asyncHandler(async (req, res) => {
     res.status(400);
     throw e;
   }
+  // ZONE EN DÉDUCTION (13/12/2026) : mode forcé — l'aperçu montre le négatif.
+  if (zone.deduction) mode = "deduction";
 
   const apercu = await previsualiserImportExcel(
     req.entreprise,
@@ -3780,7 +3809,7 @@ const importExcelBipage = asyncHandler(async (req, res) => {
   }
   // Paramètres passés en query (et non en champs de formulaire) : ils restent
   // lisibles quel que soit l'ordre des parties du multipart.
-  const mode = req.query.mode === "deduction" ? "deduction" : "inventaire";
+  let mode = req.query.mode === "deduction" ? "deduction" : "inventaire";
   const { zoneCode, emplacement } = req.query;
 
   const session = await sessionActiveOuErreur(req.entreprise, res);
@@ -3792,6 +3821,9 @@ const importExcelBipage = asyncHandler(async (req, res) => {
     res.status(400);
     throw e;
   }
+  // ZONE EN DÉDUCTION (13/12/2026) : le mode est FORCÉ côté serveur — rien
+  // ne peut écrire du positif sur une zone marquée en déduction.
+  if (zone.deduction) mode = "deduction";
 
   const result = await importerExcelBipage(
     req.entreprise,

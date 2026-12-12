@@ -54,6 +54,16 @@ const zoneSchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+    // ZONE EN DÉDUCTION (13/12/2026, demande client) : tout IMPORT de
+    // comptage (proforma / Excel) sur cette zone est FORCÉ en mode déduction
+    // (quantités négatives) — le serveur l'impose, quel que soit le mode
+    // choisi à l'écran. À false (défaut), les deux modes restent acceptés.
+    // ⚠️ Ne concerne que les imports : un dépôt collecteur sur la zone reste
+    // un comptage normal.
+    deduction: {
+      type: Boolean,
+      default: false,
+    },
     // D'où vient la fiche. Seule valeur qui change un comportement : "manuel".
     // Une zone ajoutée à la main SURVIT à une régénération depuis le dictionnaire
     // et à un import CSV — sans ce drapeau elle serait balayée au tour suivant,

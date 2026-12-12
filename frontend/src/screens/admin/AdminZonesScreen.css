@@ -783,3 +783,52 @@
     font-size: 18px;
   }
 }
+
+/* ── Zone EN DÉDUCTION (13/12/2026) ─────────────────────────────────────────
+   Pastille cliquable du tableau + case de la modale de création : une zone
+   marquée force tout import (proforma / Excel) en quantités négatives. */
+.zones-deduction-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: transparent;
+  color: var(--admin-text-muted, #8b8b9e);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.zones-deduction-toggle:hover {
+  border-color: #f59e0b;
+  color: #fbbf24;
+}
+
+.zones-deduction-toggle.actif {
+  border-color: rgba(245, 158, 11, 0.7);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.zones-deduction-case {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: row !important;
+  font-size: 13px;
+}
+
+.zones-deduction-case input {
+  accent-color: #f59e0b;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.zones-deduction-case b {
+  color: #fbbf24;
+}
