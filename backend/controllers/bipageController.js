@@ -512,6 +512,94 @@ const completerFoundOrigine = async (entreprise, lignes) => {
 };
 
 /**
+ * ANOMALIES PAR LIGNE sur TOUTE LA SESSION (13/12/2026, correctif client :
+ * « le filtre est effectué que sur les 5 000 premières lignes » — exact, le
+ * filtre vivait côté écran, sur les lignes chargées). Mêmes lettres que la
+ * fiche de contrôle et que les badges de l'écran : A = article inconnu,
+ * X = surplus (total zone+article > stock), D = doublon (≥ 2 lignes du même
+ * article dans la zone) ; une lettre suffixée « * » est une anomalie
+ * D'ORIGINE (valeurs avant correction — la ligne corrigée RESTE dans le
+ * filtre). Renvoie Map(id de ligne → « A|X*|D »).
+ * ⚠️ Mêmes règles que `anomaliesParId` de AdminBipagesScreen — ne pas les
+ * faire diverger.
+ */
+const calculerAnomaliesSession = async (entreprise, session) => {
+  const lignes = await LigneBipage.find({ session: session._id })
+    .select(
+      "zoneCode zoneType nart gencod codeScanne eanArticle qteScan stock " +
+        "found nartOrigine qteScanOrigine",
+    )
+    .lean();
+  await completerFoundOrigine(entreprise, lignes);
+
+  const dupKeyDe = (l, origine) => {
+    const nart = String(
+      (origine && l.nartOrigine !== null && l.nartOrigine !== undefined
+        ? l.nartOrigine
+        : l.nart) || "",
+    ).trim();
+    if (nart) return `NART:${nart.toUpperCase()}`;
+    const gencod = String(l.gencod || "").trim();
+    if (gencod) return `GENCOD:${gencod}`;
+    return `CODE:${String(l.codeScanne || l.eanArticle || "").trim()}`;
+  };
+  const qteDe = (l, origine) =>
+    Number(
+      origine && l.qteScanOrigine !== null && l.qteScanOrigine !== undefined
+        ? l.qteScanOrigine
+        : l.qteScan,
+    ) || 0;
+  const foundDe = (l, origine) =>
+    origine && l.foundOrigine !== undefined ? l.foundOrigine : l.found;
+
+  const compter = (origine) => {
+    const counts = new Map();
+    const sommes = new Map();
+    for (const l of lignes) {
+      const cle = `${l.zoneCode}|${String(l.zoneType || "").trim()}|${dupKeyDe(l, origine)}`;
+      counts.set(cle, (counts.get(cle) || 0) + 1);
+      sommes.set(cle, (sommes.get(cle) || 0) + qteDe(l, origine));
+    }
+    return { counts, sommes };
+  };
+  const courant = compter(false);
+  const origine = compter(true);
+
+  const lettresDe = (l, etat, surOrigine) => {
+    const cle = `${l.zoneCode}|${String(l.zoneType || "").trim()}|${dupKeyDe(l, surOrigine)}`;
+    const liste = [];
+    if (!foundDe(l, surOrigine)) liste.push("A");
+    else if (
+      Number.isFinite(Number(l.stock)) &&
+      (etat.sommes.get(cle) ?? 0) > Number(l.stock)
+    )
+      liste.push("X");
+    if ((etat.counts.get(cle) || 0) > 1) liste.push("D");
+    return liste;
+  };
+
+  const m = new Map();
+  for (const l of lignes) {
+    const actuelles = lettresDe(l, courant, false);
+    const dOrigine = lettresDe(l, origine, true).filter(
+      (a) => !actuelles.includes(a),
+    );
+    const liste = [...actuelles, ...dOrigine.map((a) => `${a}*`)];
+    if (liste.length) m.set(String(l._id), liste.join("|"));
+  }
+  return m;
+};
+
+// Valeurs acceptées du filtre ?anomalie= du Détail des bipages et du CSV.
+const ANOMALIES_LIGNE = ["toutes", "A", "X", "D"];
+const ligneDansFiltreAnomalie = (map, l, lettre) => {
+  const a = map.get(String(l._id)) || "";
+  if (!a) return false;
+  if (lettre === "toutes") return true;
+  return a.split("|").some((x) => x.replace("*", "") === lettre);
+};
+
+/**
  * Ordonne les lignes COMME LES FICHES DE CONTRÔLE : zone par zone, et dans
  * chaque zone dans l'ORDRE DU BIPAGE.
  *
@@ -623,6 +711,16 @@ const getBipages = asyncHandler(async (req, res) => {
   const promZonesMeta = enveloppe(buildZonesMeta(session, entreprise));
   const promStockFige =
     req.query.surstock === "1" ? enveloppe(chargerStockFige(session)) : null;
+  // FILTRE ANOMALIE CÔTÉ SERVEUR (?anomalie=toutes|A|X|D, 13/12/2026) :
+  // calculé sur TOUTE la session — le plafond de 5 000 lignes s'applique
+  // APRÈS le filtre, plus avant (constaté client : « il m'en manque
+  // énormément », le filtre écran ne voyait que les lignes chargées).
+  const anomalieLigne = ANOMALIES_LIGNE.includes(req.query.anomalie)
+    ? req.query.anomalie
+    : "";
+  const promAnomalies = anomalieLigne
+    ? enveloppe(calculerAnomaliesSession(entreprise, session))
+    : null;
 
   // Tri Mongo large (il borne le limit), puis remise dans l'ordre des fiches.
   // `.select()` : seuls les champs consommés par l'écran, le tri des fiches et
@@ -631,18 +729,31 @@ const getBipages = asyncHandler(async (req, res) => {
   // troncature (`tronque`), pour que l'écran puisse la DIRE au lieu de
   // masquer silencieusement la fin de l'inventaire.
   const PLAFOND_LIGNES = 5000;
-  let lignes = await LigneBipage.find(filter)
+  let requete = LigneBipage.find(filter)
     .select(
       "zoneCode zoneType ordre codeScanne eanArticle gencod qteScan nart " +
         "designation found stock agentCode agentNom observation source " +
         "sourceRef modeImport estAjout modifie modifieAt modifieParNom " +
         "qteScanOrigine nartOrigine datFileName createdAt",
     )
-    .sort({ zoneType: 1, zoneCode: 1, datFileName: 1, ordre: 1 })
-    .limit(PLAFOND_LIGNES + 1)
-    .lean();
-  const tronque = lignes.length > PLAFOND_LIGNES;
+    .sort({ zoneType: 1, zoneCode: 1, datFileName: 1, ordre: 1 });
+  // Avec le filtre anomalie, PAS de limit ici : le plafond s'applique APRÈS
+  // le filtre (sinon on filtrerait les 5 000 premières lignes seulement).
+  if (!anomalieLigne) requete = requete.limit(PLAFOND_LIGNES + 1);
+  let lignes = await requete.lean();
+  let tronque = !anomalieLigne && lignes.length > PLAFOND_LIGNES;
   if (tronque) lignes = lignes.slice(0, PLAFOND_LIGNES);
+
+  if (anomalieLigne) {
+    const resAnom = await promAnomalies;
+    if (resAnom.err) throw resAnom.err;
+    const carte = resAnom.valeur;
+    lignes = lignes.filter((l) =>
+      ligneDansFiltreAnomalie(carte, l, anomalieLigne),
+    );
+    tronque = lignes.length > PLAFOND_LIGNES;
+    if (tronque) lignes = lignes.slice(0, PLAFOND_LIGNES);
+  }
 
   // Filtre SUR-COMPTAGE (?surstock=1) : ne garder que les lignes des articles
   // dont la somme bipée sur TOUTE la session (toutes zones confondues — un
@@ -1117,7 +1228,7 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
   };
 
   const toutes = await LigneBipage.find({ session: session._id })
-    .select("nart eanArticle qteScan zoneType")
+    .select("nart eanArticle codeScanne qteScan zoneType zoneCode found designation")
     .lean();
   if (!toutes.length) {
     res.status(400);
@@ -1126,10 +1237,41 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
 
   // Cumul par dépôt puis par article (clé NART résolu, repli code scanné —
   // même convention que la feuille d'écarts).
+  //
+  // ⚠️ ARTICLES ÉCARTÉS DES .DAT (13/12/2026, demande client — remplace le
+  // repli historique « gencod quand pas de NART ») : JAMAIS dans les
+  // fichiers d'intégration —
+  //   · un article INCONNU du catalogue (found=false) : son « code » est le
+  //     gencode/la saisie brute du terrain — Stock XL relit le champ CODE
+  //     comme une référence interne, ce code n'y résoudrait rien ;
+  //   · tout code de PLUS DE 13 CARACTÈRES : il déborderait le champ fixe
+  //     CODE(13) et désalignerait toutes les colonnes de la ligne.
+  // Rien ne disparaît en silence : ces lignes sortent dans
+  // `articles_ecartes_<date>.txt` du ZIP (cumulées par code), à corriger au
+  // Détail des bipages (NART) puis à regénérer.
   const parDepot = new Map();
+  const ecartes = new Map(); // cle -> { code, qte, motif, designation, zones:Set }
   for (const l of toutes) {
     const code = String(l.nart || l.eanArticle || "").trim();
     if (!code) continue;
+    if (!l.found || code.length > 13) {
+      const cle = code.toUpperCase();
+      const cur = ecartes.get(cle) || {
+        code,
+        qte: 0,
+        motif: !l.found ? "article inconnu du catalogue" : "code > 13 caractères",
+        designation: "",
+        zones: new Set(),
+      };
+      cur.qte = Math.round((cur.qte + (Number(l.qteScan) || 0)) * 1000) / 1000;
+      if (!cur.designation && l.designation && l.designation !== "Article non trouvé")
+        cur.designation = l.designation;
+      cur.zones.add(
+        `${String(l.zoneCode || "").trim()}${l.zoneType ? ` (${String(l.zoneType).trim()})` : ""}`,
+      );
+      ecartes.set(cle, cur);
+      continue;
+    }
     const depot = depotDe(l.zoneType);
     let articles = parDepot.get(depot);
     if (!articles) {
@@ -1158,6 +1300,33 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
         lignes: articles.size,
       };
     });
+
+  // Récapitulatif des écartés : un .txt lisible (BOM UTF-8 pour Excel),
+  // SÉPARÉ des .dat — Stock XL ne le relit pas, l'humain si.
+  if (ecartes.size) {
+    const lignesTxt = [
+      `ARTICLES ECARTES DES FICHIERS D'INTEGRATION — ${ecartes.size} code(s)`,
+      "Jamais ecrits dans les .dat : article inconnu du catalogue (le champ CODE",
+      "porterait un gencode que Stock XL ne peut pas relire) ou code de plus de",
+      "13 caracteres (il deborderait le champ fixe CODE(13)).",
+      "A corriger au Detail des bipages (saisir le bon NART) puis regenerer.",
+      "",
+      "CODE;QTE_TOTALE;MOTIF;DESIGNATION;ZONES",
+      ...[...ecartes.values()]
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map(
+          (e) =>
+            `${e.code};${e.qte};${e.motif};${e.designation};${[...e.zones].join(" · ")}`,
+        ),
+    ];
+    // BOM UTF-8 explicite : Excel ouvre le .txt avec les accents.
+    const BOM = String.fromCharCode(0xfeff);
+    fichiers.push({
+      nom: `articles_ecartes_${dateJour}.txt`,
+      contenu: Buffer.from(BOM + lignesTxt.join("\r\n"), "utf8"),
+      lignes: ecartes.size,
+    });
+  }
 
   // Copie miroir FTP (référence), SANS attendre — jamais bloquant.
   const slugFtp = session.dossierSlug || session.nom;

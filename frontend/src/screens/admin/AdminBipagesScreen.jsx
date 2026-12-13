@@ -483,6 +483,12 @@ const AdminBipagesScreen = () => {
   // lignes de vérification point rouge NÉGATIVES et les bipages d'origine des
   // mêmes NART — pour diagnostiquer les deltas négatifs du module vérification.
   const [pointrouge, setPointrouge] = useState(false);
+  // Filtre ANOMALIE (13/12/2026) : mêmes lettres que la fiche de contrôle —
+  // les lettres d'origine (« * ») comptent : une ligne corrigée RESTE dans
+  // son filtre. "toutes" = au moins une anomalie, "" = pas de filtre.
+  // Envoyé AU SERVEUR (toute la session, plafond après) depuis le correctif
+  // du 13/12/2026 — déclaré ici car il nourrit useGetBipagesQuery.
+  const [anomalieFiltre, setAnomalieFiltre] = useState("");
   // VÉRIFICATION CONTRÔLE (01/12/2026) : étape manuelle qui suit le contrôle,
   // sans code-barres. "" (tout) | non (à vérifier) | oui (vérifiées) — le mode
   // « À vérifier » purge le tableau des zones déjà marquées.
@@ -668,6 +674,11 @@ const AdminBipagesScreen = () => {
         surstock: surstock ? "1" : "",
         verif,
         pointrouge: pointrouge ? "1" : "",
+        // Filtre ANOMALIE côté SERVEUR (13/12/2026) : calculé sur TOUTE la
+        // session, le plafond de 5 000 lignes s'applique APRÈS — le filtre
+        // local ci-dessous reste en secours (ancien backend) et est sans
+        // effet sur un résultat déjà filtré.
+        anomalie: anomalieFiltre,
       },
       {
         skip: !selectedEntreprise,
@@ -988,10 +999,10 @@ const AdminBipagesScreen = () => {
     return m;
   }, [lignes]);
 
-  // Filtre ANOMALIE (13/12/2026) : mêmes lettres que la fiche de contrôle —
-  // et les lettres d'origine (« * ») comptent : une ligne corrigée RESTE
-  // dans son filtre. "toutes" = au moins une anomalie, "" = pas de filtre.
-  const [anomalieFiltre, setAnomalieFiltre] = useState("");
+  // Filtre ANOMALIE : voir la déclaration de `anomalieFiltre` plus haut
+  // (avec les autres filtres — elle doit précéder useGetBipagesQuery).
+  // Filtre LOCAL de secours : le serveur filtre déjà (?anomalie=, toute la
+  // session) — sur un backend à jour ce filtrage est un no-op.
   const lignesAffichees = useMemo(() => {
     if (!anomalieFiltre) return lignes;
     return lignes.filter((l) => {

@@ -51,6 +51,7 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         surstock,
         verif,
         pointrouge,
+        anomalie,
       }) => {
         const params = new URLSearchParams();
         if (zone) params.set("zone", zone);
@@ -66,6 +67,9 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         if (pointrouge) params.set("pointrouge", "1");
         // Vérification contrôle : non = zones à vérifier, oui = vérifiées.
         if (verif) params.set("verif", verif);
+        // Filtre ANOMALIE serveur (13/12/2026) : toute la session, plafond
+        // appliqué après.
+        if (anomalie) params.set("anomalie", anomalie);
         const qs = params.toString();
         return `${BASE}/${entrepriseId}${qs ? `?${qs}` : ""}`;
       },
