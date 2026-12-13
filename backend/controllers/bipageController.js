@@ -1292,7 +1292,12 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
       for (const { code, qte } of [...articles.values()].sort((a, b) =>
         a.code.localeCompare(b.code),
       )) {
-        contenu += `${code.padEnd(13, " ")}|${fmtQteDat(qte)}|000\r\n`;
+        // Total NÉGATIF (deltas « point rouge », corrections…) : écrit 0
+        // quelle que soit sa valeur — Stock XL ne doit jamais intégrer un
+        // comptage négatif (demande client du 13/12/2026). Seul le TOTAL de
+        // l'article est plafonné : une ligne négative continue de se déduire
+        // des lignes positives du même article.
+        contenu += `${code.padEnd(13, " ")}|${fmtQteDat(Math.max(0, qte))}|000\r\n`;
       }
       return {
         nom: `stock.dat ${depot}_inventaire_${dateJour}`,
