@@ -83,8 +83,11 @@ export const resoudreZoneAllee = ({ session, allee, code }) => {
   if (!c) return [];
   const cMaj = c.toUpperCase();
 
+  // `allee` null/undefined = TOUTE la session (recherche inverse par rayon de
+  // la localisation inventaire, 15/12/2026) — les appels existants passent
+  // toujours une allée, leur comportement est inchangé.
   const zones = (session.zones || []).filter(
-    (z) => !z.neutralisee && cleAllee(z.code) === allee,
+    (z) => !z.neutralisee && (allee == null || cleAllee(z.code) === allee),
   );
   const resume = (z) => ({
     code: z.code,

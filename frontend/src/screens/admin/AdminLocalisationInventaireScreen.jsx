@@ -269,10 +269,10 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
         // travers n'a rien à faire dans les raccourcis.
         if (res?.occurrences?.length) memoriserRecent(c, article || res.occurrences[0]);
         // BIPAGE EN CHAÎNE (09/12/2026) : article trouvé (bipé OU fiche ERP)
-        // → le champ se VIDE et garde le focus — le scan suivant part
-        // immédiatement, sans toucher la souris. Introuvable → la saisie
-        // reste sélectionnée pour être corrigée.
-        if (res?.occurrences?.length || res?.fiche) {
+        // — ou RAYON résolu (recherche inverse) — → le champ se VIDE et garde
+        // le focus — le scan suivant part immédiatement, sans toucher la
+        // souris. Introuvable → la saisie reste sélectionnée pour correction.
+        if (res?.occurrences?.length || res?.fiche || res?.rayons?.length) {
           setCode("");
           setTimeout(() => inputRef.current?.focus(), 0);
         } else {
@@ -415,17 +415,39 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
   // rangement théorique et le comptage disent la même chose.
   const fiche = resultat?.fiche || null;
 
-  // Photo de l'article (15/12/2026) : seulement quand la fiche ERP annonce
-  // FOTO = "F". Le kiosque passe par sa route publique (société imposée) ;
-  // l'écran admin par /api/photos (cookie envoyé avec l'image, même origine).
+  // Photos d'articles (15/12/2026) : le kiosque passe par sa route publique
+  // (société imposée) ; l'écran admin par /api/photos (cookie envoyé avec
+  // l'image, même origine). Sert la carte-réponse, les vignettes des voisins
+  // de séquence et le contenu d'un rayon.
+  const urlPhotoArticle = useCallback(
+    (nart) =>
+      !nart
+        ? ""
+        : kiosque
+          ? `/api/localisation-kiosque/photo/${encodeURIComponent(nart)}`
+          : entrepriseObj?.trigramme
+            ? `/api/photos/${entrepriseObj.trigramme}/${encodeURIComponent(nart)}`
+            : "",
+    [kiosque, entrepriseObj],
+  );
   const photoUrl =
-    fiche?.foto && fiche?.nart && !photoKo
-      ? kiosque
-        ? `/api/localisation-kiosque/photo/${encodeURIComponent(fiche.nart)}`
-        : entrepriseObj?.trigramme
-          ? `/api/photos/${entrepriseObj.trigramme}/${encodeURIComponent(fiche.nart)}`
-          : ""
-      : "";
+    fiche?.foto && fiche?.nart && !photoKo ? urlPhotoArticle(fiche.nart) : "";
+  // Vignette au fil d'une liste : masquée d'elle-même si le fichier manque.
+  const vignette = (l) =>
+    l.foto ? (
+      <img
+        className="li-v-photo"
+        src={urlPhotoArticle(l.nart)}
+        alt=""
+        loading="lazy"
+        onError={(e) => {
+          e.currentTarget.style.display = "none";
+        }}
+      />
+    ) : null;
+
+  // Recherche INVERSE : la saisie était l'étiquette d'un rayon.
+  const rayons = resultat?.rayons || [];
 
   // Compteur d'usage : chargé seulement quand le panneau est ouvert, et
   // jamais sur le kiosque (la route n'existe pas sur la base publique).
@@ -863,6 +885,13 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
                       Aucun article bipé ne correspond dans cet inventaire.
                     </li>
                   )}
+                  {/* Saisie corrigée (tolérance aux fautes, 15/12/2026) :
+                      dire sur QUOI portent les résultats affichés. */}
+                  {suggestionsData?.corrige && !!suggestions.length && (
+                    <li className="li-sug-info li-sug-corrige">
+                      Résultats pour « {suggestionsData.corrige} »
+                    </li>
+                  )}
                   {suggestions.map((s, i) => (
                     <li
                       key={`${s.nart}-${i}`}
@@ -1246,7 +1275,82 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
             </div>
           )}
 
-          {aCherche && !articleTrouve && !fiche && (
+          {/* ── RECHERCHE INVERSE (15/12/2026) : la saisie était l'étiquette
+              d'un RAYON — voici son contenu compté, dans l'ordre de bipage.
+              Cliquer une ligne lance la localisation de cet article. ── */}
+          {aCherche && !!rayons.length && (
+            <div className="li-rayons">
+              {rayons.map((r) => (
+                <div className="li-rayon" key={`${r.zoneCode}||${r.zoneType}`}>
+                  <div className="li-rayon-head">
+                    <span className="li-occ-code">{r.zoneCode}</span>
+                    <span className="li-occ-lib">{r.zoneLibelle || "—"}</span>
+                    <span className="li-occ-empl">{r.zoneType}</span>
+                    <span className="li-rayon-total">
+                      {fmtQte(r.totalQte)} compté
+                      {Number(r.totalQte) > 1 ? "s" : ""} ·{" "}
+                      {fmtNombreLarge(r.nbLignes)} ligne
+                      {r.nbLignes > 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  {!r.lignes.length ? (
+                    <p className="li-placeholder-aide">
+                      Aucun bipage enregistré dans cette zone.
+                    </p>
+                  ) : (
+                    <>
+                      {r.tronque && (
+                        <p className="li-avert">
+                          Liste limitée aux {r.lignes.length} premières lignes
+                          bipées.
+                        </p>
+                      )}
+                      <ol className="li-rayon-lignes">
+                        {r.lignes.map((l) => (
+                          <li key={l.ligneId}>
+                            <button
+                              type="button"
+                              title="Localiser cet article"
+                              onClick={() => {
+                                const c = l.nart || l.gencod;
+                                setCode(c);
+                                chercher(c, l);
+                              }}
+                            >
+                              {vignette(l)}
+                              <span className="li-v-infos">
+                                <span className="li-v-des">
+                                  {l.designation || "—"}
+                                </span>
+                                <span className="li-v-codes">
+                                  <em>NART</em> {l.nart || "—"}
+                                  {l.gencod && (
+                                    <>
+                                      <em>GENCODE</em> {l.gencod}
+                                    </>
+                                  )}
+                                  {LIBELLE_SOURCE[l.source] && (
+                                    <span className="li-occ-source">
+                                      {LIBELLE_SOURCE[l.source]}
+                                    </span>
+                                  )}
+                                </span>
+                              </span>
+                              <span className="li-v-qte">
+                                {fmtQte(l.qteScan)}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {aCherche && !articleTrouve && !fiche && !rayons.length && (
             <div className="li-placeholder li-placeholder-vide">
               <HiExclamationCircle />
               <p>
@@ -1679,6 +1783,9 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
                                 `−${Math.abs(delta)}`
                               )}
                             </span>
+                            {/* Vignette (15/12/2026) : reconnaître le voisin
+                                des yeux plutôt que lire sa désignation. */}
+                            {vignette(v)}
                             <span className="li-v-infos">
                               <span className="li-v-des">
                                 {v.designation || "—"}

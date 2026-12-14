@@ -19,10 +19,14 @@ import LigneBipage from "../models/LigneBipageModel.js";
 import InventaireZoneSession from "../models/InventaireZoneSessionModel.js";
 import { variantesCodeBarres, variantesNart } from "../utils/codeBarres.js";
 import { comparerCodeGisement } from "../utils/codeGisement.js";
-// L'allée d'une zone suit EXACTEMENT la règle de la vérification point rouge
-// (importée, jamais recopiée : deux définitions divergeraient, et le plan
+// L'allée d'une zone suit EXACTEMENT la règle de la vérification point rouge,
+// et la résolution d'un QR de rayon suit EXACTEMENT celle du collecteur
+// (importées, jamais recopiées : deux définitions divergeraient, et le plan
 // grouperait les rayons autrement que l'écran de vérification).
-import { cleAllee } from "./verificationInventaireService.js";
+import {
+  cleAllee,
+  resoudreZoneAllee,
+} from "./verificationInventaireService.js";
 
 // Nombre de voisins affichés de chaque côté de la ligne trouvée.
 const NB_VOISINS = 3;
@@ -317,6 +321,74 @@ export const construirePlan = async (session) => {
     emplacements,
     nbZones: emplacements.reduce((s, e) => s + e.nbZones, 0),
   };
+};
+
+// ── RECHERCHE INVERSE PAR RAYON (15/12/2026, demande client) ────────────────
+// Biper le QR de l'étiquette de zone dans la barre de recherche répond « que
+// contient ce rayon ? » : les lignes comptées de la zone, dans l'ORDRE DE
+// BIPAGE (datFileName puis ordre) — le plan physique de l'étagère. La saisie
+// est résolue par `resoudreZoneAllee` (mêmes priorités que le collecteur et le
+// point rouge : EAN principal, EAN de phase, « code|emplacement », code brut) ;
+// un code brut ambigu MAGASIN/DOCK renvoie LES DEUX blocs.
+const MAX_LIGNES_RAYON = 400;
+
+export const contenuRayon = async ({ session, saisie }) => {
+  const zones = resoudreZoneAllee({ session, allee: null, code: saisie });
+  if (!zones.length) return [];
+
+  const libelleZone = new Map(
+    (session.zones || []).map((z) => [
+      `${z.code}||${String(z.type || "").trim()}`,
+      z.libelle || "",
+    ]),
+  );
+
+  const blocs = [];
+  for (const z of zones) {
+    const type = String(z.type || "").trim();
+    const filtre = { session: session._id, zoneCode: z.code, zoneType: type };
+    const [totaux, lignes] = await Promise.all([
+      LigneBipage.aggregate([
+        { $match: filtre },
+        {
+          $group: {
+            _id: null,
+            nbLignes: { $sum: 1 },
+            totalQte: { $sum: "$qteScan" },
+          },
+        },
+      ]),
+      LigneBipage.find(filtre)
+        .select(
+          "nart gencod designation qteScan ordre datFileName agentNom source createdAt",
+        )
+        .sort({ datFileName: 1, ordre: 1 })
+        .limit(MAX_LIGNES_RAYON)
+        .lean(),
+    ]);
+    const t = totaux[0] || { nbLignes: 0, totalQte: 0 };
+    blocs.push({
+      zoneCode: z.code,
+      zoneType: type || "—",
+      zoneLibelle: libelleZone.get(`${z.code}||${type}`) || z.libelle || "",
+      nbLignes: t.nbLignes,
+      totalQte: Math.round((t.totalQte || 0) * 1000) / 1000,
+      tronque: t.nbLignes > MAX_LIGNES_RAYON,
+      lignes: lignes.map((l) => ({
+        ligneId: l._id,
+        nart: l.nart,
+        gencod: l.gencod,
+        designation: l.designation,
+        qteScan: l.qteScan,
+        ordre: l.ordre,
+        datFileName: l.datFileName,
+        agentNom: l.agentNom || "",
+        source: l.source || "dat",
+        bipeAt: l.createdAt,
+      })),
+    });
+  }
+  return blocs;
 };
 
 /**

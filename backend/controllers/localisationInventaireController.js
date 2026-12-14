@@ -12,6 +12,7 @@ import {
   rechercherArticle,
   suggererArticles,
   construirePlan,
+  contenuRayon,
 } from "../services/localisationInventaireService.js";
 import articleCacheService from "../services/articleService.js";
 // Même résolution que partout (zéros de tête, renvois GENDOUBL suivis vers la
@@ -46,7 +47,11 @@ const chargerSession = async (req, res, select) => {
 
 // Projections par usage. ⚠️ Chaque `zones.*` lu par le service doit figurer
 // ici : un champ absent sortirait silencieusement vide (libellé, phase…).
-const SELECT_ZONES_LIBELLES = "nom statut zones.code zones.type zones.libelle";
+// La recherche porte AUSSI les EAN de zone + neutralisee : la saisie peut être
+// le QR d'une étiquette de rayon (recherche inverse, resoudreZoneAllee).
+const SELECT_ZONES_LIBELLES =
+  "nom statut zones.code zones.type zones.libelle zones.neutralisee " +
+  "zones.eanPrincipal zones.eanPapillonnage zones.eanBipage zones.eanControle";
 const SELECT_PLAN =
   "zones.code zones.type zones.libelle zones.neutralisee zones.bipage.fait zones.controle.fait";
 const SELECT_EMPLACEMENTS = "zones.type zones.neutralisee";
@@ -121,30 +126,70 @@ export const rechercher = asyncHandler(async (req, res) => {
     ficheArticle(req.entreprise, code),
   ]);
 
+  // ── RECHERCHE INVERSE (15/12/2026) : la saisie ne correspond à aucun
+  // article — c'est peut-être le QR d'une ÉTIQUETTE DE RAYON. On renvoie
+  // alors le contenu compté de la zone, dans l'ordre de bipage. Jamais tenté
+  // quand un article répond : les codes articles et les codes de zone ne se
+  // recouvrent pas, inutile de payer la résolution.
+  let rayons = [];
+  if (!resultat.occurrences.length && !fiche) {
+    rayons = await contenuRayon({ session, saisie: code });
+  }
+
+  // Vignettes photo des VOISINS de séquence et des lignes de rayon
+  // (15/12/2026) : le drapeau FOTO vient du cache articles — BEST-EFFORT,
+  // sans lui les listes vivent sans vignette. Le cache est déjà chaud ici :
+  // ficheArticle vient de le solliciter.
+  try {
+    const cache = await articleCacheService.getArticles(req.entreprise);
+    const aFoto = (nart) => {
+      if (!nart) return false;
+      const idx = articleCacheService.lookupNart(cache, nart);
+      if (idx === undefined) return false;
+      const record = cache.records[idx];
+      return String(record?.FOTO || "").trim().toUpperCase() === "F";
+    };
+    for (const o of resultat.occurrences) {
+      for (const v of o.voisins) v.foto = aFoto(v.nart);
+    }
+    for (const r of rayons) {
+      for (const l of r.lignes) l.foto = aFoto(l.nart);
+    }
+  } catch {
+    /* DBF inaccessible : pas de vignettes, rien d'autre ne change */
+  }
+
   // ── Compteur d'usage (15/12/2026) : une ligne par recherche, en
   // fire-and-forget — jamais bloquant pour la réponse du comptoir. Les codes
   // INTROUVABLES comptent aussi : ce sont les candidats à une meilleure
   // signalétique. `req.estKiosque` est posé par le routeur kiosque.
+  // ⚠️ Un bip d'ÉTIQUETTE DE RAYON n'est PAS compté : ce n'est pas une
+  // recherche d'article, et il polluerait le « top introuvables ».
   const premier = resultat.occurrences?.[0] || null;
-  LocalisationRecherche.create({
-    entreprise: req.entreprise._id,
-    session: session._id,
-    code,
-    nart: premier?.nart || fiche?.nart || "",
-    designation: premier?.designation || fiche?.designation || "",
-    trouve: !!resultat.occurrences?.length,
-    ficheSeule: !resultat.occurrences?.length && !!fiche,
-    nbZones: resultat.totalParZone?.length || 0,
-    zones: (resultat.totalParZone || []).map((z) => z.zoneCode),
-    source: req.estKiosque ? "kiosque" : "web",
-  }).catch(() => {
-    /* le compteur ne doit jamais faire échouer une recherche */
-  });
+  if (!rayons.length) {
+    LocalisationRecherche.create({
+      entreprise: req.entreprise._id,
+      session: session._id,
+      code,
+      nart: premier?.nart || fiche?.nart || "",
+      designation: premier?.designation || fiche?.designation || "",
+      trouve: !!resultat.occurrences?.length,
+      ficheSeule: !resultat.occurrences?.length && !!fiche,
+      nbZones: resultat.totalParZone?.length || 0,
+      zones: (resultat.totalParZone || []).map((z) => z.zoneCode),
+      source: req.estKiosque ? "kiosque" : "web",
+    }).catch(() => {
+      /* le compteur ne doit jamais faire échouer une recherche */
+    });
+  }
 
   res.json({
     session: { _id: session._id, nom: session.nom, statut: session.statut },
     code,
     fiche,
+    // Recherche inverse : contenu du ou des rayons résolus depuis la saisie
+    // (vide quand la saisie est un article — le cas de loin le plus courant).
+    rayons,
     ...resultat,
   });
 });
@@ -336,15 +381,134 @@ const suggestionsCatalogue = async (entreprise, q) => {
       .map((r) => ({ r, s: score(r) }))
       .sort((a, b) => a.s - b.s)
       .slice(0, NB_SUGGESTIONS_CATALOGUE)
-      .map(({ r }) => ({
+      .map(({ r, s }) => ({
         nart: String(r.NART || "").trim(),
         gencod: String(r.GENCOD || "").trim(),
         designation: String(r.DESIGN || "").trim(),
         stock: articleCacheService.calculateStockTotal(r),
+        // Interne (retiré avant la réponse) : la désignation contient les
+        // MOTS ENTIERS saisis — sert à juger la pertinence de la passe.
+        motsEntiers: s < 2,
       }));
   } catch {
     return null;
   }
+};
+
+// ── TOLÉRANCE AUX FAUTES DE FRAPPE (15/12/2026) ──
+// Quand la recherche stricte ne donne RIEN, on tente de corriger chaque mot
+// vers le vocabulaire réel du catalogue (les tokens de l'index textuel de
+// articleService) : « electrik » → « electrique ». Distance de Levenshtein
+// bornée (1 pour les mots courts, 2 au-delà), candidats réduits aux tokens de
+// même initiale et de longueur voisine — quelques millisecondes sur ~50 000
+// tokens. BEST-EFFORT : cache froid ou aucun mot corrigeable → null.
+const distanceLevenshtein = (a, b, max) => {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let mini = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      if (cur[j] < mini) mini = cur[j];
+    }
+    if (mini > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+};
+
+const corrigerSaisie = async (entreprise, q) => {
+  try {
+    if (!/[a-zà-ÿ]/i.test(q)) return null; // un code n'a pas d'orthographe
+    const cache = await articleCacheService.getArticles(entreprise);
+    const mots = articleCacheService.tokenize(q);
+    if (!mots.length) return null;
+
+    // Un mot « connu » = un token exact, ou le DÉBUT d'un vrai mot du
+    // catalogue (saisie en cours de frappe : « marte » pour « marteau »).
+    // ⚠️ Volontairement PLUS STRICT que la recherche (qui accepte aussi
+    // qu'un token soit un préfixe du mot saisi) : c'est précisément cette
+    // règle-là qui accroche du bruit (« vizserie » réputé connu via un token
+    // « vi ») et qui empêchait toute correction.
+    const connu = (m) => {
+      if (cache.searchIndex.has(m)) return true;
+      for (const token of cache.searchIndex.keys()) {
+        if (token.startsWith(m)) return true;
+      }
+      return false;
+    };
+
+    let unCorrige = false;
+    const corriges = [];
+    for (const mot of mots) {
+      if (mot.length < 3 || connu(mot)) {
+        corriges.push(mot);
+        continue;
+      }
+      const max = mot.length <= 4 ? 1 : 2;
+      let meilleur = null;
+      let meilleureDist = max + 1;
+      let meilleurePop = 0;
+      for (const [token, indices] of cache.searchIndex) {
+        if (token[0] !== mot[0]) continue;
+        if (Math.abs(token.length - mot.length) > max) continue;
+        const d = distanceLevenshtein(mot, token, max);
+        if (
+          d < meilleureDist ||
+          (d === meilleureDist && indices.size > meilleurePop)
+        ) {
+          meilleur = token;
+          meilleureDist = d;
+          meilleurePop = indices.size;
+        }
+      }
+      if (!meilleur || meilleureDist > max) return null; // mot irrécupérable
+      corriges.push(meilleur);
+      unCorrige = true;
+    }
+    return unCorrige ? corriges.join(" ") : null;
+  } catch {
+    return null;
+  }
+};
+
+// Suggestions bipées + catalogue pour UNE saisie donnée (la stricte, puis la
+// corrigée au besoin) : fusion sans doublon de NART, bipés d'abord — ils
+// portent les zones. `pertinent` juge la passe : au moins un article BIPÉ, ou
+// un article du catalogue dont la désignation contient les MOTS ENTIERS
+// saisis — les simples accrochages de préfixe (« vizserie » qui matche un
+// token « vi ») ne comptent pas, c'est eux qui masquaient la correction.
+const assemblerSuggestions = async ({ session, entreprise, q }) => {
+  const [nartsFournisseur, catalogue] = await Promise.all([
+    avecBudget(nartsParFournisseur(entreprise, q), BUDGET_FOURNISSEUR_MS),
+    avecBudget(suggestionsCatalogue(entreprise, q), BUDGET_FOURNISSEUR_MS),
+  ]);
+  const reponse = await suggererArticles({ session, q, nartsFournisseur });
+  let pertinent = (reponse.suggestions || []).length > 0;
+  if (catalogue?.length) {
+    const dejaProposes = new Set(
+      (reponse.suggestions || []).map((s) => String(s.nart).toUpperCase()),
+    );
+    for (const { motsEntiers, ...c } of catalogue) {
+      if (motsEntiers) pertinent = true;
+      if (dejaProposes.has(String(c.nart).toUpperCase())) continue;
+      reponse.suggestions.push({
+        ...c,
+        nbLignes: 0,
+        totalQte: 0,
+        nbZones: 0,
+        zones: [],
+        viaFournisseur: "",
+        catalogue: true,
+      });
+    }
+  }
+  return { reponse, pertinent };
 };
 
 export const getSuggestions = asyncHandler(async (req, res) => {
@@ -356,30 +520,31 @@ export const getSuggestions = asyncHandler(async (req, res) => {
   // Session réduite à son _id : seul champ lu par suggererArticles — le
   // document complet (600+ zones du snapshot) partait à CHAQUE frappe.
   const session = await chargerSession(req, res, "_id");
-  const [nartsFournisseur, catalogue] = await Promise.all([
-    avecBudget(nartsParFournisseur(req.entreprise, q), BUDGET_FOURNISSEUR_MS),
-    avecBudget(suggestionsCatalogue(req.entreprise, q), BUDGET_FOURNISSEUR_MS),
-  ]);
-  const reponse = await suggererArticles({ session, q, nartsFournisseur });
+  let { reponse, pertinent } = await assemblerSuggestions({
+    session,
+    entreprise: req.entreprise,
+    q,
+  });
 
-  // Fusion : les articles BIPÉS d'abord (ils portent les zones), puis les
-  // articles du catalogue que l'inventaire ne connaît pas — jamais de
-  // doublon de NART entre les deux.
-  if (catalogue?.length) {
-    const dejaProposes = new Set(
-      (reponse.suggestions || []).map((s) => String(s.nart).toUpperCase()),
+  // Résultats FAIBLES (rien, ou que des accrochages de préfixe) ? On retente
+  // avec la saisie CORRIGÉE — la réponse porte alors `corrige`, que l'écran
+  // affiche (« Résultats pour "…" »). La passe stricte reste affichée telle
+  // quelle si la correction ne fait pas mieux.
+  if (!pertinent) {
+    const corrige = await avecBudget(
+      corrigerSaisie(req.entreprise, q),
+      BUDGET_FOURNISSEUR_MS,
     );
-    for (const c of catalogue) {
-      if (dejaProposes.has(String(c.nart).toUpperCase())) continue;
-      reponse.suggestions.push({
-        ...c,
-        nbLignes: 0,
-        totalQte: 0,
-        nbZones: 0,
-        zones: [],
-        viaFournisseur: "",
-        catalogue: true,
+    if (corrige && corrige !== q.toLowerCase()) {
+      const seconde = await assemblerSuggestions({
+        session,
+        entreprise: req.entreprise,
+        q: corrige,
       });
+      if (seconde.pertinent) {
+        seconde.reponse.corrige = corrige;
+        reponse = seconde.reponse;
+      }
     }
   }
   res.json(reponse);
