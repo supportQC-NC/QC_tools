@@ -39,6 +39,7 @@ import {
   HiCube,
   HiLightBulb,
   HiRefresh,
+  HiChartBar,
 } from "react-icons/hi";
 import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
@@ -49,6 +50,7 @@ import {
   useLazyRechercherLocalisationQuery,
   useGetSuggestionsLocalisationQuery,
   useGetPlanLocalisationQuery,
+  useGetStatsLocalisationQuery,
   useRenommerInventaireLocalisationMutation,
 } from "../../slices/localisationInventaireApiSlice";
 import {
@@ -150,6 +152,13 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
   const [erreur, setErreur] = useState("");
   const [recents, setRecents] = useState([]);
   const [zoneFocus, setZoneFocus] = useState(""); // zone mise en avant au clic
+  // Photo de l'article (15/12/2026) : masquée au premier 404 — le flag
+  // fiche.foto évite l'essentiel des requêtes inutiles, pas toutes (photo
+  // annoncée par l'ERP mais absente du partage).
+  const [photoKo, setPhotoKo] = useState(false);
+  // Compteur d'usage (admin seulement) : panneau replié par défaut.
+  const [statsOuvertes, setStatsOuvertes] = useState(false);
+  const [statsJours, setStatsJours] = useState(30);
   const inputRef = useRef(null);
   const refsZones = useRef({});
 
@@ -192,6 +201,7 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
     refsZones.current = {};
     setZoneFocus("");
     setVue("plan");
+    setPhotoKo(false);
   }, [resultat]);
 
   // ── Plan de l'inventaire : chargé dès qu'un inventaire est choisi, il sert
@@ -404,6 +414,26 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
   // Gisement de FICHE concordant avec une zone bipée : l'agent sait que le
   // rangement théorique et le comptage disent la même chose.
   const fiche = resultat?.fiche || null;
+
+  // Photo de l'article (15/12/2026) : seulement quand la fiche ERP annonce
+  // FOTO = "F". Le kiosque passe par sa route publique (société imposée) ;
+  // l'écran admin par /api/photos (cookie envoyé avec l'image, même origine).
+  const photoUrl =
+    fiche?.foto && fiche?.nart && !photoKo
+      ? kiosque
+        ? `/api/localisation-kiosque/photo/${encodeURIComponent(fiche.nart)}`
+        : entrepriseObj?.trigramme
+          ? `/api/photos/${entrepriseObj.trigramme}/${encodeURIComponent(fiche.nart)}`
+          : ""
+      : "";
+
+  // Compteur d'usage : chargé seulement quand le panneau est ouvert, et
+  // jamais sur le kiosque (la route n'existe pas sur la base publique).
+  const { data: stats, isFetching: statsEnCours } =
+    useGetStatsLocalisationQuery(
+      { entrepriseId, jours: statsJours },
+      { skip: kiosque || !statsOuvertes || !entrepriseId },
+    );
   const codesBipes = useMemo(
     () =>
       new Set(
@@ -637,6 +667,20 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
             >
               <HiRefresh className={planEnCours ? "inv-spin" : ""} />
             </button>
+            {/* Compteur d'usage (15/12/2026) — pilotage, donc jamais sur le
+                kiosque : articles les plus cherchés, zones demandées,
+                codes introuvables. */}
+            {!kiosque && (
+              <button
+                className={`btn-icon ${statsOuvertes ? "li-stats-on" : ""}`}
+                onClick={() => setStatsOuvertes((v) => !v)}
+                title="Statistiques d'usage de la localisation"
+                aria-label="Statistiques d'usage"
+                aria-expanded={statsOuvertes}
+              >
+                <HiChartBar />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -656,6 +700,112 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
         </div>
       ) : (
         <>
+          {/* ── Compteur d'usage (admin) : replié par défaut ── */}
+          {!kiosque && statsOuvertes && (
+            <div className="li-stats">
+              <div className="li-stats-head">
+                <h2>
+                  <HiChartBar /> Usage de la localisation
+                </h2>
+                <select
+                  value={statsJours}
+                  onChange={(e) => setStatsJours(Number(e.target.value))}
+                  aria-label="Fenêtre des statistiques"
+                >
+                  <option value={7}>7 derniers jours</option>
+                  <option value={30}>30 derniers jours</option>
+                  <option value={90}>90 derniers jours</option>
+                  <option value={365}>12 derniers mois</option>
+                </select>
+              </div>
+              {statsEnCours && !stats ? (
+                <p className="li-stats-vide">Chargement…</p>
+              ) : !stats?.total ? (
+                <p className="li-stats-vide">
+                  Aucune recherche enregistrée sur cette période (le compteur
+                  démarre avec la mise en place de la fonctionnalité).
+                </p>
+              ) : (
+                <>
+                  <div className="li-synthese-chiffres li-stats-kpis">
+                    <div className="li-kpi">
+                      <b>{fmtNombreLarge(stats.total)}</b>
+                      <span>recherches</span>
+                    </div>
+                    <div className="li-kpi">
+                      <b>{fmtNombreLarge(stats.trouves)}</b>
+                      <span>trouvées (bipages)</span>
+                    </div>
+                    <div className="li-kpi">
+                      <b>{fmtNombreLarge(stats.fichesSeules)}</b>
+                      <span>fiche ERP seule</span>
+                    </div>
+                    <div className="li-kpi">
+                      <b>{fmtNombreLarge(stats.introuvablesNb)}</b>
+                      <span>introuvables</span>
+                    </div>
+                    {stats.parSource?.kiosque && (
+                      <div className="li-kpi">
+                        <b>{fmtNombreLarge(stats.parSource.kiosque.total)}</b>
+                        <span>depuis le kiosque</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="li-stats-listes">
+                    <div className="li-stats-col">
+                      <h3>Articles les plus cherchés</h3>
+                      {stats.topArticles.length ? (
+                        <ol>
+                          {stats.topArticles.map((a) => (
+                            <li key={a.nart}>
+                              <span className="li-stats-lbl">
+                                {a.designation || a.nart}
+                              </span>
+                              <em>{a.nart}</em>
+                              <b>{a.nb}</b>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="li-stats-vide">—</p>
+                      )}
+                    </div>
+                    <div className="li-stats-col">
+                      <h3>Zones les plus demandées</h3>
+                      {stats.topZones.length ? (
+                        <ol>
+                          {stats.topZones.map((z) => (
+                            <li key={z.zoneCode}>
+                              <span className="li-stats-lbl">{z.zoneCode}</span>
+                              <b>{z.nb}</b>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="li-stats-vide">—</p>
+                      )}
+                    </div>
+                    <div className="li-stats-col">
+                      <h3>Codes introuvables</h3>
+                      {stats.topIntrouvables.length ? (
+                        <ol>
+                          {stats.topIntrouvables.map((c) => (
+                            <li key={c.code}>
+                              <span className="li-stats-lbl">{c.code}</span>
+                              <b>{c.nb}</b>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="li-stats-vide">—</p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* ── Recherche : la porte d'entrée de l'écran ── */}
           <div className="li-hero">
             <div className="li-hero-champ">
@@ -742,13 +892,29 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
                         )}
                       </span>
                       <span className="li-sug-zones">
-                        {s.zones.slice(0, 4).map((z) => (
-                          <b key={`${z.zoneCode}-${z.zoneType}`}>{z.zoneCode}</b>
-                        ))}
-                        {s.nbZones > 4 && <i>+{s.nbZones - 4}</i>}
-                        <u>
-                          {s.nbZones} zone{s.nbZones > 1 ? "s" : ""}
-                        </u>
+                        {s.catalogue ? (
+                          /* Article du CATALOGUE jamais bipé (15/12/2026) :
+                             le choisir répond par le gisement de la fiche. */
+                          <span
+                            className="li-sug-catalogue"
+                            title="Article du catalogue, jamais bipé dans cet inventaire — la localisation répondra par le gisement de la fiche article"
+                          >
+                            Catalogue
+                            {s.stock > 0 ? ` · stock ${fmtQte(s.stock)}` : ""}
+                          </span>
+                        ) : (
+                          <>
+                            {s.zones.slice(0, 4).map((z) => (
+                              <b key={`${z.zoneCode}-${z.zoneType}`}>
+                                {z.zoneCode}
+                              </b>
+                            ))}
+                            {s.nbZones > 4 && <i>+{s.nbZones - 4}</i>}
+                            <u>
+                              {s.nbZones} zone{s.nbZones > 1 ? "s" : ""}
+                            </u>
+                          </>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -833,6 +999,16 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
           {aCherche && articleTrouve && (
             <div className="li-synthese">
               <div className="li-article">
+                {photoUrl && (
+                  <img
+                    className="li-photo"
+                    src={photoUrl}
+                    alt={articleTrouve.designation || "Photo de l'article"}
+                    loading="lazy"
+                    onError={() => setPhotoKo(true)}
+                  />
+                )}
+                <div className="li-article-infos">
                 <strong>{articleTrouve.designation || "Article"}</strong>
                 <div className="li-article-codes">
                   <span className="li-code-chip">
@@ -866,6 +1042,7 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
                       {fmtQte(fiche.encde)}
                     </span>
                   )}
+                </div>
                 </div>
               </div>
 
@@ -983,6 +1160,16 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
           {aCherche && !articleTrouve && fiche && (
             <div className="li-synthese">
               <div className="li-article">
+                {photoUrl && (
+                  <img
+                    className="li-photo"
+                    src={photoUrl}
+                    alt={fiche.designation || "Photo de l'article"}
+                    loading="lazy"
+                    onError={() => setPhotoKo(true)}
+                  />
+                )}
+                <div className="li-article-infos">
                 <strong>{fiche.designation || "Article"}</strong>
                 <div className="li-article-codes">
                   <span className="li-code-chip">
@@ -1012,6 +1199,7 @@ const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
                       {fmtQte(fiche.encde)}
                     </span>
                   )}
+                </div>
                 </div>
               </div>
               <p className="li-fiche-note li-fiche-note-seule">

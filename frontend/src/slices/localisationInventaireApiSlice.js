@@ -62,6 +62,16 @@ export const localisationInventaireApiSlice = apiSlice.injectEndpoints({
       providesTags: ["LocalisationInventaire"],
     }),
 
+    // Compteur d'usage (écran admin seulement — pas de variante kiosque,
+    // la route n'existe pas sur la base publique).
+    getStatsLocalisation: builder.query({
+      query: ({ entrepriseId, jours }) => ({
+        url: `${BASE}/${entrepriseId}/stats`,
+        params: jours ? { jours } : undefined,
+      }),
+      keepUnusedDataFor: 60,
+    }),
+
     // Renommer un inventaire (nom d'affichage seulement, jamais le slug).
     // ⚠️ JAMAIS de variante kiosque : le kiosque est en lecture seule.
     renommerInventaireLocalisation: builder.mutation({
@@ -82,5 +92,6 @@ export const {
   useLazyRechercherLocalisationQuery,
   useGetSuggestionsLocalisationQuery,
   useGetPlanLocalisationQuery,
+  useGetStatsLocalisationQuery,
   useRenommerInventaireLocalisationMutation,
 } = localisationInventaireApiSlice;

@@ -156,6 +156,10 @@ export const suggererArticles = async ({ session, q, nartsFournisseur }) => {
   const groupes = await LigneBipage.aggregate([
     // ⚠️ TOUJOURS borné à LA session : un cumul inter-inventaires ferait
     // remonter un emplacement de l'an dernier (décision client).
+    // ⚠️ Ici le $or n'est PAS enraciné (contrairement à rechercherArticle) :
+    // la branche designation est une regex inindexable qui impose de toute
+    // façon le parcours de la session — l'enraciner ferait payer CE parcours
+    // PLUS les branches indexées, au lieu d'une seule passe.
     { $match: { session: session._id, $or: ou } },
     {
       $group: {
@@ -326,18 +330,27 @@ export const rechercherArticle = async ({ session, code, emplacement }) => {
     return { variantes: [], occurrences: [], totalParZone: [] };
   }
 
+  // ⚠️ $or ENRACINÉ (perf, 15/12/2026) : chaque branche porte `session` (et le
+  // filtre d'emplacement) pour que Mongo sous-planifie branche par branche sur
+  // les index {session, nart|gencod|codeScanne|eanArticle}. La forme
+  // { session, $or: [...] } retombait sur l'index {session} seul et examinait
+  // TOUTES les lignes de la session (120 000 docs mesurés). Résultats
+  // STRICTEMENT identiques — seule la forme de la requête change.
+  const parBranche = (champ) => {
+    const b = { session: session._id, [champ]: { $in: variantes } };
+    if (emplacement && emplacement !== "tous") {
+      b.zoneType = emplacement === "—" ? "" : emplacement;
+    }
+    return b;
+  };
   const filtre = {
-    session: session._id,
     $or: [
-      { nart: { $in: variantes } },
-      { gencod: { $in: variantes } },
-      { codeScanne: { $in: variantes } },
-      { eanArticle: { $in: variantes } },
+      parBranche("nart"),
+      parBranche("gencod"),
+      parBranche("codeScanne"),
+      parBranche("eanArticle"),
     ],
   };
-  if (emplacement && emplacement !== "tous") {
-    filtre.zoneType = emplacement === "—" ? "" : emplacement;
-  }
 
   const lignes = await LigneBipage.find(filtre)
     .select(
@@ -366,9 +379,11 @@ export const rechercherArticle = async ({ session, code, emplacement }) => {
   // Mongo pour un code répandu.
   const voisinsParLigne = new Map();
   if (retenues.length) {
+    // $or ENRACINÉ ici aussi : chaque branche porte `session` pour exploiter
+    // l'index {session, datFileName} (un .dat = quelques centaines de lignes).
     const tous = await LigneBipage.find({
-      session: session._id,
       $or: retenues.map((l) => ({
+        session: session._id,
         datFileName: l.datFileName,
         ordre: {
           $gte: (l.ordre || 0) - NB_VOISINS,

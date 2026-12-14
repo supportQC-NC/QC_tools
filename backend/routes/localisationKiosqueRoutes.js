@@ -32,6 +32,7 @@ import {
   getSuggestions,
   getPlan,
 } from "../controllers/localisationInventaireController.js";
+import { getArticlePhoto } from "../controllers/photoController.js";
 
 // Sociétés servies par le kiosque, par nomDossierDBF. Constante de code,
 // comme FENETRE_JOURS_DEFAUT des listes de réappro : pas de variable d'env.
@@ -61,6 +62,8 @@ const kiosque = asyncHandler(async (req, res, next) => {
     throw new Error("Société non servie par le kiosque.");
   }
   req.entreprise = entreprise;
+  // Marque la requête pour le compteur d'usage (source "kiosque").
+  req.estKiosque = true;
   next();
 });
 
@@ -75,8 +78,18 @@ router.get(
   }),
 );
 
+// Photo d'un article (15/12/2026) : même contrôleur que /api/photos (qui est
+// derrière protect), la société étant IMPOSÉE par le kiosque — on ne sert
+// jamais les photos d'une autre société. Lecture seule, cache HTTP 1 h.
+router.get("/photo/:nart", kiosque, (req, res, next) => {
+  req.params.trigramme = req.entreprise.trigramme;
+  return getArticlePhoto(req, res, next);
+});
+
 // Mêmes formes d'URL que /api/localisation-inventaire (lectures seulement) :
 // l'écran web réutilise les mêmes requêtes en changeant juste la base.
+// ⚠️ La route /stats (compteur d'usage) n'est PAS exposée ici : c'est un
+// écran de pilotage, pas une donnée de comptoir.
 router.get("/:entrepriseId/inventaires", kiosque, getInventaires);
 router.get(
   "/:entrepriseId/inventaires/:sessionId/emplacements",

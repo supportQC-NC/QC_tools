@@ -1313,6 +1313,136 @@
   font-weight: 800;
 }
 
+/* ── Photo de l'article (15/12/2026) : à gauche des infos de la
+   carte-réponse. Fond blanc : les photos ERP sont détourées sur blanc. ── */
+.li-article {
+  flex-direction: row;
+  align-items: center;
+}
+
+.li-article-infos {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.li-photo {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+/* ── Suggestion « catalogue » : article jamais bipé dans l'inventaire ── */
+.li-sug-catalogue {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #f5b954;
+  border: 1px dashed rgba(245, 185, 84, 0.55);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+/* ── Compteur d'usage (admin) ── */
+.li-stats-on {
+  color: var(--accent);
+}
+
+.li-stats {
+  margin-bottom: 16px;
+  padding: 16px 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.li-stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.li-stats-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.li-stats-kpis {
+  justify-content: flex-start;
+}
+
+.li-stats-listes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 16px;
+}
+
+.li-stats-col h3 {
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+}
+
+.li-stats-col ol {
+  margin: 0;
+  padding: 0 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.li-stats-col li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.li-stats-lbl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.li-stats-col li em {
+  font-style: normal;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.li-stats-col li b {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.li-stats-vide {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
 /* ── Écrans étroits : le plan garde sa structure, les tuiles rétrécissent ── */
 @media (max-width: 720px) {
   .li-allee {
@@ -1868,5 +1998,17 @@
 
   .li-rep-zone b {
     font-size: 20px;
+  }
+}
+
+/* ── Photo & stats sur écrans étroits ── */
+@media (max-width: 768px) {
+  .li-photo {
+    width: 72px;
+    height: 72px;
+  }
+
+  .li-stats {
+    padding: 12px 14px;
   }
 }

@@ -22,20 +22,34 @@ import {
   lookupRayon,
 } from "../services/dictionnaireRayonsService.js";
 import fournissCacheService from "../services/fournissCacheService.js";
+import LocalisationRecherche from "../models/LocalisationRechercheModel.js";
 
 // Charge une session en vérifiant qu'elle appartient bien à la société de la
 // route — sans ce contrôle, un id de session d'une AUTRE société passerait.
-const chargerSession = async (req, res) => {
-  const session = await InventaireZoneSession.findOne({
-    _id: req.params.sessionId,
-    entreprise: req.params.entrepriseId,
-  }).lean();
+// `select` (perf, 15/12/2026) : le document complet porte les 600+ zones du
+// snapshot (centaines de Ko) et il était rechargé À CHAQUE frappe des
+// suggestions — chaque appelant ne demande plus que ce qu'il lit.
+const chargerSession = async (req, res, select) => {
+  const session = await InventaireZoneSession.findOne(
+    {
+      _id: req.params.sessionId,
+      entreprise: req.params.entrepriseId,
+    },
+    select,
+  ).lean();
   if (!session) {
     res.status(404);
     throw new Error("Inventaire introuvable pour cette société.");
   }
   return session;
 };
+
+// Projections par usage. ⚠️ Chaque `zones.*` lu par le service doit figurer
+// ici : un champ absent sortirait silencieusement vide (libellé, phase…).
+const SELECT_ZONES_LIBELLES = "nom statut zones.code zones.type zones.libelle";
+const SELECT_PLAN =
+  "zones.code zones.type zones.libelle zones.neutralisee zones.bipage.fait zones.controle.fait";
+const SELECT_EMPLACEMENTS = "zones.type zones.neutralisee";
 
 // GET /api/localisation-inventaire/:entrepriseId/inventaires
 export const getInventaires = asyncHandler(async (req, res) => {
@@ -44,7 +58,7 @@ export const getInventaires = asyncHandler(async (req, res) => {
 
 // GET /api/localisation-inventaire/:entrepriseId/inventaires/:sessionId/emplacements
 export const getEmplacements = asyncHandler(async (req, res) => {
-  const session = await chargerSession(req, res);
+  const session = await chargerSession(req, res, SELECT_EMPLACEMENTS);
   res.json(listerEmplacements(session));
 });
 
@@ -80,6 +94,9 @@ const ficheArticle = async (entreprise, code) => {
       // Unités EN COMMANDE fournisseur (article.ENCDE) : stock à 0 mais du
       // réassort en route, c'est une réponse en soi au comptoir.
       encde: Number(record.ENCDE) || 0,
+      // L'article a une photo (convention ERP : FOTO === "F") — l'écran
+      // n'interroge /api/photos que si c'est le cas, pour éviter les 404.
+      foto: String(record.FOTO || "").trim().toUpperCase() === "F",
     };
   } catch {
     return null;
@@ -94,7 +111,7 @@ export const rechercher = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Saisissez un code article (NART ou code-barres).");
   }
-  const session = await chargerSession(req, res);
+  const session = await chargerSession(req, res, SELECT_ZONES_LIBELLES);
   const [resultat, fiche] = await Promise.all([
     rechercherArticle({
       session,
@@ -103,11 +120,117 @@ export const rechercher = asyncHandler(async (req, res) => {
     }),
     ficheArticle(req.entreprise, code),
   ]);
+
+  // ── Compteur d'usage (15/12/2026) : une ligne par recherche, en
+  // fire-and-forget — jamais bloquant pour la réponse du comptoir. Les codes
+  // INTROUVABLES comptent aussi : ce sont les candidats à une meilleure
+  // signalétique. `req.estKiosque` est posé par le routeur kiosque.
+  const premier = resultat.occurrences?.[0] || null;
+  LocalisationRecherche.create({
+    entreprise: req.entreprise._id,
+    session: session._id,
+    code,
+    nart: premier?.nart || fiche?.nart || "",
+    designation: premier?.designation || fiche?.designation || "",
+    trouve: !!resultat.occurrences?.length,
+    ficheSeule: !resultat.occurrences?.length && !!fiche,
+    nbZones: resultat.totalParZone?.length || 0,
+    zones: (resultat.totalParZone || []).map((z) => z.zoneCode),
+    source: req.estKiosque ? "kiosque" : "web",
+  }).catch(() => {
+    /* le compteur ne doit jamais faire échouer une recherche */
+  });
+
   res.json({
     session: { _id: session._id, nom: session.nom, statut: session.statut },
     code,
     fiche,
     ...resultat,
+  });
+});
+
+// GET /api/localisation-inventaire/:entrepriseId/stats?jours=30
+// COMPTEUR D'USAGE (écran admin seulement — le kiosque ne l'expose pas) :
+// volumes, articles les plus cherchés, zones les plus demandées et codes
+// introuvables, sur une fenêtre glissante (30 jours par défaut, 365 max).
+export const getStats = asyncHandler(async (req, res) => {
+  const jours = Math.min(
+    Math.max(parseInt(req.query.jours, 10) || 30, 1),
+    365,
+  );
+  const depuis = new Date(Date.now() - jours * 24 * 60 * 60 * 1000);
+  const filtre = {
+    entreprise: req.entreprise._id,
+    createdAt: { $gte: depuis },
+  };
+
+  const [volumes, topArticles, topZones, introuvables] = await Promise.all([
+    LocalisationRecherche.aggregate([
+      { $match: filtre },
+      {
+        $group: {
+          _id: "$source",
+          total: { $sum: 1 },
+          trouves: { $sum: { $cond: ["$trouve", 1, 0] } },
+          fichesSeules: { $sum: { $cond: ["$ficheSeule", 1, 0] } },
+        },
+      },
+    ]),
+    LocalisationRecherche.aggregate([
+      { $match: { ...filtre, nart: { $ne: "" } } },
+      {
+        $group: {
+          _id: "$nart",
+          designation: { $max: "$designation" },
+          nb: { $sum: 1 },
+        },
+      },
+      { $sort: { nb: -1 } },
+      { $limit: 10 },
+    ]),
+    LocalisationRecherche.aggregate([
+      { $match: filtre },
+      { $unwind: "$zones" },
+      { $group: { _id: "$zones", nb: { $sum: 1 } } },
+      { $sort: { nb: -1 } },
+      { $limit: 10 },
+    ]),
+    // Codes qui n'ont rien donné (ni bipage ni fiche) : étiquette illisible,
+    // code hors catalogue, douchette fatiguée… à regarder de près.
+    LocalisationRecherche.aggregate([
+      { $match: { ...filtre, trouve: false, ficheSeule: false } },
+      { $group: { _id: "$code", nb: { $sum: 1 } } },
+      { $sort: { nb: -1 } },
+      { $limit: 10 },
+    ]),
+  ]);
+
+  const parSource = { web: null, kiosque: null };
+  let total = 0;
+  let trouves = 0;
+  let fichesSeules = 0;
+  for (const v of volumes) {
+    parSource[v._id] = { total: v.total, trouves: v.trouves };
+    total += v.total;
+    trouves += v.trouves;
+    fichesSeules += v.fichesSeules;
+  }
+
+  res.json({
+    jours,
+    depuis,
+    total,
+    trouves,
+    fichesSeules,
+    introuvablesNb: total - trouves - fichesSeules,
+    parSource,
+    topArticles: topArticles.map((a) => ({
+      nart: a._id,
+      designation: a.designation || "",
+      nb: a.nb,
+    })),
+    topZones: topZones.map((z) => ({ zoneCode: z._id, nb: z.nb })),
+    topIntrouvables: introuvables.map((c) => ({ code: c._id, nb: c.nb })),
   });
 });
 
@@ -163,22 +286,110 @@ const nartsParFournisseur = async (entreprise, q) => {
   }
 };
 
+// Budget de temps de la résolution fournisseur (perf, 15/12/2026) : elle est
+// BEST-EFFORT par contrat (null = suggestions classiques), mais un cache DBF
+// froid (fournisseurs ou articles) pouvait suspendre la frappe de TOUS les
+// postes pendant son chargement. Au-delà du budget on répond sans elle — le
+// chargement continue en arrière-plan et la frappe suivante en profite.
+const BUDGET_FOURNISSEUR_MS = 1200;
+const avecBudget = (promesse, ms) =>
+  Promise.race([
+    promesse,
+    new Promise((resoudre) => setTimeout(() => resoudre(null), ms)),
+  ]);
+
+// ── Suggestions CATALOGUE (15/12/2026, demande client) ──
+// Jusqu'ici la barre ne proposait que les articles BIPÉS : un article jamais
+// bipé n'était trouvable que par son code exact. On interroge AUSSI le cache
+// articles (index textuel inversé de articleService.search — celui de la
+// recherche de stock) et on complète la liste avec les articles du catalogue
+// absents des bipages, marqués `catalogue: true` : les choisir lance la
+// localisation, qui répond alors par le gisement de la fiche ERP.
+// BEST-EFFORT comme la recherche fournisseur : cache DBF froid ou partage
+// injoignable → null, les suggestions bipées vivent sans.
+const NB_SUGGESTIONS_CATALOGUE = 6;
+const suggestionsCatalogue = async (entreprise, q) => {
+  try {
+    const { articles } = await articleCacheService.search(entreprise, q, {
+      // Large : l'index matche par PRÉFIXE de token (« marteau » sort aussi
+      // « MART LAIT ») et dans l'ordre du fichier — on repêche large puis on
+      // classe ci-dessous, sinon les vrais « MARTEAU » restent derrière.
+      limit: NB_SUGGESTIONS_CATALOGUE * 10,
+    });
+    // Priorité aux désignations qui contiennent les MOTS ENTIERS saisis,
+    // puis celles qui ont du stock — à saisie égale, c'est l'article qu'on
+    // a le plus de chances d'avoir en main.
+    const mots = q
+      .toUpperCase()
+      .split(/\s+/)
+      .filter((m) => m.length >= 2);
+    const score = (r) => {
+      const design = String(r.DESIGN || "").toUpperCase();
+      const tousMots = mots.length && mots.every((m) => design.includes(m));
+      const stock = articleCacheService.calculateStockTotal(r);
+      return (tousMots ? 0 : 2) + (stock > 0 ? 0 : 1);
+    };
+    return (articles || [])
+      // Fiches renvoyées exclues : proposer un code que l'ERP n'utilise
+      // plus n'a pas de sens (même règle que les listes de bipage).
+      .filter((r) => !String(r.GENDOUBL || "").trim())
+      .map((r) => ({ r, s: score(r) }))
+      .sort((a, b) => a.s - b.s)
+      .slice(0, NB_SUGGESTIONS_CATALOGUE)
+      .map(({ r }) => ({
+        nart: String(r.NART || "").trim(),
+        gencod: String(r.GENCOD || "").trim(),
+        designation: String(r.DESIGN || "").trim(),
+        stock: articleCacheService.calculateStockTotal(r),
+      }));
+  } catch {
+    return null;
+  }
+};
+
 export const getSuggestions = asyncHandler(async (req, res) => {
   const q = String(req.query.q || "").trim();
   if (!q) {
     res.json({ suggestions: [] });
     return;
   }
-  const session = await chargerSession(req, res);
-  const nartsFournisseur = await nartsParFournisseur(req.entreprise, q);
-  res.json(await suggererArticles({ session, q, nartsFournisseur }));
+  // Session réduite à son _id : seul champ lu par suggererArticles — le
+  // document complet (600+ zones du snapshot) partait à CHAQUE frappe.
+  const session = await chargerSession(req, res, "_id");
+  const [nartsFournisseur, catalogue] = await Promise.all([
+    avecBudget(nartsParFournisseur(req.entreprise, q), BUDGET_FOURNISSEUR_MS),
+    avecBudget(suggestionsCatalogue(req.entreprise, q), BUDGET_FOURNISSEUR_MS),
+  ]);
+  const reponse = await suggererArticles({ session, q, nartsFournisseur });
+
+  // Fusion : les articles BIPÉS d'abord (ils portent les zones), puis les
+  // articles du catalogue que l'inventaire ne connaît pas — jamais de
+  // doublon de NART entre les deux.
+  if (catalogue?.length) {
+    const dejaProposes = new Set(
+      (reponse.suggestions || []).map((s) => String(s.nart).toUpperCase()),
+    );
+    for (const c of catalogue) {
+      if (dejaProposes.has(String(c.nart).toUpperCase())) continue;
+      reponse.suggestions.push({
+        ...c,
+        nbLignes: 0,
+        totalQte: 0,
+        nbZones: 0,
+        zones: [],
+        viaFournisseur: "",
+        catalogue: true,
+      });
+    }
+  }
+  res.json(reponse);
 });
 
 // GET /api/localisation-inventaire/:entrepriseId/inventaires/:sessionId/plan
 // Plan SCHÉMATIQUE de l'inventaire : emplacements → allées → zones, dans
 // l'ordre de parcours, avec le nombre de lignes bipées par zone.
 export const getPlan = asyncHandler(async (req, res) => {
-  const session = await chargerSession(req, res);
+  const session = await chargerSession(req, res, SELECT_PLAN);
   res.json(await construirePlan(session));
 });
 
@@ -196,7 +407,7 @@ export const renommerInventaire = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Le nom est limité à 80 caractères.");
   }
-  await chargerSession(req, res);
+  await chargerSession(req, res, "_id");
   await InventaireZoneSession.updateOne(
     { _id: req.params.sessionId, entreprise: req.params.entrepriseId },
     { $set: { nom } },

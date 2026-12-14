@@ -6,10 +6,80 @@
   min-height: 100vh;
   padding: 16px;
   background: var(--bg-primary);
+  position: relative;
+}
+
+/* ── MODE BORNE (15/12/2026) : l'écran est lu debout, parfois à distance —
+   tout est légèrement grossi par rapport à l'écran admin. ── */
+.loc-kiosque .loc-inv {
+  font-size: 1.06rem;
+}
+
+/* Laisse la place du bouton plein écran en haut à droite. */
+.loc-kiosque .li-header {
+  padding-right: 54px;
+}
+
+.loc-kiosque .li-search input {
+  font-size: 1.45rem;
+  padding: 20px 0;
+}
+
+.loc-kiosque .li-btn-localiser {
+  font-size: 1.15rem;
+  min-height: 64px;
+  padding: 0 38px;
+}
+
+.loc-kiosque .li-article strong {
+  font-size: 1.7rem;
+}
+
+.loc-kiosque .li-rep-zone b {
+  font-size: 1.9rem;
+}
+
+.loc-kiosque .li-sug-des {
+  font-size: 1.12rem;
+}
+
+.loc-kiosque .li-photo {
+  width: 128px;
+  height: 128px;
+}
+
+/* Bouton plein écran : discret en haut à droite, geste utilisateur requis
+   par le navigateur pour requestFullscreen. */
+.loc-kiosque-plein {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.loc-kiosque-plein:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
 }
 
 @media (max-width: 768px) {
   .loc-kiosque {
     padding: 12px 12px 16px;
+  }
+
+  .loc-kiosque .li-search input {
+    font-size: 1.2rem;
+    padding: 14px 0;
   }
 }

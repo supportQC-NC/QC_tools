@@ -11,6 +11,7 @@ import {
   rechercher,
   getSuggestions,
   getPlan,
+  getStats,
   renommerInventaire,
 } from "../controllers/localisationInventaireController.js";
 import { protect } from "../middleware/authMiddleware.js";
@@ -31,6 +32,11 @@ const write = [
   checkEntrepriseAccess,
   checkModuleAccess("localisation_inventaire", "write"),
 ];
+
+// Compteur d'usage (15/12/2026) : volumes, top articles cherchés, top zones,
+// codes introuvables — fenêtre glissante. Écran admin seulement : le routeur
+// kiosque n'expose PAS cette route.
+router.get("/:entrepriseId/stats", read, getStats);
 
 router.get("/:entrepriseId/inventaires", read, getInventaires);
 router.get(

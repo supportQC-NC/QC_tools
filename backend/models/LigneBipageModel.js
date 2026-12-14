@@ -144,8 +144,8 @@ ligneBipageSchema.index({ session: 1, datFileName: 1 });
 // les lignes de la session en mémoire à chaque affichage et le limit(5000)
 // ne bornait rien. Les écritures arrivent par rafales du watcher (quelques
 // dizaines/centaines de lignes par dépôt de zone) : le coût d'entretien est
-// négligeable. Les champs de RECHERCHE (nart, gencod…) ne sont pas indexés :
-// la recherche est une regex non ancrée, inindexable par nature.
+// négligeable. La recherche TEXTE du Détail des bipages (regex non ancrée)
+// reste inindexable par nature — elle ne passe pas par ces index.
 ligneBipageSchema.index({
   session: 1,
   zoneType: 1,
@@ -153,6 +153,17 @@ ligneBipageSchema.index({
   datFileName: 1,
   ordre: 1,
 });
+// Localisation inventaire (perf, 15/12/2026) : la recherche d'un code EXACT
+// ($in de variantes sur nart/gencod/codeScanne/eanArticle) examinait TOUTES
+// les lignes de la session (120 000 docs mesurés sur un jeu de test — l'index
+// {session} seul ne filtre pas le code). Ces quatre index compostes, utilisés
+// par le $or ENRACINÉ de rechercherArticle (chaque branche porte session),
+// ramènent l'examen à quelques clés. Ils servent le poste de scan (douchette
+// au comptoir) : chaque bip paie cette requête.
+ligneBipageSchema.index({ session: 1, nart: 1 });
+ligneBipageSchema.index({ session: 1, gencod: 1 });
+ligneBipageSchema.index({ session: 1, codeScanne: 1 });
+ligneBipageSchema.index({ session: 1, eanArticle: 1 });
 
 const LigneBipage = mongoose.model("LigneBipage", ligneBipageSchema);
 
