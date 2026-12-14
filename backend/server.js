@@ -67,6 +67,8 @@ import inventaireZoneRoutes from "./routes/inventaireZoneRoutes.js";
 import inventaireCollecteRoutes from "./routes/inventaireCollecteRoutes.js";
 // ========== ROUTES LOCALISATION INVENTAIRE ==========
 import localisationInventaireRoutes from "./routes/localisationInventaireRoutes.js";
+// ========== ROUTES KIOSQUE LOCALISATION (publiques, lecture seule, QC) ==========
+import localisationKiosqueRoutes from "./routes/localisationKiosqueRoutes.js";
 // ========== ROUTES VÉRIFICATION POINT ROUGE ==========
 import verificationInventaireRoutes from "./routes/verificationInventaireRoutes.js";
 // ========== ROUTES FICHES DE CONTRÔLE (.DAT) ==========
@@ -252,6 +254,9 @@ app.use("/api/inventaires-zones", inventaireZoneRoutes);
 app.use("/api/inventaires-collecte", chronoInventaire, inventaireCollecteRoutes);
 // ========== ROUTES LOCALISATION INVENTAIRE ==========
 app.use("/api/localisation-inventaire", localisationInventaireRoutes);
+// ========== KIOSQUE LOCALISATION : SANS authentification, lecture seule,
+// société(s) du kiosque uniquement (QC) — voir l'en-tête du routeur. ==========
+app.use("/api/localisation-kiosque", localisationKiosqueRoutes);
 // ========== ROUTES VÉRIFICATION POINT ROUGE ==========
 app.use("/api/verification-inventaire", verificationInventaireRoutes);
 // ========== ROUTES FICHES DE CONTRÔLE (.DAT) ==========

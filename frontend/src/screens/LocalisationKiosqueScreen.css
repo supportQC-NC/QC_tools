@@ -1,0 +1,15 @@
+/* Coquille de la page kiosque /localisation-kiosque : rendue hors de la coque
+   de l'app (pas de .main-content quand on n'est pas connecté), elle reprend le
+   fond et le remplissage des écrans internes pour que l'écran Localisation
+   s'affiche à l'identique. */
+.loc-kiosque {
+  min-height: 100vh;
+  padding: 16px;
+  background: var(--bg-primary);
+}
+
+@media (max-width: 768px) {
+  .loc-kiosque {
+    padding: 12px 12px 16px;
+  }
+}

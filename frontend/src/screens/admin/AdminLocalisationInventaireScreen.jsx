@@ -44,6 +44,7 @@ import { useSelector } from "react-redux";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
+  useGetEntrepriseKiosqueQuery,
   useGetInventairesLocalisationQuery,
   useLazyRechercherLocalisationQuery,
   useGetSuggestionsLocalisationQuery,
@@ -115,10 +116,24 @@ const ecrireRecents = (entrepriseId, liste) => {
 
 const cleZone = (code, type) => `${code}||${type}`;
 
-const AdminLocalisationInventaireScreen = () => {
-  const entrepriseId = useSelector(selectGlobalEntrepriseId) || "";
-  const { data: entreprises } = useGetMyEntreprisesQuery();
-  const entrepriseObj = entreprises?.find((e) => e._id === entrepriseId);
+// MODE KIOSQUE (15/12/2026) : le même écran sert la page publique
+// /localisation-kiosque (postes du magasin, SANS connexion — société QC
+// uniquement, servie par /api/localisation-kiosque). En kiosque : la société
+// vient du serveur (pas du sélecteur d'en-tête, il n'y a pas de session), les
+// lectures passent par la base publique, et le renommage — une écriture —
+// n'est pas proposé.
+const AdminLocalisationInventaireScreen = ({ kiosque = false }) => {
+  const entrepriseGlobaleId = useSelector(selectGlobalEntrepriseId) || "";
+  const { data: entreprises } = useGetMyEntreprisesQuery(undefined, {
+    skip: kiosque,
+  });
+  const { data: entrepriseKiosque, isLoading: chargtKiosque } =
+    useGetEntrepriseKiosqueQuery(undefined, { skip: !kiosque });
+  const entrepriseId =
+    (kiosque ? entrepriseKiosque?._id : entrepriseGlobaleId) || "";
+  const entrepriseObj = kiosque
+    ? entrepriseKiosque
+    : entreprises?.find((e) => e._id === entrepriseId);
 
   const [sessionId, setSessionId] = useState("");
   const [code, setCode] = useState("");
@@ -139,7 +154,10 @@ const AdminLocalisationInventaireScreen = () => {
   const refsZones = useRef({});
 
   const { data: inventaires, isLoading: chargtInv } =
-    useGetInventairesLocalisationQuery(entrepriseId, { skip: !entrepriseId });
+    useGetInventairesLocalisationQuery(
+      { entrepriseId, kiosque },
+      { skip: !entrepriseId },
+    );
 
   // Sélection par défaut : l'inventaire ACTIF, sinon le plus récent qui a des
   // lignes. Resélectionnée au changement de société.
@@ -183,7 +201,7 @@ const AdminLocalisationInventaireScreen = () => {
     isFetching: planEnCours,
     refetch: refetchPlan,
   } = useGetPlanLocalisationQuery(
-    { entrepriseId, sessionId },
+    { entrepriseId, sessionId, kiosque },
     { skip: !entrepriseId || !sessionId },
   );
 
@@ -196,7 +214,7 @@ const AdminLocalisationInventaireScreen = () => {
   const qSuggestions = codeDiffere.length >= 2 ? codeDiffere : "";
   const { data: suggestionsData, isFetching: suggestionsEnCours } =
     useGetSuggestionsLocalisationQuery(
-      { entrepriseId, sessionId, q: qSuggestions },
+      { entrepriseId, sessionId, q: qSuggestions, kiosque },
       { skip: !entrepriseId || !sessionId || !qSuggestions },
     );
   const suggestions = suggestionsData?.suggestions || [];
@@ -235,6 +253,7 @@ const AdminLocalisationInventaireScreen = () => {
           entrepriseId,
           sessionId,
           code: c,
+          kiosque,
         }).unwrap();
         // On ne retient que les recherches QUI ONT ABOUTI : un code tapé de
         // travers n'a rien à faire dans les raccourcis.
@@ -254,7 +273,7 @@ const AdminLocalisationInventaireScreen = () => {
         inputRef.current?.select();
       }
     },
-    [code, entrepriseId, sessionId, lancerRecherche, memoriserRecent],
+    [code, entrepriseId, sessionId, kiosque, lancerRecherche, memoriserRecent],
   );
 
   // Choisir une suggestion = localiser son NART (jamais le texte tapé : deux
@@ -537,6 +556,11 @@ const AdminLocalisationInventaireScreen = () => {
       <div className="li-header inv-head">
         <h1>
           <HiLocationMarker /> Localisation inventaire
+          {/* En kiosque, dire la société servie : il n'y a pas d'en-tête
+              d'application pour la rappeler. */}
+          {kiosque && entrepriseObj?.trigramme
+            ? ` — ${entrepriseObj.trigramme}`
+            : ""}
         </h1>
 
         {entrepriseId && (
@@ -555,7 +579,9 @@ const AdminLocalisationInventaireScreen = () => {
                     </option>
                   ))}
                 </select>
-                {inventaire && (
+                {/* Renommer = une ÉCRITURE : jamais proposé sur le kiosque
+                    public, qui est en lecture seule. */}
+                {inventaire && !kiosque && (
                   <button
                     className="li-btn-ico"
                     title="Renommer cet inventaire (ex. « QC 2026 ») — le dossier d'archive ne change pas"
@@ -618,7 +644,15 @@ const AdminLocalisationInventaireScreen = () => {
       {!entrepriseId ? (
         <div className="li-placeholder">
           <HiLocationMarker />
-          <p>Sélectionnez une société dans l'en-tête.</p>
+          {/* En kiosque il n'y a pas de sélecteur : la société arrive du
+              serveur — ou le kiosque est fermé côté backend. */}
+          <p>
+            {kiosque
+              ? chargtKiosque
+                ? "Connexion au kiosque…"
+                : "Kiosque indisponible — contactez le support."
+              : "Sélectionnez une société dans l'en-tête."}
+          </p>
         </div>
       ) : (
         <>

@@ -40,6 +40,7 @@ const ForgotPassword = chargerEcran(() => import("./screens/ForgotPasswordScreen
 const ResetPassword = chargerEcran(() => import("./screens/ResetPasswordScreen/ResetPasswordScreen"));
 const NotFound = chargerEcran(() => import("./screens/NotFoundScreen/NotFoundScreen"));
 const InstallAppScreen = chargerEcran(() => import("./screens/InstallAppScreen"));
+const LocalisationKiosqueScreen = chargerEcran(() => import("./screens/LocalisationKiosqueScreen"));
 const ProfileScreen = chargerEcran(() => import("./screens/ProfileScreen/ProfileScreen"));
 const AdminUsers = chargerEcran(() => import("./screens/admin/AdminUsersScreen"));
 const AdminBadgesScreen = chargerEcran(() => import("./screens/admin/AdminBadgesScreen"));
@@ -168,6 +169,13 @@ const router = createBrowserRouter(
     <Route path="/" element={<App />}>
       <Route path="/login" element={<Login />} />
       <Route path="/install" element={<InstallAppScreen />} />
+      {/* KIOSQUE Localisation inventaire : page PUBLIQUE (sans connexion),
+          lecture seule, société QC uniquement — déclarée dans PUBLIC_ROUTES
+          d'App.js, servie par /api/localisation-kiosque. */}
+      <Route
+        path="/localisation-kiosque"
+        element={<LocalisationKiosqueScreen />}
+      />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />
 

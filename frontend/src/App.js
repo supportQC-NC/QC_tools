@@ -9,7 +9,9 @@ import "./index.css";
 import { SidebarProvider } from "./contexte/SidebarContext";
 import NotificationsSync from "./components/Global/Notifications/NotificationsSync";
 
-const PUBLIC_ROUTES = ["/login", "/forgot-password"];
+// /localisation-kiosque : page kiosque des postes du magasin (localisation
+// d'article SANS connexion, lecture seule, société QC — 15/12/2026).
+const PUBLIC_ROUTES = ["/login", "/forgot-password", "/localisation-kiosque"];
 
 // Les écrans sont des chunks chargés à la demande (React.lazy dans index.js) :
 // ce repli s'affiche le temps du PREMIER téléchargement d'un écran — ensuite
