@@ -831,3 +831,58 @@
   margin: 0;
   cursor: pointer;
 }
+
+/* ── Profil type (16/12/2026) : pré-remplissage rôle + grille de modules ──
+   Bloc en tête de la section Permissions (et de l'identité à la création). */
+.profil-type-bloc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid #4da6ff;
+  border-radius: 8px;
+  background: var(--bg-primary);
+}
+.profil-type-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.profil-type-head svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #4da6ff;
+}
+.profil-type-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.profil-type-ligne select,
+.profil-type-ligne input[type="text"] {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: inherit;
+  font-size: 0.85rem;
+}
+.profil-type-ligne .btn-select-all {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.profil-type-suppr {
+  color: #e66767;
+  border-color: #e66767;
+}
+.profil-type-msg {
+  color: #4da6ff;
+}

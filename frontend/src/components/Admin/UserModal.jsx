@@ -9,11 +9,19 @@ import {
   HiUserGroup,
   HiShieldCheck,
   HiTrendingUp,
+  HiTemplate,
+  HiTrash,
 } from "react-icons/hi";
 import {
   useCreateUserMutation,
   useUpdateUserMutation,
 } from "../../slices/userApiSlice";
+import {
+  useGetProfilsUtilisateurQuery,
+  useCreateProfilUtilisateurMutation,
+  useUpdateProfilUtilisateurMutation,
+  useDeleteProfilUtilisateurMutation,
+} from "../../slices/profilUtilisateurApiSlice";
 import {
   useGetEntreprisesQuery,
   useGetMyEntreprisesQuery,
@@ -469,6 +477,124 @@ const UserModal = ({ user, onClose, asPage = false }) => {
   const nbCodesCommerciaux = (formData.permissions.commercial?.codes || [])
     .length;
 
+  // ── PROFILS TYPES (16/12/2026, demande client — « créer un user est très
+  // long ») : un modèle nommé pré-remplit le RÔLE et la GRILLE DE MODULES.
+  // Pur pré-remplissage du formulaire : rien ne change à la connexion ni aux
+  // droits — l'enregistrement du compte passe par les gardes habituelles, et
+  // la grille appliquée est INTERSECTÉE avec ce que l'acteur peut accorder
+  // (mêmes gardes que les cases). Les sociétés restent au cas par cas.
+  const actorPeutProfils =
+    actor?.role === "admin" || actor?.role === "responsable";
+  const { data: profilsData } = useGetProfilsUtilisateurQuery(undefined, {
+    skip: !actorPeutProfils,
+  });
+  const profils = profilsData?.profils || [];
+  const [profilSel, setProfilSel] = useState("");
+  const [profilMsg, setProfilMsg] = useState("");
+  const [nomProfil, setNomProfil] = useState("");
+  const [createProfil, { isLoading: creationProfil }] =
+    useCreateProfilUtilisateurMutation();
+  const [updateProfil, { isLoading: majProfilEnCours }] =
+    useUpdateProfilUtilisateurMutation();
+  const [deleteProfil, { isLoading: supprProfilEnCours }] =
+    useDeleteProfilUtilisateurMutation();
+
+  const appliquerProfil = () => {
+    const p = profils.find((x) => x._id === profilSel);
+    if (!p) return;
+    const nextModules = getDefaultModulePermissions();
+    modules.forEach((key) => {
+      const src = p.modules?.[key];
+      if (!src) return;
+      nextModules[key] = {
+        read: !!src.read && canGrantModule(key, "read"),
+        write: !!src.write && canGrantModule(key, "write"),
+        delete: !!src.delete && canGrantModule(key, "delete"),
+      };
+    });
+    setFormData((prev) => ({
+      ...prev,
+      // Le rôle du profil n'est repris que si l'acteur peut l'attribuer.
+      role: roleOptions.includes(p.role) ? p.role : prev.role,
+      permissions: {
+        ...prev.permissions,
+        allModules: !!p.allModules && canGrantAllModules,
+        // La grille du profil REMPLACE la grille courante (prévisible) —
+        // tout reste modifiable avant d'enregistrer.
+        modules: nextModules,
+      },
+    }));
+    setProfilMsg(
+      `Profil « ${p.nom} » appliqué — ajustez si besoin, puis enregistrez le compte.`,
+    );
+  };
+
+  // Admin : enregistre la grille ACTUELLE du formulaire comme profil type
+  // (même nom = mise à jour après confirmation). C'est le chemin naturel pour
+  // créer un modèle : configurer un compte témoin, puis le mémoriser.
+  const enregistrerProfil = async () => {
+    const nom = nomProfil.trim();
+    if (!nom) return;
+    const grille = {};
+    modules.forEach((key) => {
+      const m = formData.permissions.modules[key];
+      if (m && (m.read || m.write || m.delete)) grille[key] = { ...m };
+    });
+    const existant = profils.find(
+      (p) => p.nom.localeCompare(nom, "fr", { sensitivity: "base" }) === 0,
+    );
+    try {
+      if (existant) {
+        // eslint-disable-next-line no-alert
+        if (
+          !window.confirm(
+            `Le profil « ${existant.nom} » existe déjà : remplacer sa grille par la configuration actuelle ?`,
+          )
+        )
+          return;
+        await updateProfil({
+          id: existant._id,
+          role: formData.role,
+          allModules: formData.permissions.allModules,
+          modules: grille,
+        }).unwrap();
+        setProfilMsg(`Profil « ${existant.nom} » mis à jour.`);
+      } else {
+        await createProfil({
+          nom,
+          role: formData.role,
+          allModules: formData.permissions.allModules,
+          modules: grille,
+        }).unwrap();
+        setProfilMsg(`Profil « ${nom} » créé — réutilisable à chaque compte.`);
+      }
+      setNomProfil("");
+    } catch (err) {
+      setProfilMsg(
+        err?.data?.message || "Enregistrement du profil impossible.",
+      );
+    }
+  };
+
+  const supprimerProfilSel = async () => {
+    const p = profils.find((x) => x._id === profilSel);
+    if (!p) return;
+    // eslint-disable-next-line no-alert
+    if (
+      !window.confirm(
+        `Supprimer le profil type « ${p.nom} » ? Sans effet sur les comptes déjà créés.`,
+      )
+    )
+      return;
+    try {
+      await deleteProfil(p._id).unwrap();
+      setProfilSel("");
+      setProfilMsg(`Profil « ${p.nom} » supprimé.`);
+    } catch (err) {
+      setProfilMsg(err?.data?.message || "Suppression impossible.");
+    }
+  };
+
   // Saisie courante d'une société ("12" ou "12, 15").
   const codesSociete = (entId) =>
     (formData.permissions.commercial?.codes || [])
@@ -524,12 +650,104 @@ const UserModal = ({ user, onClose, asPage = false }) => {
   // Sections visibles : « Champs DBF » n'a de sens que sur un compte existant.
   const sectionsVisibles = SECTIONS.filter((s) => !s.editionSeule || isEdit);
 
+  // ── Bloc « Profil type » : sélection + application, et (admin) création /
+  // mise à jour / suppression des modèles depuis la grille courante. Rendu en
+  // tête de la section Permissions (et de l'identité à la création en mode
+  // page, pour être vu dès le premier écran).
+  const blocProfils = actorPeutProfils && (
+    <div className="profil-type-bloc">
+      <div className="profil-type-head">
+        <HiTemplate aria-hidden="true" />
+        <span>
+          <b>Profil type</b> — pré-remplit le rôle et la grille de modules en un
+          clic ; tout reste ajustable avant d'enregistrer. Les{" "}
+          <b>sociétés</b> se choisissent toujours au cas par cas.
+        </span>
+      </div>
+      <div className="profil-type-ligne">
+        <select
+          value={profilSel}
+          onChange={(e) => {
+            setProfilSel(e.target.value);
+            setProfilMsg("");
+          }}
+          aria-label="Profil type à appliquer"
+        >
+          <option value="">— Choisir un profil type —</option>
+          {profils.map((p) => (
+            <option key={p._id} value={p._id} title={p.description || ""}>
+              {p.nom} ·{" "}
+              {p.allModules
+                ? "tous modules"
+                : `${Object.keys(p.modules || {}).length} module(s)`}{" "}
+              · {ROLE_LABELS[p.role] || p.role}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-select-all"
+          disabled={!profilSel}
+          onClick={appliquerProfil}
+        >
+          Appliquer
+        </button>
+        {actorIsAdmin && profilSel && (
+          <button
+            type="button"
+            className="btn-select-all profil-type-suppr"
+            disabled={supprProfilEnCours}
+            onClick={supprimerProfilSel}
+            title="Supprimer ce profil type (sans effet sur les comptes déjà créés)"
+            aria-label="Supprimer ce profil type"
+          >
+            <HiTrash />
+          </button>
+        )}
+      </div>
+      {actorIsAdmin && (
+        <div className="profil-type-ligne">
+          <input
+            type="text"
+            value={nomProfil}
+            onChange={(e) => setNomProfil(e.target.value)}
+            placeholder="Enregistrer la grille actuelle comme profil… (ex. Magasinier)"
+            aria-label="Nom du profil type à enregistrer"
+          />
+          <button
+            type="button"
+            className="btn-select-all"
+            disabled={!nomProfil.trim() || creationProfil || majProfilEnCours}
+            onClick={enregistrerProfil}
+          >
+            {creationProfil || majProfilEnCours
+              ? "Enregistrement…"
+              : "Enregistrer"}
+          </button>
+        </div>
+      )}
+      {actorIsAdmin && profils.length === 0 && (
+        <span className="label-hint">
+          Aucun profil type pour l'instant : cochez la grille de modules, puis
+          enregistrez-la sous un nom (« Magasinier », « Réception »,
+          « Bureau »…) — elle sera réutilisable à chaque création.
+        </span>
+      )}
+      {profilMsg && (
+        <span className="label-hint profil-type-msg">{profilMsg}</span>
+      )}
+    </div>
+  );
+
   const corps = (
       <form onSubmit={handleSubmit} className="modal-form">
         {error && <div className="form-error">{error}</div>}
 
         {(!asPage || section === "identite") && (
         <>
+        {/* À la création en mode page, le profil type est proposé dès le
+            premier écran — c'est lui qui fait gagner le temps. */}
+        {asPage && !isEdit && blocProfils}
         <div className="form-row">
           <div className="form-group">
             <label>Prénom</label>
@@ -761,6 +979,8 @@ const UserModal = ({ user, onClose, asPage = false }) => {
         {(!asPage || section === "permissions") && (
         <div className="permissions-section">
           <h3>Permissions</h3>
+
+          {blocProfils}
 
           {formData.role === "admin" && (
             <p className="admin-note">

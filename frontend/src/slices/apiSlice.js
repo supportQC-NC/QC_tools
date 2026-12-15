@@ -132,6 +132,8 @@ export const apiSlice = createApi({
     "MediaDossier",
     // ========== TAGS DOCUMENTS FTP (miroir robot-documents) ==========
     "DocumentsFtp",
+    // ========== TAGS PROFILS TYPES (pré-remplissage utilisateur) ==========
+    "ProfilUtilisateur",
   ],
   endpoints: (builder) => ({}),
 });

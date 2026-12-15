@@ -20,6 +20,8 @@ import { demarrerInstrumentationMemoire } from "./services/instrumentationMemoir
 
 // Import des routes
 import userRoutes from "./routes/userRoutes.js";
+// Profils types de permissions (pré-remplissage du formulaire utilisateur).
+import profilUtilisateurRoutes from "./routes/profilUtilisateurRoutes.js";
 import articleRoutes from "./routes/articleRoutes.js";
 import entrepriseRoutes from "./routes/entrepriseRoutes.js";
 import inventaireRoutes from "./routes/InventaireRoutes.js";
@@ -222,6 +224,9 @@ app.use("/api", installerMasqueDbf);
 
 // Utilisateurs & Authentification
 app.use("/api/users", userRoutes);
+// Profils types de permissions : modèles de pré-remplissage du formulaire
+// utilisateur — ne modifie AUCUN contrôle d'accès (voir le modèle).
+app.use("/api/profils-utilisateur", profilUtilisateurRoutes);
 app.use("/api/champs-dbf", champsDbfRoutes);
 app.use("/api/entreprises", entrepriseRoutes);
 app.use("/api/articles", articleRoutes);
