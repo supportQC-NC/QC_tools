@@ -65,16 +65,30 @@ const ligneBipageSchema = new mongoose.Schema(
     // la saisie, repliée sur la pseudo-zone "CONTROLE". Provenance distincte
     // de "manuel" (demande client) : on doit pouvoir relire les ajouts de
     // contrôle séparément des reprises faites zone par zone.
-    // "verification" : ligne issue de la VÉRIFICATION POINT ROUGE (24/11/2026,
-    // module verification_inventaire) — un scotch sans point rouge dont le
-    // code ne correspondait à aucun bipage de l'ALLÉE (ou pas à la bonne
-    // quantité : la ligne porte alors le DELTA, le scotch fait foi). ⚠️ Ces
-    // lignes n'alimentent NI les fiches de contrôle NI les .dat de zones
-    // (décision client) : elles comptent dans les écarts et l'intégration
-    // Stock XL seulement, et doivent rester filtrables séparément.
+    // "verification" : ligne issue du mode « MODIF BIPAGE » (ex-« point
+    // rouge », renommé le 15/12/2026) du module verification_inventaire —
+    // un scotch sans point rouge dont le code ne correspondait à aucun
+    // bipage du rayon (ou pas à la bonne quantité : la ligne porte alors le
+    // DELTA, le scotch fait foi).
+    // "pointrouge" : ligne issue du NOUVEAU « POINT ROUGE » (15/12/2026) —
+    // QR du rayon bipé puis article + quantité du scotch : l'article n'avait
+    // été bipé NULLE PART dans ce rayon, la ligne porte LA quantité du
+    // scotch (jamais un delta ; un article déjà bipé, même à une autre
+    // quantité, n'écrit rien — possible doublon).
+    // ⚠️ Ces deux sources n'alimentent NI les fiches de contrôle NI les .dat
+    // de zones (décision client) : elles comptent dans les écarts et
+    // l'intégration Stock XL seulement, et restent filtrables séparément.
     source: {
       type: String,
-      enum: ["dat", "proforma", "excel", "manuel", "controle", "verification"],
+      enum: [
+        "dat",
+        "proforma",
+        "excel",
+        "manuel",
+        "controle",
+        "verification",
+        "pointrouge",
+      ],
       default: "dat",
     },
     // N° de proforma ou nom du fichier Excel d'origine.

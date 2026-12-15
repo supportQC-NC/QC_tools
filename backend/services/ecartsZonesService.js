@@ -188,10 +188,11 @@ export const calculerEcartsZones = async (entreprise, session) => {
     const lignesImport = await LigneBipage.find({
       session: session._id,
       $or: [
-        // "verification" = ajouts de la Vérification point rouge : jamais
-        // portés par une collecte ni par un .dat, ils n'existent que dans
-        // LigneBipage — sans eux le récap et le bilan perdraient ces comptages.
-        { source: { $in: ["proforma", "excel", "verification"] } },
+        // "verification" (Modif bipage, ex-point rouge) et "pointrouge"
+        // (nouveau Point rouge, 15/12/2026) : jamais portés par une collecte
+        // ni par un .dat, ils n'existent que dans LigneBipage — sans eux le
+        // récap et le bilan perdraient ces comptages.
+        { source: { $in: ["proforma", "excel", "verification", "pointrouge"] } },
         {
           source: { $in: [null, ""] },
           datFileName: { $regex: /^(?:deduction |excel |proforma )/ },

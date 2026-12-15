@@ -604,3 +604,63 @@
     font-size: 0.82rem;
   }
 }
+
+/* ── Deux modes (15/12/2026) : Point rouge (nouveau) / Modif bipage ── */
+.vpr-modes {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.vpr-mode {
+  padding: 9px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vpr-mode.on {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Bandeau du rayon désigné (mode Point rouge). */
+.vpr-pr-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  color: var(--text-primary);
+}
+
+.vpr-pr-zone svg {
+  color: var(--accent);
+}
+
+/* Champ quantité du scotch, à côté du champ article. */
+.vpr-pr-qte {
+  width: 120px;
+  padding: 0 14px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-primary);
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.vpr-pr-qte:focus {
+  outline: none;
+  border-color: var(--accent);
+}

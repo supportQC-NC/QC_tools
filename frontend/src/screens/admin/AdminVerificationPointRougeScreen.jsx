@@ -1,24 +1,27 @@
 // src/screens/admin/AdminVerificationPointRougeScreen.jsx
 //
 // VÉRIFICATION POINT ROUGE (module à part entière, dossier Terrain — même
-// parcours que la version collecteur). Dernière passe de l'inventaire : au
-// papillonnage l'agent écrit la quantité comptée sur un scotch, au bipage un
-// point rouge est collé après chaque scan. Quand TOUTES les zones d'une allée
-// sont contrôlées, un agent balaye l'allée et bipe chaque scotch SANS point
-// rouge « À LA VOLÉE » (09/12/2026 — remplace le bip obligatoire du QR de
-// rayon du 26/11, impraticable : une zone compte plusieurs rayons physiques).
-// Le serveur détaille le croisement PAR RAYON de l'allée :
-//   - article bipé dans UN rayon → verdict direct contre lui ;
-//   - dans PLUSIEURS rayons → l'agent désigne à l'écran celui devant lequel
-//     il se trouve (un scotch ne porte que la quantité de SON rayon —
-//     comparer au total de l'allée referait les faux écarts d'avant) ;
-//   - nulle part (oubli pur) → il choisit le rayon au moment de l'ajout.
-//   - trouvé à la bonne quantité → « Conforme » (point rouge oublié, tracé) ;
-//   - absent ou quantité différente → ajout au bipage, LE SCOTCH FAIT FOI
-//     (ligne de delta, négatif accepté, rattachée au rayon désigné).
-// ⚠️ Rien n'est réimprimé, aucun .dat de zone n'est touché : la ligne entre
-// seulement au Détail des bipages (source « verification », filtrable) et
-// compte dans les écarts et l'intégration Stock XL.
+// parcours que la version collecteur). DEUX MODES depuis le 15/12/2026 :
+//
+// « POINT ROUGE » (le nouveau geste, mode par défaut) : l'agent bipe le QR
+// du RAYON, puis l'article SANS point rouge et la quantité écrite sur le
+// scotch. Règle client :
+//   - article DÉJÀ bipé dans ce rayon (quelle que soit la quantité, même
+//     différente — possible doublon) → ON NE FAIT RIEN (conforme tracé) ;
+//   - article JAMAIS bipé dans ce rayon → ligne créée avec LA quantité du
+//     scotch (source « pointrouge »).
+//
+// « MODIF BIPAGE » (l'historique, renommé — ex-« point rouge ») : bip des
+// scotchs « à la volée » dans une allée, croisement PAR RAYON, LE SCOTCH
+// FAIT FOI — ligne de DELTA (négatif accepté) quand le total diverge
+// (source « verification »).
+//
+// GRAIN RAYON (15/12/2026 — remplace l'exigence « toute l'allée contrôlée ») :
+// une zone se vérifie dès que SA phase contrôle est faite, dans les deux
+// modes ; une allée s'ouvre dès qu'une de ses zones est contrôlée.
+// ⚠️ Rien n'est réimprimé, aucun .dat de zone n'est touché : les lignes
+// entrent seulement au Détail des bipages (provenances « Modif bipage » /
+// « Point rouge », filtrables) et comptent dans les écarts et Stock XL.
 
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -38,9 +41,11 @@ import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
 import {
   useGetContexteVerificationQuery,
+  useLazyResoudreRayonVerificationQuery,
   useLazyVerifierCodeAlleeQuery,
   useConfirmerVerificationMutation,
   useAjouterAuBipageMutation,
+  usePointRougeVerificationMutation,
 } from "../../slices/verificationInventaireApiSlice";
 import "./InventaireZonesCommun.css";
 import "./AdminVerificationPointRougeScreen.css";
@@ -53,6 +58,9 @@ const AdminVerificationPointRougeScreen = () => {
   const { data: entreprises } = useGetMyEntreprisesQuery();
   const entrepriseObj = entreprises?.find((e) => e._id === entrepriseId);
 
+  // MODE (15/12/2026) : « pointrouge » (nouveau geste, défaut) ou « modif »
+  // (l'historique Modif bipage, ex-point rouge).
+  const [mode, setMode] = useState("pointrouge");
   const [allee, setAllee] = useState("");
   const [code, setCode] = useState("");
   // Réponse de /verifier en mode « à la volée » (09/12/2026) : plus de bip du
@@ -78,6 +86,112 @@ const AdminVerificationPointRougeScreen = () => {
     useConfirmerVerificationMutation();
   const [ajouter, { isLoading: ajoutEnCours }] = useAjouterAuBipageMutation();
 
+  // ── NOUVEAU « POINT ROUGE » : QR du rayon → article + quantité scotch ──
+  const [resoudreRayon, { isFetching: rayonEnCours }] =
+    useLazyResoudreRayonVerificationQuery();
+  const [envoyerPointRouge, { isLoading: prEnCours }] =
+    usePointRougeVerificationMutation();
+  const [prCodeRayon, setPrCodeRayon] = useState("");
+  const [prZones, setPrZones] = useState(null); // null | zones[] (choix)
+  const [prZone, setPrZone] = useState(null); // zone désignée
+  const [prArticle, setPrArticle] = useState("");
+  const [prQte, setPrQte] = useState("");
+  const prRayonRef = useRef(null);
+  const prArticleRef = useRef(null);
+
+  const razPointRouge = () => {
+    setPrCodeRayon("");
+    setPrZones(null);
+    setPrZone(null);
+    setPrArticle("");
+    setPrQte("");
+  };
+
+  const biperRayonPr = async () => {
+    const c = prCodeRayon.trim();
+    if (!c) return;
+    setMessage(null);
+    setPrZones(null);
+    setPrZone(null);
+    try {
+      // Résolution sur TOUTE la session (pas de choix d'allée dans ce mode).
+      const r = await resoudreRayon({
+        entrepriseId,
+        allee: "",
+        code: c,
+      }).unwrap();
+      if (!r.found || !(r.zones || []).length) {
+        setMessage({
+          tone: "err",
+          texte: r.message || "Aucun rayon ne correspond à ce code.",
+        });
+        prRayonRef.current?.select();
+        return;
+      }
+      const controlees = r.zones.filter((z) => z.controleFait);
+      if (r.zones.length === 1 || controlees.length === 1) {
+        const z = r.zones.length === 1 ? r.zones[0] : controlees[0];
+        if (!z.controleFait) {
+          setMessage({
+            tone: "err",
+            texte: `Zone ${z.code} (${z.type}) : phase contrôle non faite — une zone se vérifie dès que SON contrôle est terminé.`,
+          });
+          prRayonRef.current?.select();
+          return;
+        }
+        setPrZone(z);
+        setTimeout(() => prArticleRef.current?.focus(), 0);
+      } else {
+        // Ambigu (MAGASIN/DOCK…) : l'agent choisit — zones non contrôlées
+        // affichées mais inactives.
+        setPrZones(r.zones);
+      }
+    } catch (err) {
+      setMessage({
+        tone: "err",
+        texte: err?.data?.message || "Résolution du rayon impossible.",
+      });
+    }
+  };
+
+  const validerPointRouge = async () => {
+    if (!prZone || !prArticle.trim() || !String(prQte).trim()) return;
+    setMessage(null);
+    try {
+      const r = await envoyerPointRouge({
+        entrepriseId,
+        zoneCode: prZone.code,
+        zoneType: prZone.type,
+        code: prArticle.trim(),
+        qteScotch: Number(String(prQte).replace(",", ".")),
+      }).unwrap();
+      if (r.dejaBipe) {
+        setMessage({
+          tone: "ok",
+          texte: `Déjà bipé dans ${prZone.code} (total ${fmtQte(
+            r.qteTrouvee,
+          )}, ${r.nbLignes} ligne${r.nbLignes > 1 ? "s" : ""}) — rien à faire, passez au scotch suivant.`,
+        });
+      } else {
+        setMessage({
+          tone: "ok",
+          texte: `Jamais bipé dans ${prZone.code} : ligne ajoutée avec la quantité du scotch (${fmtQte(
+            Number(String(prQte).replace(",", ".")),
+          )}).`,
+        });
+      }
+      // On reste sur le MÊME rayon : l'agent enchaîne ses scotchs.
+      setPrArticle("");
+      setPrQte("");
+      prArticleRef.current?.focus();
+    } catch (err) {
+      setMessage({
+        tone: "err",
+        texte: err?.data?.message || "Enregistrement refusé.",
+      });
+    }
+  };
+
   // Changement de société : tout remettre à zéro.
   useEffect(() => {
     setAllee("");
@@ -86,6 +200,11 @@ const AdminVerificationPointRougeScreen = () => {
     setZoneChoisie(null);
     setAjout(null);
     setMessage(null);
+    setPrCodeRayon("");
+    setPrZones(null);
+    setPrZone(null);
+    setPrArticle("");
+    setPrQte("");
   }, [entrepriseId]);
 
   const allees = contexte?.allees || [];
@@ -263,21 +382,178 @@ const AdminVerificationPointRougeScreen = () => {
         </div>
       ) : (
         <>
-          {/* ── Choix de l'allée : seules les allées ENTIÈREMENT contrôlées
-              s'ouvrent (la vérification est la dernière passe). ── */}
+          {/* ── Les deux modes (15/12/2026) : Point rouge (nouveau geste,
+              défaut) et Modif bipage (l'historique renommé). ── */}
+          <div className="vpr-modes">
+            <button
+              className={`vpr-mode ${mode === "pointrouge" ? "on" : ""}`}
+              onClick={() => {
+                setMode("pointrouge");
+                setMessage(null);
+              }}
+              title="Bipez le QR du rayon puis chaque article SANS point rouge avec la quantité du scotch : déjà bipé → rien à faire ; jamais bipé → ligne ajoutée à la quantité du scotch."
+            >
+              Point rouge
+            </button>
+            <button
+              className={`vpr-mode ${mode === "modif" ? "on" : ""}`}
+              onClick={() => {
+                setMode("modif");
+                setMessage(null);
+              }}
+              title="L'ancien parcours : bip des scotchs à la volée dans une allée, le scotch fait foi — ligne de delta quand le total bipé diverge."
+            >
+              Modif bipage
+            </button>
+          </div>
+
+          {message && (
+            <p className={`vpr-message ${message.tone}`}>
+              {message.tone === "ok" ? (
+                <HiCheckCircle />
+              ) : (
+                <HiExclamationCircle />
+              )}{" "}
+              {message.texte}
+            </p>
+          )}
+
+          {/* ══ MODE POINT ROUGE (nouveau) ══ */}
+          {mode === "pointrouge" && (
+            <div className="vpr-pr">
+              {!prZone ? (
+                <div className="vpr-scan">
+                  <div className="vpr-search">
+                    <HiSearch />
+                    <input
+                      ref={prRayonRef}
+                      type="text"
+                      autoFocus
+                      placeholder="Bipez le QR du rayon à vérifier…"
+                      value={prCodeRayon}
+                      onChange={(e) => setPrCodeRayon(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && biperRayonPr()}
+                    />
+                  </div>
+                  <button
+                    className="vpr-btn-verifier"
+                    onClick={biperRayonPr}
+                    disabled={!prCodeRayon.trim() || rayonEnCours}
+                  >
+                    {rayonEnCours ? "Résolution…" : "Valider le rayon"}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="vpr-pr-zone">
+                    <HiBadgeCheck /> Rayon <b>{prZone.code}</b>
+                    {prZone.libelle ? ` — ${prZone.libelle}` : ""} ·{" "}
+                    {prZone.type}
+                    <button
+                      className="vpr-btn-rayon vpr-btn-autre-rayon"
+                      onClick={() => {
+                        razPointRouge();
+                        setMessage(null);
+                        setTimeout(() => prRayonRef.current?.focus(), 0);
+                      }}
+                      title="Changer de rayon"
+                    >
+                      <HiRefresh /> Changer de rayon
+                    </button>
+                  </div>
+                  <div className="vpr-scan">
+                    <div className="vpr-search">
+                      <HiSearch />
+                      <input
+                        ref={prArticleRef}
+                        type="text"
+                        placeholder="Bipez l'article sans point rouge…"
+                        value={prArticle}
+                        onChange={(e) => setPrArticle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            // Enchaînement douchette : article bipé → la
+                            // saisie passe à la quantité du scotch.
+                            e.target
+                              .closest(".vpr-scan")
+                              ?.querySelector(".vpr-pr-qte")
+                              ?.focus();
+                          }
+                        }}
+                      />
+                    </div>
+                    <input
+                      className="vpr-pr-qte"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Qté scotch"
+                      value={prQte}
+                      onChange={(e) => setPrQte(e.target.value)}
+                      onKeyDown={(e) =>
+                        e.key === "Enter" && validerPointRouge()
+                      }
+                    />
+                    <button
+                      className="vpr-btn-verifier"
+                      onClick={validerPointRouge}
+                      disabled={
+                        !prArticle.trim() ||
+                        !String(prQte).trim() ||
+                        prEnCours
+                      }
+                    >
+                      {prEnCours ? "Enregistrement…" : "Vérifier"}
+                    </button>
+                  </div>
+                </>
+              )}
+              {prZones && (
+                <div className="vpr-choix-rayons">
+                  {prZones.map((z) => (
+                    <button
+                      key={`${z.code}||${z.type}`}
+                      className="vpr-btn-rayon"
+                      disabled={!z.controleFait}
+                      title={
+                        z.controleFait
+                          ? ""
+                          : "Phase contrôle non faite — une zone se vérifie dès que SON contrôle est terminé"
+                      }
+                      onClick={() => {
+                        setPrZone(z);
+                        setPrZones(null);
+                        setTimeout(() => prArticleRef.current?.focus(), 0);
+                      }}
+                    >
+                      <b>{z.code}</b> — {z.libelle || "?"} ({z.type})
+                      {z.controleFait ? "" : " · non contrôlée"}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ══ MODE MODIF BIPAGE (l'historique, renommé) ══ */}
+          {mode === "modif" && (
+          <>
+          {/* ── Choix de l'allée : s'ouvre dès qu'UNE zone est contrôlée
+              (grain rayon, 15/12/2026) — c'est la zone visée qui doit être
+              contrôlée. ── */}
           <div className="vpr-allees">
             <span className="vpr-allees-lbl">Allée :</span>
             {allees.map((a) => (
               <button
                 key={a.lettre}
                 className={`vpr-allee ${allee === a.lettre ? "on" : ""} ${
-                  a.prete ? "" : "off"
+                  a.nbControlees ? "" : "off"
                 }`}
-                disabled={!a.prete}
+                disabled={!a.nbControlees}
                 title={
-                  a.prete
-                    ? `${a.nbZones} zone${a.nbZones > 1 ? "s" : ""}, toutes contrôlées — vérifiable`
-                    : `${a.nbControlees}/${a.nbZones} zones contrôlées — terminez le contrôle de l'allée d'abord`
+                  a.nbControlees
+                    ? `${a.nbControlees}/${a.nbZones} zone${a.nbZones > 1 ? "s" : ""} contrôlée(s) — chaque zone contrôlée est vérifiable (grain rayon)`
+                    : "Aucune zone contrôlée dans cette allée — une zone se vérifie dès que SON contrôle est terminé"
                 }
                 onClick={() => {
                   setAllee(a.lettre);
@@ -327,17 +603,6 @@ const AdminVerificationPointRougeScreen = () => {
             </button>
           </div>
 
-          {message && (
-            <p className={`vpr-message ${message.tone}`}>
-              {message.tone === "ok" ? (
-                <HiCheckCircle />
-              ) : (
-                <HiExclamationCircle />
-              )}{" "}
-              {message.texte}
-            </p>
-          )}
-
           {/* ── Verdict ── */}
           {resultat && !verifEnCours && (
             <div className="vpr-resultat">
@@ -374,14 +639,25 @@ const AdminVerificationPointRougeScreen = () => {
                     {resultat.allee} — devant quel rayon êtes-vous ?
                   </div>
                   <div className="vpr-choix-rayons">
+                    {/* Grain rayon : une zone non contrôlée n'est pas
+                        choisissable (le serveur la refuserait en 409). */}
                     {resultat.parZone.map((g) => (
                       <button
                         key={cleZone(g.zone)}
                         className="vpr-btn-rayon"
+                        disabled={g.zone.controleFait === false}
+                        title={
+                          g.zone.controleFait === false
+                            ? "Phase contrôle pas encore faite sur ce rayon"
+                            : undefined
+                        }
                         onClick={() => setZoneChoisie(g.zone)}
                       >
                         <b>{g.zone.code}</b> — {g.zone.libelle || "?"} (
                         {g.zone.type}) · qté {fmtQte(g.qte)}
+                        {g.zone.controleFait === false
+                          ? " — contrôle à faire"
+                          : ""}
                       </button>
                     ))}
                   </div>
@@ -503,9 +779,17 @@ const AdminVerificationPointRougeScreen = () => {
                           }
                         >
                           <option value="">— Choisir le rayon —</option>
+                          {/* Grain rayon : zones non contrôlées grisées. */}
                           {(resultat.zonesAllee || []).map((z) => (
-                            <option key={cleZone(z)} value={cleZone(z)}>
+                            <option
+                              key={cleZone(z)}
+                              value={cleZone(z)}
+                              disabled={z.controleFait === false}
+                            >
                               {z.code} — {z.libelle || "?"} ({z.type})
+                              {z.controleFait === false
+                                ? " — contrôle à faire"
+                                : ""}
                             </option>
                           ))}
                         </select>
@@ -546,23 +830,37 @@ const AdminVerificationPointRougeScreen = () => {
             </div>
           )}
 
+          </>
+          )}
+
           {/* Note repliée en bulle (Lot 3, 09/12/2026) : 5 lignes de texte
               permanent sur un écran de geste rapide — l'essentiel tient en
               une phrase, le reste au clic sur le « ? ». */}
           <p className="vpr-note">
-            <HiInformationCircle /> Le verdict se joue toujours rayon par rayon.
+            <HiInformationCircle />{" "}
+            {mode === "pointrouge"
+              ? "Déjà bipé dans le rayon → rien à faire ; jamais bipé → ligne ajoutée à la quantité du scotch."
+              : "Le verdict se joue toujours rayon par rayon — le scotch fait foi."}
             <AideBulle titre="Ce que fait (et ne fait pas) cet écran">
               <p>
-                Un article peut être à plusieurs endroits de la même allée :
-                chaque scotch se vérifie dans SON rayon. Quand l'article a été
-                bipé dans plusieurs rayons, l'écran vous fait désigner celui
-                devant lequel vous êtes.
+                <b>Point rouge</b> : bipez le QR du rayon puis chaque article
+                SANS point rouge avec la quantité du scotch. Un article déjà
+                bipé dans ce rayon — même à une autre quantité (possible
+                doublon) — ne change rien ; un article jamais bipé entre au
+                comptage avec la quantité du scotch.
+              </p>
+              <p>
+                <b>Modif bipage</b> (l'ancien « point rouge ») : bip à la
+                volée dans une allée, le scotch fait foi — ligne de delta
+                quand le total bipé diverge. Une zone se vérifie dès que SA
+                phase contrôle est faite.
               </p>
               <p>
                 Les fiches de contrôle et les .dat de zones ne sont jamais
-                modifiés par cet écran : un ajout entre au Détail des bipages
-                (provenance « Vérif point rouge », filtrable) et compte dans
-                les écarts et l'intégration Stock XL.
+                modifiés par cet écran : les lignes entrent au Détail des
+                bipages (provenances « Modif bipage » / « Point rouge »,
+                filtrables) et comptent dans les écarts et l'intégration
+                Stock XL.
               </p>
             </AideBulle>
           </p>

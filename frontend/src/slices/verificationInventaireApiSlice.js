@@ -61,6 +61,19 @@ export const verificationInventaireApiSlice = apiSlice.injectEndpoints({
       // La ligne créée doit ressortir dans le Détail des bipages sans F5.
       invalidatesTags: ["VerificationInventaire", "Bipage"],
     }),
+
+    // NOUVEAU « Point rouge » (15/12/2026) : QR du rayon → article + quantité
+    // du scotch. Article déjà bipé dans ce rayon (quelle que soit la
+    // quantité) → conforme, rien d'écrit ; jamais bipé → ligne créée avec LA
+    // quantité du scotch (source "pointrouge").
+    pointRougeVerification: builder.mutation({
+      query: ({ entrepriseId, zoneCode, zoneType, code, qteScotch, observation }) => ({
+        url: `${BASE}/${entrepriseId}/point-rouge`,
+        method: "POST",
+        body: { zoneCode, zoneType, code, qteScotch, observation },
+      }),
+      invalidatesTags: ["VerificationInventaire", "Bipage"],
+    }),
   }),
 });
 
@@ -70,4 +83,5 @@ export const {
   useLazyVerifierCodeAlleeQuery,
   useConfirmerVerificationMutation,
   useAjouterAuBipageMutation,
+  usePointRougeVerificationMutation,
 } = verificationInventaireApiSlice;

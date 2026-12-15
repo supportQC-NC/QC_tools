@@ -102,6 +102,10 @@ export const rechercherDansAllee = async ({
       code: z.code,
       libelle: z.libelle || "",
       type: String(z.type || "").trim(),
+      // Grain RAYON (15/12/2026) : seule une zone contrôlée est vérifiable —
+      // les clients grisent les autres au choix du rayon (le serveur refuse
+      // de toute façon en 409). Champ additif : les apps déployées l'ignorent.
+      controleFait: !!z.controle?.fait,
     }));
 
   const variantes = variantesRecherche(code, nartResolu);

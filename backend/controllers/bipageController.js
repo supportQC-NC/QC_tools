@@ -135,16 +135,27 @@ const buildFilter = (session, query) => {
   //                  collecteur », la question qu'on se pose en fin
   //                  d'inventaire.
   if (query.marque === "ajoutees")
-    clauses.push({ source: { $in: ["manuel", "controle", "verification"] } });
+    clauses.push({
+      source: { $in: ["manuel", "controle", "verification", "pointrouge"] },
+    });
   else if (query.marque === "ajout") clauses.push({ estAjout: true });
   else if (query.marque === "controle") clauses.push({ source: "controle" });
   else if (query.marque === "verification")
+    // « Modif bipage » (ex-point rouge, renommé le 15/12/2026).
     clauses.push({ source: "verification" });
+  else if (query.marque === "pointrouge_src")
+    // NOUVEAU « Point rouge » (15/12/2026) : lignes créées quand l'article
+    // n'avait jamais été bipé dans le rayon.
+    clauses.push({ source: "pointrouge" });
   else if (query.marque === "modifiees") clauses.push({ modifie: true });
   else if (query.marque === "touchees") {
     clauses.push({
       $or: [
-        { source: { $in: ["manuel", "controle", "verification"] } },
+        {
+          source: {
+            $in: ["manuel", "controle", "verification", "pointrouge"],
+          },
+        },
         { modifie: true },
       ],
     });

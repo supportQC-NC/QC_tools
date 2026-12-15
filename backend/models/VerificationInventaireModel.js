@@ -45,6 +45,15 @@ const verificationInventaireSchema = new mongoose.Schema(
       enum: ["conforme", "ajout", "ecart"],
       required: true,
     },
+    // MODE du geste (15/12/2026) :
+    //   "modif"      — l'historique « Modif bipage » (ex-« point rouge ») :
+    //                  bip à la volée dans l'allée, le scotch fait foi,
+    //                  delta écrit quand le total diverge ;
+    //   "pointrouge" — le NOUVEAU « Point rouge » : QR du rayon puis article
+    //                  + quantité du scotch — article déjà bipé dans CE rayon
+    //                  (quelle que soit la quantité) → conforme, rien d'écrit ;
+    //                  jamais bipé → ligne créée avec LA quantité du scotch.
+    mode: { type: String, enum: ["modif", "pointrouge"], default: "modif" },
     // Quantité lue sur le scotch (absente pour un « conforme » constaté à
     // l'œil), total trouvé dans l'allée au moment du bip, et delta écrit.
     qteScotch: { type: Number, default: null },

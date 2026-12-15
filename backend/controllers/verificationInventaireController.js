@@ -56,29 +56,31 @@ const sessionActive = async (req, res) => {
   return session;
 };
 
-// Garde d'allée : la vérification n'ouvre que quand TOUTES les zones de
-// l'allée sont contrôlées (arbitrage client — le balayage des scotchs est la
-// dernière passe, après le contrôle).
+// Garde d'allée — GRAIN RAYON depuis le 15/12/2026 (demande client, remplace
+// l'exigence « TOUTE l'allée contrôlée » du 24/11) : l'allée s'ouvre dès
+// qu'AU MOINS UNE de ses zones est contrôlée — c'est la ZONE visée qui doit
+// être contrôlée (voir zoneDeLAllee), plus l'allée entière.
 const alleeVerifiable = (session, allee, res) => {
   const a = construireAllees(session).find((x) => x.lettre === allee);
   if (!a) {
     res.status(404);
     throw new Error(`Aucune zone dans l'allée « ${allee} ».`);
   }
-  if (!a.prete) {
+  if (!a.nbControlees) {
     res.status(409);
     throw new Error(
-      `Allée ${allee} : ${a.nbControlees}/${a.nbZones} zones contrôlées — ` +
-        "la vérification n'ouvre qu'une fois TOUTE l'allée contrôlée.",
+      `Allée ${allee} : aucune zone contrôlée — une zone se vérifie dès que ` +
+        "SA phase contrôle est faite.",
     );
   }
   return a;
 };
 
 // Garde de rayon : la zone désignée (à l'écran depuis le 09/12/2026, ou par
-// le QR de rayon des apps déjà déployées) doit appartenir à l'ALLÉE vérifiée,
-// être dans l'inventaire et non neutralisée. C'est elle qui porte le verdict
-// ET la ligne de delta éventuelle.
+// le QR de rayon) doit appartenir à l'ALLÉE vérifiée, être dans l'inventaire,
+// non neutralisée ET CONTRÔLÉE (grain rayon du 15/12/2026 : c'est elle, pas
+// l'allée, qui conditionne la vérification). C'est elle qui porte le verdict
+// ET la ligne éventuelle.
 const zoneDeLAllee = (session, allee, zoneCode, zoneType, res) => {
   if (!zoneCode || !zoneType) {
     res.status(400);
@@ -97,6 +99,13 @@ const zoneDeLAllee = (session, allee, zoneCode, zoneType, res) => {
     res.status(400);
     throw new Error(
       `Zone ${zoneCode} (${zoneType}) absente de l'allée ${allee}.`,
+    );
+  }
+  if (!zone.controle?.fait) {
+    res.status(409);
+    throw new Error(
+      `Zone ${zoneCode} (${zoneType}) : phase contrôle non faite — une zone ` +
+        "se vérifie dès que SON contrôle est terminé.",
     );
   }
   return zone;
@@ -130,29 +139,50 @@ export const getContexte = asyncHandler(async (req, res) => {
   });
 });
 
-// GET /api/verification-inventaire/:entrepriseId/rayon?allee=&code=
-// Résolution du QR de rayon bipé vers une zone de l'allée. Plusieurs
+// GET /api/verification-inventaire/:entrepriseId/rayon?code=[&allee=]
+// Résolution du QR de rayon bipé vers une zone. AVEC allée : parcours
+// « Modif bipage » historique, borné à l'allée. SANS allée (15/12/2026,
+// nouveau « Point rouge ») : résolution sur TOUTE la session — l'agent bipe
+// le QR du rayon directement, sans choisir d'allée. Plusieurs
 // correspondances possibles sur un code brut (MAGASIN/DOCK) : le client fait
-// alors choisir l'emplacement.
+// alors choisir l'emplacement. Chaque zone renvoyée porte `controleFait` —
+// seule une zone contrôlée est vérifiable (grain rayon).
 export const resoudreRayon = asyncHandler(async (req, res) => {
   const allee = String(req.query.allee || "").trim().toUpperCase();
   const code = String(req.query.code || "").trim();
-  if (!allee || !code) {
+  if (!code) {
     res.status(400);
-    throw new Error("Allée et code de rayon requis.");
+    throw new Error("Code de rayon requis.");
   }
   const session = await sessionActive(req, res);
-  alleeVerifiable(session, allee, res);
+  if (allee) alleeVerifiable(session, allee, res);
 
-  const zones = resoudreZoneAllee({ session, allee, code });
+  const zones = resoudreZoneAllee({ session, allee: allee || null, code });
   if (!zones.length) {
     return res.json({
       found: false,
       zones: [],
-      message: `Aucun rayon de l'allée ${allee} ne correspond à ce code.`,
+      message: allee
+        ? `Aucun rayon de l'allée ${allee} ne correspond à ce code.`
+        : "Aucun rayon de l'inventaire ne correspond à ce code.",
     });
   }
-  res.json({ found: true, zones });
+  // État de contrôle de chaque zone résolue : le client bloque (ou avertit)
+  // sur une zone pas encore contrôlée.
+  const controleDe = new Map(
+    (session.zones || []).map((z) => [
+      `${z.code}||${String(z.type || "").trim()}`,
+      !!z.controle?.fait,
+    ]),
+  );
+  res.json({
+    found: true,
+    zones: zones.map((z) => ({
+      ...z,
+      controleFait:
+        controleDe.get(`${z.code}||${String(z.type || "").trim()}`) || false,
+    })),
+  });
 });
 
 // GET /api/verification-inventaire/:entrepriseId/verifier?allee=&code=[&zoneCode=&zoneType=]
@@ -403,4 +433,134 @@ export const ajouterAuBipage = asyncHandler(async (req, res) => {
   });
 
   res.status(201).json({ verdict, qteTrouvee: totalQte, delta, ligne });
+});
+
+// POST /api/verification-inventaire/:entrepriseId/point-rouge
+// { zoneCode, zoneType, code, qteScotch, observation? }
+// NOUVEAU « POINT ROUGE » (15/12/2026, demande client — l'historique devient
+// « Modif bipage ») : l'agent bipe le QR du RAYON, puis l'article SANS point
+// rouge et la quantité écrite sur le scotch. Règle voulue par le client :
+//   - l'article a DÉJÀ été bipé dans ce rayon (quelle que soit la quantité,
+//     même différente du scotch — possible doublon) → ON NE FAIT RIEN
+//     (verdict « conforme », simplement tracé) ;
+//   - l'article n'a JAMAIS été bipé dans ce rayon → nouvelle ligne de bipage
+//     avec LA quantité du scotch (jamais un delta), source "pointrouge",
+//     rangée en fin de rayon — ni fiche de contrôle ni .dat régénérés
+//     (décision client), la ligne compte dans les écarts et Stock XL.
+// La zone doit être CONTRÔLÉE (grain rayon) et non neutralisée.
+export const pointRouge = asyncHandler(async (req, res) => {
+  const zoneCode = String(req.body.zoneCode || "").trim();
+  const zoneType = String(req.body.zoneType || "").trim();
+  const code = String(req.body.code || "").trim();
+  const observation = String(req.body.observation || "").trim();
+  const qteScotch = Number(req.body.qteScotch);
+
+  if (!zoneCode || !code) {
+    res.status(400);
+    throw new Error("Rayon et code article requis.");
+  }
+  if (!Number.isFinite(qteScotch) || qteScotch <= 0) {
+    res.status(400);
+    throw new Error("Quantité du scotch obligatoire (positive).");
+  }
+
+  const session = await sessionActive(req, res);
+  const allee = cleAllee(zoneCode);
+  const zone = zoneDeLAllee(session, allee, zoneCode, zoneType, res);
+
+  const { record } = await resoudreArticleActif(req.entreprise, code);
+  const nartResolu = record ? String(record.NART || "").trim() : "";
+
+  // L'article a-t-il été bipé dans CE rayon ? (variantes de codes et renvois
+  // gérés par rechercherDansZone — mêmes règles que Modif bipage.)
+  const { lignes, totalQte } = await rechercherDansZone({
+    session,
+    zoneCode,
+    zoneType,
+    code,
+    nartResolu,
+  });
+
+  if (lignes.length) {
+    // Déjà bipé — quantité égale OU différente : on ne touche à rien (une
+    // quantité différente peut être le doublon d'une autre ligne du rayon).
+    await VerificationInventaire.create({
+      entreprise: req.entreprise._id,
+      session: session._id,
+      allee,
+      codeScanne: code,
+      nart: nartResolu,
+      designation: record
+        ? String(record.DESIGN || "").trim()
+        : lignes[0]?.designation || "",
+      verdict: "conforme",
+      mode: "pointrouge",
+      qteScotch,
+      qteTrouvee: totalQte,
+      delta: 0,
+      zoneCode,
+      zoneType,
+      user: req.user._id,
+      agentNom: nomUtilisateur(req.user),
+    });
+    return res.status(201).json({
+      verdict: "conforme",
+      dejaBipe: true,
+      qteTrouvee: totalQte,
+      nbLignes: lignes.length,
+    });
+  }
+
+  // Jamais bipé dans ce rayon → ligne avec LA quantité du scotch, en fin de
+  // rayon (même motif que l'Ajout contrôle : pas de fichier derrière elle).
+  const derniere = await LigneBipage.findOne({
+    session: session._id,
+    zoneCode,
+    zoneType,
+  })
+    .sort({ ordre: -1 })
+    .select("ordre")
+    .lean();
+
+  const ligne = await LigneBipage.create({
+    entreprise: req.entreprise._id,
+    session: session._id,
+    datFileName: "",
+    zoneCode,
+    zoneType,
+    ordre: (Number(derniere?.ordre) || 0) + 1,
+    eanArticle: code,
+    codeScanne: code,
+    qteScan: round3(qteScotch),
+    nart: nartResolu,
+    observation,
+    designation: record ? (record.DESIGN || "").trim() : "Article non trouvé",
+    gencod: record ? (record.GENCOD || "").trim() : "",
+    stock: record ? articleCacheService.calculateStockTotal(record) : null,
+    found: !!record,
+    source: "pointrouge",
+    sourceRef: `point rouge ${zone.code}`,
+    agentNom: nomUtilisateur(req.user),
+  });
+
+  await VerificationInventaire.create({
+    entreprise: req.entreprise._id,
+    session: session._id,
+    allee,
+    codeScanne: code,
+    nart: nartResolu,
+    designation: ligne.designation,
+    verdict: "ajout",
+    mode: "pointrouge",
+    qteScotch,
+    qteTrouvee: 0,
+    delta: round3(qteScotch),
+    zoneCode,
+    zoneType,
+    ligneBipage: ligne._id,
+    user: req.user._id,
+    agentNom: nomUtilisateur(req.user),
+  });
+
+  res.status(201).json({ verdict: "ajout", dejaBipe: false, ligne });
 });

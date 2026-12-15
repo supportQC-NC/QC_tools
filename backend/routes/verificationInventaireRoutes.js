@@ -12,6 +12,7 @@ import {
   verifierCode,
   confirmerCode,
   ajouterAuBipage,
+  pointRouge,
 } from "../controllers/verificationInventaireController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import {
@@ -37,5 +38,9 @@ router.get("/:entrepriseId/rayon", read, resoudreRayon);
 router.get("/:entrepriseId/verifier", read, verifierCode);
 router.post("/:entrepriseId/confirmer", write, confirmerCode);
 router.post("/:entrepriseId/ajouter", write, ajouterAuBipage);
+// NOUVEAU « Point rouge » (15/12/2026) : QR du rayon → article + quantité du
+// scotch — ligne créée SEULEMENT si l'article n'a jamais été bipé dans ce
+// rayon. L'historique (verifier/confirmer/ajouter) devient « Modif bipage ».
+router.post("/:entrepriseId/point-rouge", write, pointRouge);
 
 export default router;

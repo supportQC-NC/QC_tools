@@ -18,7 +18,11 @@ export const PROVENANCE_META = {
   excel: { label: "Excel", color: "#2dd4bf" },
   manuel: { label: "Ajout manuel", color: "#fbbf24" },
   controle: { label: "Ajout contrôle", color: "#fb923c" },
-  verification: { label: "Vérif point rouge", color: "#f87171" },
+  // Renommage du 15/12/2026 : l'ancien « point rouge » devient « Modif
+  // bipage » ; « Point rouge » désigne désormais le nouveau geste (article
+  // jamais bipé dans le rayon → ligne à la quantité du scotch).
+  verification: { label: "Modif bipage", color: "#f87171" },
+  pointrouge: { label: "Point rouge", color: "#f472b6" },
 };
 
 /** Clé de provenance d'une ligne (source + drapeau estAjout). */

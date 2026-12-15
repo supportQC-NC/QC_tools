@@ -86,7 +86,8 @@ const LIBELLE_SOURCE = {
   excel: "Import Excel",
   manuel: "Ajout manuel",
   controle: "Ajout au contrôle",
-  verification: "Vérif. point rouge",
+  verification: "Modif bipage",
+  pointrouge: "Point rouge",
 };
 
 // Historique de recherche, par société : la même référence est souvent

@@ -391,7 +391,7 @@ const LigneTableau = React.memo(function LigneTableau({
         <td className="marq-cell" />
         <td colSpan={11}>
           <HiBadgeCheck className="verif-detail-ico" />
-          <strong>Vérif point rouge</strong>
+          <strong>Modif bipage</strong>
           {l.verif.allee ? ` — allée ${l.verif.allee}` : ""} · scotch lu :{" "}
           <strong>
             {l.verif.qteScotch == null ? "—" : fmtQteE(l.verif.qteScotch)}
@@ -448,7 +448,8 @@ const MARQUE_LABELS = {
   ajout: "Bipages d'ajout (AJ)",
   ajoutees: "Ajoutées à la main",
   controle: "Ajouts contrôle",
-  verification: "Vérif point rouge",
+  verification: "Modif bipage",
+  pointrouge_src: "Point rouge",
   modifiees: "Modifiées",
   touchees: "Ajoutées + modifiées",
 };
@@ -2390,7 +2391,8 @@ const AdminBipagesScreen = () => {
               <option value="ajout">Bipages d'ajout (AJ)</option>
               <option value="ajoutees">Ajoutées à la main</option>
               <option value="controle">Ajouts contrôle</option>
-              <option value="verification">Vérif point rouge</option>
+              <option value="verification">Modif bipage</option>
+              <option value="pointrouge_src">Point rouge</option>
               <option value="modifiees">Modifiées</option>
               <option value="touchees">Ajoutées + modifiées</option>
             </select>
@@ -2443,7 +2445,7 @@ const AdminBipagesScreen = () => {
                   if (e.target.checked) setType("MAGASIN");
                 }}
               />
-              Point rouge négatif (magasin)
+              Modif bipage négatif (magasin)
             </label>
 
             {/* Recherche SÉPARÉE NART / GENCODE (12/12/2026, demande client) :
@@ -2576,7 +2578,7 @@ const AdminBipagesScreen = () => {
               )}
               {pointrouge && (
                 <ChipFiltre onRetirer={() => setPointrouge(false)}>
-                  Point rouge négatif (magasin)
+                  Modif bipage négatif (magasin)
                 </ChipFiltre>
               )}
               {searchNart && (

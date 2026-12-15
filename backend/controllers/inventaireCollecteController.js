@@ -1002,7 +1002,8 @@ import {
 import path from "path";
 import fs from "fs";
 import os from "os";
-import { memeNart, memeCodeBarres } from "../utils/codeBarres.js";
+// (memeNart/memeCodeBarres ne servent plus ici depuis la fin du cumul des
+// bips consécutifs, 15/12/2026 — chaque bip crée sa ligne.)
 import { fmtQteDat } from "../utils/qteDat.js";
 import { emitInventaireMaj } from "../socket/inventaireEvents.js";
 import { getEntrepriseCachee } from "../services/permissionCacheService.js";
@@ -1635,7 +1636,7 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
       status: 1,
       entreprise: 1,
       derniersBipIds: 1,
-      lignes: { $slice: -1 },
+      // (la dernière ligne n'est plus relue : fin du cumul consécutif.)
     })
     .lean();
   if (!etat) {
@@ -1682,69 +1683,36 @@ const addLigneCollecte = asyncHandler(async (req, res) => {
   // plutôt que de mentir, la fiche retombe alors sur l'ancien comportement).
   const brutScanne = String(codeScanne || "").trim();
 
-  // Cumul UNIQUEMENT sur des bips CONSÉCUTIFS du même article (demande client
-  // du 18/11/2026) : si un AUTRE produit a été bipé entre deux, le re-bip crée
-  // une NOUVELLE ligne — la fiche de contrôle doit montrer chaque séquence de
-  // comptage avec sa quantité, marquée D (l'ancien comportement fusionnait
-  // tout l'historique de la zone en une ligne et le second comptage devenait
-  // invisible). Le cumul consécutif reste : enchaîner deux bips du même
-  // article, c'est compléter la saisie en cours, pas recompter.
-  // (`$slice: -1` ne ramène que la dernière ligne : c'est la seule qui compte.)
-  const derniereLigne = etat.lignes && etat.lignes.length ? etat.lignes[0] : null;
-  const ligneExistante =
-    derniereLigne &&
-    // Écritures d'ERP tolérées (« 12345 »/« 012345 », UPC-A/EAN-13) :
-    // sans ça un même article scanné deux fois crée deux lignes.
-    (memeNart(derniereLigne.nart, nart) ||
-      (gencod && memeCodeBarres(derniereLigne.gencod, gencod)))
-      ? derniereLigne
-      : null;
-
+  // PLUS AUCUN CUMUL, même sur des bips CONSÉCUTIFS (demande client du
+  // 15/12/2026 — remplace l'arbitrage du 18/11 qui cumulait les bips
+  // consécutifs du même article) : CHAQUE bip validé avec sa quantité crée SA
+  // ligne. Deux saisies successives du même article sortent donc en DEUX
+  // lignes, marquées D sur la fiche et la feuille d'écarts — c'est le
+  // comportement voulu : rien ne s'additionne plus en silence. Le rejeu d'un
+  // même bip (réseau faible) reste neutralisé par l'idempotence bipId
+  // ci-dessus — un re-essai réseau n'est PAS un re-comptage.
   const maj = { $set: {}, $inc: {}, $push: {} };
   const options = { new: true, runValidators: true };
-  let nouvelleLigne = false;
-  // _id de la ligne CIBLE (cumulée ou créée) : pour une création, il est
-  // généré ICI afin que la projection compacte puisse récupérer EXACTEMENT la
-  // ligne écrite par $elemMatch — jamais « la dernière du tableau », qui
-  // n'est pas garantie sous écritures concurrentes (exigence phase 06 §6).
-  let cibleLigneId = ligneExistante ? ligneExistante._id : null;
-
-  if (ligneExistante) {
-    // Cumul par $inc (et non $set de la valeur absolue) : deux bips
-    // concurrents du même article s'additionnent au lieu que le second
-    // écrase le premier. Le delta reproduit l'arrondi séquentiel historique.
-    const nouvelleQte = round3(ligneExistante.quantite + round3(quantite));
-    const delta = nouvelleQte - ligneExistante.quantite;
-    maj.$inc["lignes.$[l].quantite"] = delta;
-    maj.$inc.totalQuantite = delta;
-    maj.$set["lignes.$[l].scannedAt"] = new Date();
-    // On garde le PREMIER code bipé de la ligne : les écritures équivalentes
-    // désignent le même article, et le réécrire ferait varier la fiche selon
-    // l'ordre des bips. On ne le renseigne que s'il manquait.
-    if (!ligneExistante.codeScanne && brutScanne) {
-      maj.$set["lignes.$[l].codeScanne"] = brutScanne;
-    }
-    // Ciblage par _id de la ligne (et non par position) : insensible à un
-    // $push concurrent entre la lecture et l'écriture.
-    options.arrayFilters = [{ "l._id": ligneExistante._id }];
-  } else {
-    nouvelleLigne = true;
-    cibleLigneId = new InventaireCollecte.base.Types.ObjectId();
-    maj.$push.lignes = {
-      _id: cibleLigneId,
-      nart,
-      gencod: gencod || "",
-      codeScanne: brutScanne,
-      designation: designation || "",
-      quantite: round3(quantite),
-      isUnknown: isUnknown || false,
-      isRenvoi: isRenvoi || false,
-      articleOriginal: articleOriginal || null,
-      scannedAt: new Date(),
-    };
-    maj.$inc.totalQuantite = round3(quantite);
-    maj.$inc.totalArticles = 1;
-  }
+  const nouvelleLigne = true;
+  // _id de la ligne créée, généré ICI afin que la projection compacte puisse
+  // récupérer EXACTEMENT la ligne écrite par $elemMatch — jamais « la
+  // dernière du tableau », qui n'est pas garantie sous écritures concurrentes
+  // (exigence phase 06 §6).
+  const cibleLigneId = new InventaireCollecte.base.Types.ObjectId();
+  maj.$push.lignes = {
+    _id: cibleLigneId,
+    nart,
+    gencod: gencod || "",
+    codeScanne: brutScanne,
+    designation: designation || "",
+    quantite: round3(quantite),
+    isUnknown: isUnknown || false,
+    isRenvoi: isRenvoi || false,
+    articleOriginal: articleOriginal || null,
+    scannedAt: new Date(),
+  };
+  maj.$inc.totalQuantite = round3(quantite);
+  maj.$inc.totalArticles = 1;
 
   // Mémorise le bipId traité (fenêtre glissante : les 100 derniers),
   // atomiquement — l'ancien slice(-100) réécrivait le tableau entier.
@@ -3293,14 +3261,14 @@ const deplacerComptageZone = asyncHandler(async (req, res) => {
   // 2) Imports proforma / Excel (références réécrites pour la cible).
   const nbImports = await deplacerImportsZone({ session, source, cible });
 
-  // 3) Ajouts manuels, ajouts contrôle et lignes de vérif point rouge : le
-  //    couple zone suffit (pas de fichier ni de référence derrière).
+  // 3) Ajouts manuels, ajouts contrôle, lignes Modif bipage et Point rouge :
+  //    le couple zone suffit (pas de fichier ni de référence derrière).
   const resManuels = await LigneBipage.updateMany(
     {
       session: session._id,
       zoneCode: source.code,
       zoneType: source.type,
-      source: { $in: ["manuel", "controle", "verification"] },
+      source: { $in: ["manuel", "controle", "verification", "pointrouge"] },
     },
     { $set: { zoneCode: cible.code, zoneType: cible.type } },
   );
