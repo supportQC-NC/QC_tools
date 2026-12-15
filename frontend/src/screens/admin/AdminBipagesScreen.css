@@ -895,49 +895,76 @@
   text-decoration: underline;
 }
 
-.ecarts-sousfiltre-liste {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
+.ecarts-sousfiltre-recherche {
+  width: min(420px, 100%);
+  padding: 7px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
 }
 
-.ecarts-sousfiltre-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+.ecarts-sousfiltre-recherche:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Liste en LIGNES alignées (15/12/2026 — remplace le nuage de pastilles,
+   jugé illisible) : case | code | nom | nb d'articles, zébrée, déroulante. */
+.ecarts-sousfiltre-liste {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 12px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+
+/* ⚠️ Spécificité : `.ecarts-bar label` (colonne, majuscules) s'applique
+   aussi à ces labels — le sélecteur à deux classes reprend la main. */
+.ecarts-sousfiltre .ecarts-sousfiltre-ligne {
+  display: grid;
+  grid-template-columns: 26px 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
   color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
-  max-width: 100%;
 }
 
-.ecarts-sousfiltre-item.on {
-  border-color: var(--accent);
+.ecarts-sousfiltre-ligne:nth-child(even) {
+  background: color-mix(in srgb, var(--border) 18%, transparent);
+}
+
+.ecarts-sousfiltre-ligne:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.ecarts-sousfiltre-ligne.on {
   color: var(--text-primary);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.ecarts-sousfiltre-item b {
+.ecarts-sousfiltre-ligne b {
   font-family: ui-monospace, Consolas, monospace;
 }
 
-.ecarts-sousfiltre-item span {
+.ecarts-sousfiltre-ligne span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 26ch;
 }
 
-.ecarts-sousfiltre-item em {
+.ecarts-sousfiltre-ligne em {
   font-style: normal;
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .ecarts-sousfiltre-vide {

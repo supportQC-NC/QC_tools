@@ -550,12 +550,29 @@ const AdminBipagesScreen = () => {
   const [valeursDispo, setValeursDispo] = useState(null);
   const [valeursSel, setValeursSel] = useState(null);
   const [valeursLoading, setValeursLoading] = useState(false);
+  // Recherche DANS la liste du sous-filtre (40 fournisseurs ne se parcourent
+  // pas à l'œil) : filtre sur le code ET le nom, et « tout / aucun »
+  // n'agissent que sur les lignes affichées.
+  const [valeursRecherche, setValeursRecherche] = useState("");
   // Le sous-filtre est lié AU regroupement : en changer (ou changer de
   // société) remet la liste à zéro — ses valeurs n'auraient plus de sens.
   useEffect(() => {
     setValeursDispo(null);
     setValeursSel(null);
+    setValeursRecherche("");
   }, [groupBy, selectedEntreprise]);
+  const valeursVisibles = useMemo(() => {
+    const toutes = valeursDispo?.valeurs || [];
+    const q = valeursRecherche.trim().toLowerCase();
+    if (!q) return toutes;
+    return toutes.filter(
+      (v) =>
+        String(v.cle).toLowerCase().includes(q) ||
+        String(v.nom || "")
+          .toLowerCase()
+          .includes(q),
+    );
+  }, [valeursDispo, valeursRecherche]);
   // Clés cochées → paramètre `valeurs` des requêtes/exports. "" = pas de
   // filtre (liste non chargée, ou tout coché — inutile d'alourdir l'URL).
   const valeursParam = useMemo(() => {
@@ -1816,64 +1833,92 @@ const AdminBipagesScreen = () => {
                         {valeursSel?.size || 0}/
                         {(valeursDispo.valeurs || []).length} coché(s)
                       </span>
+                      {/* « tout / aucun » agissent sur les lignes AFFICHÉES :
+                          chercher « DEWALT » puis « tout » coche les DEWALT. */}
                       <button
                         type="button"
                         className="ecarts-sousfiltre-action"
+                        title="Cocher toutes les lignes affichées"
                         onClick={() =>
                           setValeursSel(
-                            new Set(
-                              (valeursDispo.valeurs || []).map((v) =>
-                                String(v.cle),
-                              ),
-                            ),
+                            (prec) =>
+                              new Set([
+                                ...(prec || []),
+                                ...valeursVisibles.map((v) => String(v.cle)),
+                              ]),
                           )
                         }
                       >
-                        tout
+                        tout cocher
                       </button>
                       <button
                         type="button"
                         className="ecarts-sousfiltre-action"
-                        onClick={() => setValeursSel(new Set())}
+                        title="Décocher toutes les lignes affichées"
+                        onClick={() =>
+                          setValeursSel((prec) => {
+                            const suivant = new Set(prec);
+                            for (const v of valeursVisibles)
+                              suivant.delete(String(v.cle));
+                            return suivant;
+                          })
+                        }
                       >
-                        aucun
+                        tout décocher
                       </button>
                     </>
                   )}
                 </div>
+                {valeursDispo && (valeursDispo.valeurs || []).length > 0 && (
+                  <input
+                    type="text"
+                    className="ecarts-sousfiltre-recherche"
+                    placeholder="Filtrer la liste (code ou nom)…"
+                    value={valeursRecherche}
+                    onChange={(e) => setValeursRecherche(e.target.value)}
+                    spellCheck={false}
+                  />
+                )}
                 {valeursDispo &&
                   ((valeursDispo.valeurs || []).length ? (
-                    <div className="ecarts-sousfiltre-liste">
-                      {valeursDispo.valeurs.map((v) => {
-                        const cle = String(v.cle);
-                        const coche = !!valeursSel?.has(cle);
-                        return (
-                          <label
-                            key={cle}
-                            className={`ecarts-sousfiltre-item ${
-                              coche ? "on" : ""
-                            }`}
-                            title={`${v.nbArticles} article(s) en écart`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={coche}
-                              onChange={() =>
-                                setValeursSel((prec) => {
-                                  const suivant = new Set(prec);
-                                  if (suivant.has(cle)) suivant.delete(cle);
-                                  else suivant.add(cle);
-                                  return suivant;
-                                })
-                              }
-                            />
-                            <b>{cle}</b>
-                            {v.nom ? <span>{v.nom}</span> : null}
-                            <em>{v.nbArticles}</em>
-                          </label>
-                        );
-                      })}
-                    </div>
+                    valeursVisibles.length ? (
+                      <div className="ecarts-sousfiltre-liste">
+                        {valeursVisibles.map((v) => {
+                          const cle = String(v.cle);
+                          const coche = !!valeursSel?.has(cle);
+                          return (
+                            <label
+                              key={cle}
+                              className={`ecarts-sousfiltre-ligne ${
+                                coche ? "on" : ""
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={coche}
+                                onChange={() =>
+                                  setValeursSel((prec) => {
+                                    const suivant = new Set(prec);
+                                    if (suivant.has(cle)) suivant.delete(cle);
+                                    else suivant.add(cle);
+                                    return suivant;
+                                  })
+                                }
+                              />
+                              <b>{cle}</b>
+                              <span>{v.nom || "—"}</span>
+                              <em>
+                                {v.nbArticles} art.
+                              </em>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="ecarts-sousfiltre-vide">
+                        Aucune valeur ne correspond à « {valeursRecherche} ».
+                      </p>
+                    )
                   ) : (
                     <p className="ecarts-sousfiltre-vide">
                       Aucun écart avec ces réglages.
@@ -2138,13 +2183,14 @@ const AdminBipagesScreen = () => {
               </button>
               {/* Excel BRUT (demande client du 09/12/2026) : les mêmes
                   articles et filtres que la feuille, mais à plat — une ligne
-                  par article ET PAR GISEMENT, sans fusion, triable par
+                  par ARTICLE (total de tous ses bipages, revu le
+                  15/12/2026), sans fusion, triable par
                   autofiltre dans Excel. */}
               <button
                 className="btn-primary"
                 onClick={() => exporterEcarts("xlsx-brut")}
                 disabled={!!ecartsLoading}
-                title="Classeur Excel à plat : une ligne par article et par gisement bipé, sans cellule fusionnée, triable et filtrable dans Excel"
+                title="Classeur Excel à plat : UNE ligne par article, avec le total de tous ses bipages — sans colonnes de gisement ni cellule fusionnée, triable et filtrable dans Excel"
               >
                 <HiTable />{" "}
                 {ecartsLoading === "xlsx-brut" ? "Génération…" : "Excel brut"}

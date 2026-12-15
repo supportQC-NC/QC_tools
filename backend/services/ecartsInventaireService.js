@@ -820,20 +820,18 @@ export const construireClasseurEcarts = async ({
 };
 
 /**
- * Classeur Excel BRUT de la feuille d'écarts (demande client du 09/12/2026) :
- * les MÊMES articles que la feuille groupée (mêmes filtres, même calcul), mais
- * à plat — UNE LIGNE PAR LIGNE BIPÉE (12/12/2026 : plus aucune fusion, même un
- * article bipé deux fois dans le même rayon sort en deux lignes), sans cellule
- * fusionnée, sans bandeau de groupe ni sous-total, avec autofiltre sur les
- * entêtes : l'utilisateur trie et filtre lui-même dans Excel.
- *
- * QTÉ = quantité de CETTE ligne de bipage ; QTÉ TOTALE = toutes lignes
- * confondues. STOCK, DIFF et DIFF (XPF) sont ceux de l'ARTICLE, répétés sur
- * chacune de ses lignes (le stock ERP n'existe pas par gisement) : sommer DIFF
- * dans Excel compterait donc un article multi-lignes plusieurs fois — la
- * colonne QTÉ TOTALE est là pour lever l'ambiguïté. Un article du périmètre
- * jamais bipé (périmètre « stock complet », liste de NART) sort en une ligne
- * sans gisement.
+ * Classeur Excel BRUT de la feuille d'écarts (09/09 → revu le 15/12/2026 à la
+ * demande du client) : les MÊMES articles que la feuille groupée (mêmes
+ * filtres, même calcul), mais à plat — UNE LIGNE PAR ARTICLE, la QTÉ étant le
+ * TOTAL de tous ses bipages (un article bipé plusieurs fois ou dans
+ * plusieurs rayons = UNE ligne cumulée). Les colonnes GISEMENT / RAYON /
+ * EMPLACEMENT / QTÉ CONTRÔLÉE ont été RETIRÉES le 15/12/2026 — du BRUT
+ * seulement : la feuille groupée garde ses sous-lignes par gisement. Sans
+ * cellule fusionnée, sans bandeau de groupe ni sous-total, avec autofiltre
+ * sur les entêtes : l'utilisateur trie et filtre lui-même dans Excel. Une
+ * ligne par article ⇒ sommer DIFF ou DIFF (XPF) dans Excel est désormais
+ * juste. OCCURRENCES garde le nombre de lignes bipées de l'article (> 1 en
+ * rouge : multi-zones ou re-bipé).
  */
 export const construireClasseurEcartsBrut = async ({
   titre,
@@ -849,12 +847,16 @@ export const construireClasseurEcartsBrut = async ({
 
   // Mêmes règles de colonnes que le classeur groupé : STOCK LIVE n'existe que
   // si les lignes la portent (stock figé actif), et aucun indice en dur.
+  // ⚠️ UNE LIGNE PAR ARTICLE depuis le 15/12/2026 (demande client — remplace
+  // « une ligne par article ET PAR GISEMENT » du 09/12) : QTÉ = le TOTAL de
+  // tous les bipages de l'article, et les colonnes GISEMENT / RAYON /
+  // EMPLACEMENT / QTÉ CONTRÔLÉE sont RETIRÉES — du classeur BRUT uniquement,
+  // la feuille groupée garde ses sous-lignes par gisement.
   const avecLive = rows.some((r) => r.stockLive !== undefined);
   const COLONNES = [
-    // OCCURRENCES = nombre de lignes de l'article sur CE classeur (= nombre de
-    // lignes bipées, zones ET répétitions dans un même rayon confondues, 1
-    // sinon), répété sur chacune : trié sur une autre colonne, chaque ligne
-    // dit toujours « cet article existe N fois ».
+    // OCCURRENCES = nombre de lignes bipées de l'article (zones ET
+    // répétitions dans un même rayon confondues, 1 sinon) : l'article
+    // multi-zones reste repérable même sans les colonnes de gisement.
     { key: "occurrences", header: "OCCURRENCES", width: 13 },
     { key: "nart", header: "NART", width: 12 },
     { key: "att", header: "ATT", width: 7 },
@@ -868,16 +870,8 @@ export const construireClasseurEcartsBrut = async ({
       ? [{ key: "stockLive", header: "STOCK LIVE", width: 10 }]
       : []),
     { key: "qte", header: "QTÉ", width: 10 },
-    { key: "qteTotale", header: "QTÉ TOTALE", width: 11 },
     { key: "diff", header: "DIFF", width: 10 },
     { key: "diffval", header: "DIFF (XPF)", width: 16 },
-    { key: "gisement", header: "GISEMENT", width: 12 },
-    // Libellé du rayon (dictionnaire des rayons, demande client 12/12/2026) :
-    // le code seul n'évoque rien au contrôleur. Fourni par l'appelant sur
-    // zonesBipees[].libelle — vide si inconnu, la colonne reste.
-    { key: "rayon", header: "RAYON", width: 26 },
-    { key: "emplacement", header: "EMPLACEMENT", width: 13 },
-    { key: "ctl", header: "QTÉ CONTRÔLÉE", width: 16 },
   ];
   const nbCols = COLONNES.length;
   const col = (key) => COLONNES.findIndex((c) => c.key === key) + 1;
@@ -913,8 +907,7 @@ export const construireClasseurEcartsBrut = async ({
       fgColor: { argb: "FF333333" },
     };
     cell.alignment = {
-      horizontal:
-        i + 1 >= col("stock") && i + 1 < col("gisement") ? "right" : "left",
+      horizontal: i + 1 >= col("stock") ? "right" : "left",
     };
   });
 
@@ -927,55 +920,48 @@ export const construireClasseurEcartsBrut = async ({
 
   let rownum = LIGNE_ENTETES + 1;
   for (const r of tries) {
-    // `zonesBipees` est déjà trié (code puis emplacement) par l'appelant.
-    const zones =
+    // UNE ligne par article : la QTÉ est le TOTAL de tous ses bipages
+    // (r.qte est déjà l'agrégat toutes zones de l'appelant).
+    const nbBipages =
       Array.isArray(r.zonesBipees) && r.zonesBipees.length
-        ? r.zonesBipees
-        : [null];
-    for (const z of zones) {
-      const row = ws.getRow(rownum);
-      const oc = row.getCell(col("occurrences"));
-      oc.value = zones.length;
-      oc.alignment = { horizontal: "center" };
-      // Plusieurs emplacements : repère visuel, comme le D de la colonne ATT.
-      if (zones.length > 1) oc.font = { bold: true, color: { argb: "FFCC0000" } };
-      row.getCell(col("nart")).value = r.nart;
-      const ac = row.getCell(col("att"));
-      ac.value = r.att;
-      if (r.att) ac.font = { bold: true, color: { argb: "FFCC0000" } };
-      ac.alignment = { horizontal: "center" };
-      row.getCell(col("design")).value = r.design;
-      row.getCell(col("refer")).value = r.refer;
-      row.getCell(col("gencod")).value = r.gencod;
-      row.getCell(col("fourn")).value = r.fourn;
-      row.getCell(col("fournNom")).value = r.fournNom;
-      const sc = row.getCell(col("stock"));
-      sc.value = r.stock;
-      sc.numFmt = numFmtQte;
-      if (avecLive) {
-        const lc = row.getCell(col("stockLive"));
-        lc.value = r.stockLive;
-        lc.numFmt = numFmtQte;
-      }
-      const qc = row.getCell(col("qte"));
-      qc.value = z ? z.qte : r.qte;
-      qc.numFmt = numFmtQte;
-      const qt = row.getCell(col("qteTotale"));
-      qt.value = r.qte;
-      qt.numFmt = numFmtQte;
-      const dc = row.getCell(col("diff"));
-      dc.value = r.diff;
-      dc.numFmt = numFmtQte;
-      dc.font = { color: fontColor(r.diff) };
-      const vc = row.getCell(col("diffval"));
-      vc.value = r.diffval;
-      vc.numFmt = numFmt;
-      vc.font = { color: fontColor(r.diffval) };
-      row.getCell(col("gisement")).value = z ? z.code : "";
-      row.getCell(col("rayon")).value = z ? z.libelle || "" : "";
-      row.getCell(col("emplacement")).value = z ? z.type : "";
-      rownum++;
+        ? r.zonesBipees.length
+        : 1;
+    const row = ws.getRow(rownum);
+    const oc = row.getCell(col("occurrences"));
+    oc.value = nbBipages;
+    oc.alignment = { horizontal: "center" };
+    // Plusieurs bipages : repère visuel, comme le D de la colonne ATT.
+    if (nbBipages > 1) oc.font = { bold: true, color: { argb: "FFCC0000" } };
+    row.getCell(col("nart")).value = r.nart;
+    const ac = row.getCell(col("att"));
+    ac.value = r.att;
+    if (r.att) ac.font = { bold: true, color: { argb: "FFCC0000" } };
+    ac.alignment = { horizontal: "center" };
+    row.getCell(col("design")).value = r.design;
+    row.getCell(col("refer")).value = r.refer;
+    row.getCell(col("gencod")).value = r.gencod;
+    row.getCell(col("fourn")).value = r.fourn;
+    row.getCell(col("fournNom")).value = r.fournNom;
+    const sc = row.getCell(col("stock"));
+    sc.value = r.stock;
+    sc.numFmt = numFmtQte;
+    if (avecLive) {
+      const lc = row.getCell(col("stockLive"));
+      lc.value = r.stockLive;
+      lc.numFmt = numFmtQte;
     }
+    const qc = row.getCell(col("qte"));
+    qc.value = r.qte;
+    qc.numFmt = numFmtQte;
+    const dc = row.getCell(col("diff"));
+    dc.value = r.diff;
+    dc.numFmt = numFmtQte;
+    dc.font = { color: fontColor(r.diff) };
+    const vc = row.getCell(col("diffval"));
+    vc.value = r.diffval;
+    vc.numFmt = numFmt;
+    vc.font = { color: fontColor(r.diffval) };
+    rownum++;
   }
 
   // Autofiltre sur les entêtes (tri/filtre dans Excel) + entêtes figées.

@@ -2163,13 +2163,16 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     return;
   }
 
-  // Excel BRUT (demande client du 09/12/2026) : les mêmes articles et les
-  // mêmes filtres que la feuille, mais à plat — une ligne par article ET PAR
-  // GISEMENT bipé, sans fusion ni groupe, triable par autofiltre. Le
-  // regroupement choisi à l'écran est donc sans effet ici (sauf « Liste de
-  // NART », qui reste le périmètre).
+  // Excel BRUT (09/12/2026, revu le 15/12/2026 à la demande du client) : les
+  // mêmes articles et les mêmes filtres que la feuille, mais à plat — UNE
+  // LIGNE PAR ARTICLE, la QTÉ = le TOTAL de tous ses bipages (plus de ligne
+  // par gisement ni de colonnes GISEMENT/RAYON/EMPLACEMENT/QTÉ CONTRÔLÉE —
+  // le classeur BRUT seulement, la feuille groupée est inchangée). Sans
+  // fusion ni groupe, triable par autofiltre. Le regroupement choisi à
+  // l'écran est sans effet ici (sauf « Liste de NART », qui reste le
+  // périmètre).
   if (req.query.format === "xlsx-brut") {
-    const titreBrut = `Écarts d'inventaire (brut, une ligne par bipage) — ${
+    const titreBrut = `Écarts d'inventaire (brut, une ligne par article) — ${
       session.nom
     }${filtreLabel ? ` — ${filtreLabel}` : ""} — ${perimetreLabel}${
       seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""
