@@ -1097,6 +1097,25 @@ imprimer. C'est `npm run print-agent` (`backend/printAgent.js`), lancé sur le p
 `192.168.0.250` qui a le Rcommun **et** l'imprimante, qui porte le watcher. Il se
 connecte au **même** MongoDB Atlas.
 
+**Poste Localisation HORS LIGNE** (15/12/2026, dossier `poste-localisation/`) :
+application Electron autonome pour un poste SANS internet mais avec les
+partages (`Bases`, `Rcommun\STOCK`). Elle émule les routes
+`/api/localisation-kiosque/*` en local : catalogue/fiche/photos/dictionnaire
+lus EN DIRECT sur les partages (services DBF du backend, bundlés par esbuild
+— source unique), bipages lus depuis des **snapshots** déposés par le
+print-agent (`services/localisationOfflineExportService.js`, toutes les
+15 min quand l'inventaire bouge, racine `LOCALISATION_OFFLINE_DIR` sinon
+`<partage STOCK>/localisation_offline` ; CLI
+`backend/scripts/exporterLocalisationOffline.js`). ⚠️
+`poste-localisation/src/bipagesLocaux.mjs` est le MIROIR en mémoire de
+`localisationInventaireService` : toute évolution du service Mongo doit y
+être reportée. Les extractions « pures » faites pour ce bundle
+(`zonesResolutionService`, `resolutionArticleService`,
+`localisationAssisteeService`, `utils/photosArticles`) ne doivent JAMAIS
+importer un modèle mongoose. Build : `cd frontend && npm run build` puis
+`cd poste-localisation && npm run dist` (installeur NSIS) ; config du poste
+dans `config.json` (voir `config.exemple.json`).
+
 **DESTINATION du dossier d'inventaire, choisie à l'initialisation** (11/11/2026) :
 `InventaireZoneSession.destination` vaut `rcommun` (défaut — partage STOCK,
 `config.sharePath` / `STOCK_SHARE_PATH`) ou `collect_sec` (le

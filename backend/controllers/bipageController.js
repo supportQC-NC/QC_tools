@@ -2807,38 +2807,12 @@ const ajouterLignesBipage = asyncHandler(async (req, res) => {
 // une pseudo-zone visible et filtrable partout, plutôt qu'une zone vide.
 const ZONE_CONTROLE = "CONTROLE";
 
-/**
- * Résout un code saisi (GENCOD ou NART, zéros de tête tolérés) vers la fiche
- * ACTIVE du catalogue : même suivi des renvois GENDOUBL que la fiche de
- * contrôle (10 sauts max, arrêt sur la dernière fiche trouvée).
- */
-const resoudreArticleActif = async (entreprise, code) => {
-  let record = null;
-  try {
-    record = await articleCacheService.findByCode(entreprise, code);
-  } catch {
-    record = null;
-  }
-  let renvoye = false;
-  if (record) {
-    let sauts = 0;
-    while (sauts < 10) {
-      const gendoubl = String(record.GENDOUBL || "").trim();
-      if (!gendoubl) break;
-      let suivant = null;
-      try {
-        suivant = await articleCacheService.findByNart(entreprise, gendoubl);
-      } catch {
-        suivant = null;
-      }
-      if (!suivant) break;
-      record = suivant;
-      renvoye = true;
-      sauts += 1;
-    }
-  }
-  return { record, renvoye };
-};
+// `resoudreArticleActif` vit depuis le 15/12/2026 dans
+// services/resolutionArticleService.js (module PUR DBF, sans Mongo —
+// embarquable dans le poste Localisation hors ligne) ; importée ici et
+// toujours RÉEXPORTÉE en bas de fichier pour les importeurs historiques
+// (fiches de contrôle, localisation, vérification point rouge).
+import { resoudreArticleActif } from "../services/resolutionArticleService.js";
 
 /**
  * @desc    Contexte du formulaire « Ajout contrôle inventaire » : session

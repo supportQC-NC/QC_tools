@@ -3,11 +3,13 @@ import asyncHandler from "../middleware/asyncHandler.js";
 import path from "path";
 import fs from "fs";
 import Entreprise from "../models/EntrepriseModel.js";
-
-/**
- * Extensions d'images supportées (ordre de priorité)
- */
-const SUPPORTED_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "bmp"];
+// Recherche du fichier photo : extraite dans utils/photosArticles.js
+// (15/12/2026, module pur réutilisé par le poste Localisation hors ligne).
+import {
+  findPhotoFile,
+  nettoyerNartPhoto,
+  MIME_TYPES,
+} from "../utils/photosArticles.js";
 
 /**
  * Mapping prod : trigramme -> sous-dossier photos local (sous PHOTOS_BASE_PATH).
@@ -57,51 +59,6 @@ const getPhotoPathForEntreprise = async (trigramme) => {
 };
 
 /**
- * Cherche un fichier photo avec différentes extensions et casses
- * @param {string} basePath - Chemin de base
- * @param {string} nartClean - Code article nettoyé
- * @returns {object|null} - { photoPath, extension } ou null
- */
-const findPhotoFile = (basePath, nartClean) => {
-  for (const ext of SUPPORTED_EXTENSIONS) {
-    // Essayer le nom tel quel
-    const testPath = path.join(basePath, `${nartClean}.${ext}`);
-    if (fs.existsSync(testPath)) {
-      return { photoPath: testPath, extension: ext };
-    }
-
-    // Essayer en majuscules
-    const testPathUpper = path.join(
-      basePath,
-      `${nartClean.toUpperCase()}.${ext}`,
-    );
-    if (fs.existsSync(testPathUpper)) {
-      return { photoPath: testPathUpper, extension: ext };
-    }
-
-    // Essayer avec extension en majuscules
-    const testPathExtUpper = path.join(
-      basePath,
-      `${nartClean}.${ext.toUpperCase()}`,
-    );
-    if (fs.existsSync(testPathExtUpper)) {
-      return { photoPath: testPathExtUpper, extension: ext };
-    }
-
-    // Essayer tout en majuscules
-    const testPathAllUpper = path.join(
-      basePath,
-      `${nartClean.toUpperCase()}.${ext.toUpperCase()}`,
-    );
-    if (fs.existsSync(testPathAllUpper)) {
-      return { photoPath: testPathAllUpper, extension: ext };
-    }
-  }
-
-  return null;
-};
-
-/**
  * @desc    Obtenir la photo d'un article
  * @route   GET /api/photos/:trigramme/:nart
  * @access  Private
@@ -128,7 +85,7 @@ const getArticlePhoto = asyncHandler(async (req, res) => {
   }
 
   // Nettoyer le code article
-  const nartClean = nart.trim().replace(/[^a-zA-Z0-9_\-]/g, "");
+  const nartClean = nettoyerNartPhoto(nart);
 
   // Chercher le fichier photo
   const photoResult = findPhotoFile(basePath, nartClean);
@@ -140,17 +97,7 @@ const getArticlePhoto = asyncHandler(async (req, res) => {
 
   const { photoPath, extension } = photoResult;
 
-  // Déterminer le type MIME
-  const mimeTypes = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    webp: "image/webp",
-    gif: "image/gif",
-    bmp: "image/bmp",
-  };
-
-  const mimeType = mimeTypes[extension.toLowerCase()] || "image/jpeg";
+  const mimeType = MIME_TYPES[extension.toLowerCase()] || "image/jpeg";
 
   // Obtenir les stats du fichier pour le cache
   const stats = fs.statSync(photoPath);
@@ -191,7 +138,7 @@ const checkPhotoExists = asyncHandler(async (req, res) => {
     return res.status(404).end();
   }
 
-  const nartClean = nart.trim().replace(/[^a-zA-Z0-9_\-]/g, "");
+  const nartClean = nettoyerNartPhoto(nart);
 
   const photoResult = findPhotoFile(basePath, nartClean);
 

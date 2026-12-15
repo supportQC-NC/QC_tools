@@ -28,15 +28,12 @@
 import LigneBipage from "../models/LigneBipageModel.js";
 import { variantesCodeBarres, variantesNart } from "../utils/codeBarres.js";
 
-export const cleAllee = (code) => {
-  const c = String(code || "").trim().toUpperCase();
-  const lettres = c.match(/^[A-Z]+/);
-  if (!lettres) return "#";
-  // Préfixe de 2 lettres ou plus = zone hors convention : son allée est son
-  // code entier, elle s'ouvre à la vérification dès qu'ELLE est contrôlée.
-  if (lettres[0].length > 1) return c;
-  return lettres[0];
-};
+// `cleAllee` et `resoudreZoneAllee` vivent depuis le 15/12/2026 dans
+// zonesResolutionService (module PUR, sans Mongo — embarquable dans le poste
+// Localisation hors ligne) ; réexportées ici pour tous les importeurs
+// historiques — même motif que comparerCodeGisement/preparationService.
+export { cleAllee, resoudreZoneAllee } from "./zonesResolutionService.js";
+import { cleAllee } from "./zonesResolutionService.js";
 
 /**
  * Allées de la session (zones non neutralisées), avec leur état de contrôle :
@@ -65,57 +62,6 @@ export const construireAllees = (session) => {
   return [...parLettre.values()]
     .map((a) => ({ ...a, prete: a.nbControlees === a.nbZones }))
     .sort((a, b) => a.lettre.localeCompare(b.lettre, "fr"));
-};
-
-/**
- * Résout le QR de rayon bipé vers une (ou deux) zone(s) de l'ALLÉE, dans le
- * SNAPSHOT de la session (les EAN y sont figés à l'init, comme pour les
- * coupons). Priorités — mêmes conventions que `resoudreZone` du collecteur :
- *   1. EAN principal exact (le QR de la fiche de zone encode `eanPrincipal`) ;
- *   2. EAN de phase (papillonnage / bipage / contrôle — tolérance au mauvais
- *      coupon bipé) ;
- *   3. forme « code|emplacement » des fiches de zone ;
- *   4. code brut : TOUTES les correspondances (ambigu MAGASIN/DOCK — le client
- *      fait choisir l'emplacement quand il y en a plusieurs).
- */
-export const resoudreZoneAllee = ({ session, allee, code }) => {
-  const c = String(code || "").trim();
-  if (!c) return [];
-  const cMaj = c.toUpperCase();
-
-  // `allee` null/undefined = TOUTE la session (recherche inverse par rayon de
-  // la localisation inventaire, 15/12/2026) — les appels existants passent
-  // toujours une allée, leur comportement est inchangé.
-  const zones = (session.zones || []).filter(
-    (z) => !z.neutralisee && (allee == null || cleAllee(z.code) === allee),
-  );
-  const resume = (z) => ({
-    code: z.code,
-    libelle: z.libelle || "",
-    type: String(z.type || "").trim(),
-  });
-
-  let m = zones.filter((z) => z.eanPrincipal && z.eanPrincipal === c);
-  if (m.length) return m.map(resume);
-
-  m = zones.filter((z) =>
-    [z.eanPapillonnage, z.eanBipage, z.eanControle].filter(Boolean).includes(c),
-  );
-  if (m.length) return m.map(resume);
-
-  const idx = cMaj.indexOf("|");
-  if (idx > 0) {
-    const codeZone = cMaj.slice(0, idx).trim();
-    const type = cMaj.slice(idx + 1).trim();
-    m = zones.filter(
-      (z) =>
-        z.code.toUpperCase() === codeZone &&
-        String(z.type || "").trim().toUpperCase() === type,
-    );
-    if (m.length) return m.map(resume);
-  }
-
-  return zones.filter((z) => z.code.toUpperCase() === cMaj).map(resume);
 };
 
 // Toutes les écritures équivalentes du code bipé + celles du NART résolu :

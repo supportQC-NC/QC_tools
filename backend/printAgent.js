@@ -45,6 +45,10 @@ import {
   isWatching,
 } from "./services/inventaireWatchService.js";
 import { config } from "./services/ficheControleService.js";
+// Export « localisation hors ligne » (15/12/2026) : snapshots des bipages
+// déposés sur le partage pour le poste isolé du magasin — l'agent est le seul
+// endroit qui a à la fois Atlas et les partages en écriture.
+import { startLocalisationOfflineExport } from "./services/localisationOfflineExportService.js";
 
 const main = async () => {
   console.log("──────────────────────────────────────────────");
@@ -65,6 +69,10 @@ const main = async () => {
   console.log(
     `   Watcher actif     : ${isWatching() ? "OUI" : "NON"} — Ctrl+C pour arrêter.`,
   );
+
+  // Snapshots « localisation hors ligne » : archivés exportés une fois,
+  // l'actif réexporté quand il bouge (voir le service pour le détail).
+  startLocalisationOfflineExport();
 };
 
 main().catch((err) => {
