@@ -210,6 +210,21 @@
   color: #8b5cf6;
 }
 
+/* Code de zone cliquable (15/12/2026) : garde la couleur du code, le
+   soulignement pointillé dit « lien » — ouvre le Détail des bipages de la
+   zone dans un nouvel onglet. */
+a.zone-code-lien {
+  display: inline-block;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(139, 92, 246, 0.55);
+  width: fit-content;
+}
+
+a.zone-code-lien:hover {
+  color: #a78bfa;
+  border-bottom-style: solid;
+}
+
 .zone-lib {
   display: block;
   font-size: 11px;

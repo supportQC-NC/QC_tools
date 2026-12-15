@@ -763,7 +763,29 @@ const AdminFichesControleScreen = () => {
                         />
                       </td>
                       <td>
-                        <span className="zone-code">{f.zoneCode || "—"}</span>
+                        {/* Code de zone CLIQUABLE (15/12/2026, demande
+                            client) : ouvre dans un NOUVEL ONGLET le Détail
+                            des bipages filtré sur cette zone — même lien
+                            croisé ?zone=&type= que partout ailleurs. */}
+                        {f.zoneCode ? (
+                          <a
+                            className="zone-code zone-code-lien"
+                            href={`/admin/bipages?zone=${encodeURIComponent(
+                              f.zoneCode,
+                            )}${
+                              f.zoneType
+                                ? `&type=${encodeURIComponent(f.zoneType)}`
+                                : ""
+                            }`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Ouvrir le détail des bipages de la zone ${f.zoneCode} dans un nouvel onglet`}
+                          >
+                            {f.zoneCode}
+                          </a>
+                        ) : (
+                          <span className="zone-code">—</span>
+                        )}
                         {f.zoneLibelle && (
                           <span className="zone-lib">{f.zoneLibelle}</span>
                         )}
