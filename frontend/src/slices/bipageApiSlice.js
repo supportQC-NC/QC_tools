@@ -301,8 +301,12 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         marque,
         groupe,
         gisement,
+        valeurs,
       }) => {
         const params = new URLSearchParams({ format: "json" });
+        // Sous-filtre du regroupement (15/12/2026) : clés de groupe cochées
+        // (fournisseurs, familles…) — l'écran affiche ce que le PDF sortira.
+        if (valeurs) params.set("valeurs", valeurs);
         if (groupBy) params.set("groupBy", groupBy);
         if (seuil) params.set("seuil", seuil);
         if (perimetre) params.set("perimetre", perimetre);

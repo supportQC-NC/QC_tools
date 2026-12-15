@@ -22,7 +22,11 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node20",
-  packages: "external",
+  // TOUT est inliné (express, dbffile, exceljs compris) : l'application
+  // packagée n'embarque AUCUN node_modules. L'ancien `packages: "external"`
+  // laissait electron-builder collecter les dépendances — il en oubliait des
+  // transitives (« Cannot find module 'call-bind-apply-helpers' ») et l'app
+  // plantait au premier lancement installé.
   outfile: path.join(racine, "dist", "serveur.bundle.cjs"),
   logLevel: "info",
 });

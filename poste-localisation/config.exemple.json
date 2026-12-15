@@ -12,7 +12,8 @@
   "cheminRapportReception": "\\\\192.168.0.250\\Rcommun\\STOCK\\collecteur",
   "dossierPhotos": "\\\\192.168.0.250\\Rcommun\\STOCK\\photos",
   "dossierSnapshots": "\\\\192.168.0.250\\Rcommun\\STOCK\\localisation_offline\\qc",
+  "_commentairePleinEcran": "pleinEcranAuto: false = fenêtre maximisée (poste de travail) ; true = plein écran au lancement (borne). F11 bascule, Échap sort du plein écran.",
   "port": 4810,
-  "pleinEcranAuto": true,
+  "pleinEcranAuto": false,
   "demarrerAvecWindows": true
 }

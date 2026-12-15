@@ -1,6 +1,6 @@
 {
   "name": "poste-localisation",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "description": "Localisation inventaire — poste autonome (sans internet, partages réseau seulement)",
   "author": "Quincaillerie Calédonienne",
   "main": "src/main.cjs",
@@ -11,12 +11,10 @@
     "dist": "npm run build:serveur && electron-builder --win nsis",
     "dist:dossier": "npm run build:serveur && electron-builder --win dir"
   },
-  "dependencies": {
+  "devDependencies": {
     "dbffile": "^1.11.0",
     "exceljs": "^4.4.0",
-    "express": "^4.21.2"
-  },
-  "devDependencies": {
+    "express": "^4.21.2",
     "electron": "^33.3.1",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.24.2"
@@ -41,7 +39,10 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Localisation Inventaire"
     }
   }
 }

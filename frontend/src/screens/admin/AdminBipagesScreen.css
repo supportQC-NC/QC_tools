@@ -855,6 +855,97 @@
   max-width: 48ch;
 }
 
+/* ── Sous-filtre du regroupement (15/12/2026) : cocher les valeurs
+   (fournisseurs, familles…) à garder dans la feuille et les exports. ── */
+.ecarts-sousfiltre {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-tertiary);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+
+.ecarts-sousfiltre-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ecarts-sousfiltre-compte {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.ecarts-sousfiltre-action {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.ecarts-sousfiltre-action:hover {
+  text-decoration: underline;
+}
+
+.ecarts-sousfiltre-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.ecarts-sousfiltre-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  max-width: 100%;
+}
+
+.ecarts-sousfiltre-item.on {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.ecarts-sousfiltre-item b {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.ecarts-sousfiltre-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 26ch;
+}
+
+.ecarts-sousfiltre-item em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ecarts-sousfiltre-vide {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* Rangée d'actions : TOUJOURS une ligne dédiée, pleine largeur, sous les
    filtres (08-09/12/2026). Avant, les boutons vivaient dans le flux flex-wrap
    de la barre : l'apparition des boutons du mode « Calcul des écarts »

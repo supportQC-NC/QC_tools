@@ -456,6 +456,182 @@ export const grouperEcarts = (rows, groupBy, ordre = "nart") => {
 };
 
 /**
+ * SYNTHÈSE DES ÉCARTS PAR GROUPE (15/12/2026, demande client — « uniquement
+ * le total de tous ces écarts ») : UNE LIGNE PAR GROUPE (fournisseur en
+ * pratique), sans le détail article — nb d'articles en écart, quantités
+ * manquantes / excédentaires cumulées, écart net en valeur XPF. Classement
+ * par poids (|écart valeur| décroissant) : les fournisseurs qui pèsent le
+ * plus sortent en premier. PDF A4 PORTRAIT, pagination « Page i / n ».
+ */
+export const dessinerSyntheseEcarts = async ({
+  titre,
+  groupes,
+  groupLabel,
+  grandTotal,
+  outPath,
+}) => {
+  const mod = await import("pdfkit").catch(() => {
+    throw new Error("Module 'pdfkit' introuvable. Lancez : npm i pdfkit");
+  });
+  const PDFDocument = mod.default;
+
+  const margin = 24;
+  const doc = new PDFDocument({ size: "A4", margin, bufferPages: true });
+  const stream = fs.createWriteStream(outPath);
+  doc.pipe(stream);
+
+  const left = margin;
+  const pageBottom = doc.page.height - margin;
+
+  const COLS = [
+    { key: "code", label: "CODE", w: 50, align: "left" },
+    { key: "nom", label: (groupLabel || "GROUPE").toUpperCase(), w: 227, align: "left" },
+    { key: "articles", label: "ARTICLES", w: 55, align: "right" },
+    // Tiret ASCII : U+2212 n'existe pas dans la Helvetica de pdfkit.
+    { key: "qteNeg", label: "QTÉ -", w: 60, align: "right" },
+    { key: "qtePos", label: "QTÉ +", w: 60, align: "right" },
+    { key: "valeur", label: "ÉCART (XPF)", w: 95, align: "right" },
+  ];
+  const tableW = COLS.reduce((a, c) => a + c.w, 0);
+
+  const fit = (text, w) => {
+    const s = text == null ? "" : String(text);
+    if (doc.widthOfString(s) <= w - 4) return s;
+    let t = s;
+    while (t.length > 1 && doc.widthOfString(t + "…") > w - 4) t = t.slice(0, -1);
+    return t + "…";
+  };
+
+  let y = margin;
+  const drawHeaderRow = () => {
+    const h = 16;
+    let x = left;
+    doc.rect(left, y, tableW, h).fillAndStroke("#333", "#333");
+    doc.fillColor("#fff").font("Helvetica-Bold").fontSize(8);
+    COLS.forEach((c) => {
+      doc.text(c.label, x + 2, y + 4, {
+        width: c.w - 4,
+        align: c.align,
+        lineBreak: false,
+      });
+      x += c.w;
+    });
+    doc.fillColor("#000");
+    y += h;
+  };
+  const ensureSpace = (need) => {
+    if (y + need > pageBottom) {
+      doc.addPage();
+      y = margin;
+      drawHeaderRow();
+    }
+  };
+
+  doc.font("Helvetica-Bold").fontSize(13).fillColor("#000").text(titre, left, y, {
+    width: tableW,
+  });
+  y = doc.y + 4;
+  doc
+    .font("Helvetica")
+    .fontSize(8)
+    .fillColor("#444")
+    .text(`Généré le ${new Date().toLocaleString("fr-FR")}`, left, y);
+  y += 14;
+  doc.fillColor("#000");
+  drawHeaderRow();
+
+  // Une ligne par groupe : agrégats calculés ici (le détail reste aux rows).
+  const lignes = groupes
+    .map((g) => {
+      let qteNeg = 0;
+      let qtePos = 0;
+      for (const r of g.rows || []) {
+        const d = Number(r.diff) || 0;
+        if (d < 0) qteNeg += d;
+        else qtePos += d;
+      }
+      return {
+        code: g.key,
+        nom: g.nom || "",
+        articles: (g.rows || []).length,
+        qteNeg,
+        qtePos,
+        valeur: g.subtotal,
+      };
+    })
+    .sort((a, b) => Math.abs(b.valeur) - Math.abs(a.valeur));
+
+  const drawLigne = (l, { total = false } = {}) => {
+    const h = 15;
+    ensureSpace(h);
+    if (total) doc.rect(left, y, tableW, h).fillAndStroke("#e8e8e8", "#999");
+    else doc.rect(left, y, tableW, h).stroke("#ccc");
+    doc
+      .font(total ? "Helvetica-Bold" : "Helvetica")
+      .fontSize(8)
+      .fillColor("#000");
+    let x = left;
+    const valeurs = {
+      code: l.code,
+      nom: fit(l.nom, COLS[1].w),
+      articles: fmtNum(l.articles),
+      qteNeg: l.qteNeg ? fmtQteDoc(l.qteNeg) : "—",
+      qtePos: l.qtePos ? `+${fmtQteDoc(l.qtePos)}` : "—",
+      valeur: fmtNum(l.valeur),
+    };
+    COLS.forEach((c) => {
+      doc.text(valeurs[c.key], x + 2, y + 4, {
+        width: c.w - 4,
+        align: c.align,
+        lineBreak: false,
+      });
+      x += c.w;
+    });
+    y += h;
+  };
+
+  for (const l of lignes) drawLigne(l);
+  drawLigne(
+    {
+      code: "",
+      nom: `TOTAL (${lignes.length} ${String(groupLabel || "groupe").toLowerCase()}s)`,
+      articles: lignes.reduce((a, l) => a + l.articles, 0),
+      qteNeg: lignes.reduce((a, l) => a + l.qteNeg, 0),
+      qtePos: lignes.reduce((a, l) => a + l.qtePos, 0),
+      valeur: grandTotal,
+    },
+    { total: true },
+  );
+
+  // Pied de page « Page i / n » — même motif bufferPages que le document
+  // détaillé. ⚠️ Écrire SOUS la marge basse sans déclencher l'ajout
+  // automatique d'une page : pdfkit ajoute une page dès qu'un texte dépasse
+  // margins.bottom — on l'abaisse le temps d'écrire.
+  const plage = doc.bufferedPageRange();
+  for (let i = plage.start; i < plage.start + plage.count; i++) {
+    doc.switchToPage(i);
+    const margeBasse = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc
+      .font("Helvetica")
+      .fontSize(7)
+      .fillColor("#666")
+      .text(
+        `Page ${i - plage.start + 1} / ${plage.count}`,
+        left,
+        doc.page.height - 18,
+        { width: tableW, align: "right", lineBreak: false },
+      );
+    doc.page.margins.bottom = margeBasse;
+  }
+  doc.end();
+  await new Promise((resolve, reject) => {
+    stream.on("finish", resolve);
+    stream.on("error", reject);
+  });
+};
+
+/**
  * Classeur Excel de la feuille d'écarts. L'appelant l'envoie lui-même (via
  * `envoyerClasseur`, qui applique les droits « champ par champ »).
  */

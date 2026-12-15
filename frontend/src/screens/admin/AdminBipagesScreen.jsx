@@ -458,6 +458,15 @@ const parserLignesMulti = (texte) => {
   return { valides, erreurs };
 };
 
+// Libellés pluriels du SOUS-FILTRE de regroupement (bouton + résumé).
+const LIBELLES_SOUSFILTRE = {
+  famille: "familles",
+  fournisseur: "fournisseurs",
+  ap_groupe: "groupes",
+  ap_famille: "familles (artplus)",
+  ap_sousfamille: "sous-familles",
+};
+
 const AdminBipagesScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
@@ -533,6 +542,31 @@ const AdminBipagesScreen = () => {
   // Tri DANS les groupes (document ET mode écarts) : NART ou désignation.
   // Tri DANS les groupes : DÉSIGNATION par défaut (demande client 17/11/2026).
   const [ordre, setOrdre] = useState("design"); // design | nart
+  // SOUS-FILTRE DU REGROUPEMENT (15/12/2026, demande client) : une fois le
+  // regroupement choisi, cocher LES valeurs à exporter (5 fournisseurs sur
+  // 40…). `valeursDispo` = la liste servie par le serveur (format=valeurs,
+  // mêmes filtres que la feuille) ; `valeursSel` = les clés cochées (null =
+  // liste pas encore chargée → tout passe, aucun filtre envoyé).
+  const [valeursDispo, setValeursDispo] = useState(null);
+  const [valeursSel, setValeursSel] = useState(null);
+  const [valeursLoading, setValeursLoading] = useState(false);
+  // Le sous-filtre est lié AU regroupement : en changer (ou changer de
+  // société) remet la liste à zéro — ses valeurs n'auraient plus de sens.
+  useEffect(() => {
+    setValeursDispo(null);
+    setValeursSel(null);
+  }, [groupBy, selectedEntreprise]);
+  // Clés cochées → paramètre `valeurs` des requêtes/exports. "" = pas de
+  // filtre (liste non chargée, ou tout coché — inutile d'alourdir l'URL).
+  const valeursParam = useMemo(() => {
+    if (!valeursDispo || !valeursSel) return "";
+    if (
+      valeursSel.size === 0 ||
+      valeursSel.size >= (valeursDispo.valeurs || []).length
+    )
+      return "";
+    return [...valeursSel].join(",");
+  }, [valeursDispo, valeursSel]);
   // Filtre par TYPE D'ANOMALIE, appliqué côté serveur : écran, sous-totaux et
   // document imprimé disent la même chose.
   // "" | manquant | excedent | multizone | inconnu
@@ -724,6 +758,8 @@ const AdminBipagesScreen = () => {
       marque,
       groupe: groupeFiltre,
       gisement: gisementFiltre,
+      // Sous-filtre du regroupement : l'écran affiche ce que le PDF sortira.
+      valeurs: valeursParam,
     },
     {
       // En « Liste de NART », pas de calcul tant que rien n'est saisi.
@@ -788,6 +824,7 @@ const AdminBipagesScreen = () => {
     // Changement de société : un regroupement artplus qui n'existe plus
     // retombe sur la famille NART plutôt que de produire une erreur 400.
     if (!groupBy.startsWith("ap_") || !artplusDispo) return;
+    // (suite de l'effet artplus ci-dessous)
     const ok = {
       ap_groupe: artplusDispo.groupe,
       ap_famille: artplusDispo.famille,
@@ -1322,6 +1359,65 @@ const AdminBipagesScreen = () => {
     }
   };
 
+  // Les RÉGLAGES COURANTS de la feuille d'écarts, en paramètres d'URL —
+  // partagés entre les exports, le chargement des valeurs du sous-filtre et
+  // rien d'autre (le mode écran passe par RTK Query).
+  const construireParamsEcarts = () => {
+    const params = new URLSearchParams();
+    params.set("groupBy", groupBy);
+    params.set("perimetre", perimetre);
+    params.set("ordre", ordre);
+    if (anomalie) params.set("anomalie", anomalie);
+    if (groupBy === "narts") params.set("narts", nartsListe);
+    // L'export suit la SAISIE du champ seuil (ce que l'utilisateur voit
+    // dans le champ) : le débounce (500 ms) peut ne pas encore avoir
+    // appliqué la dernière frappe au moment du clic — champ vidé compris.
+    const seuilExport = seuilInput.trim();
+    if (seuilExport) params.set("seuil", seuilExport);
+    // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
+    if (zone) params.set("zone", zone);
+    if (type) params.set("type", type);
+    // Recherches SAISIES (pas les valeurs débouncées) : même règle que le
+    // seuil, le clic peut précéder l'application de la dernière frappe.
+    if (searchNartInput.trim()) params.set("nart", searchNartInput.trim());
+    if (searchGencodInput.trim())
+      params.set("gencod", searchGencodInput.trim());
+    if (marque) params.set("marque", marque);
+    // Filtres « par fiche article » (groupe / gisement Stock XL).
+    if (groupeFiltre) params.set("groupe", groupeFiltre);
+    if (gisementFiltre) params.set("gisement", gisementFiltre);
+    return params;
+  };
+
+  // Télécharge la réponse d'un export (nom du Content-Disposition en priorité).
+  const telechargerReponse = async (res, nomDefaut) => {
+    if (!res.ok) {
+      let m = `Génération échouée (${res.status})`;
+      try {
+        const j = await res.json();
+        if (j?.message) m = j.message;
+      } catch {
+        /* réponse non JSON */
+      }
+      throw new Error(m);
+    }
+    const blob = await res.blob();
+    let filename = nomDefaut;
+    const cd = res.headers.get("Content-Disposition");
+    if (cd) {
+      const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^"\n;]+)"?/i);
+      if (m && m[1]) filename = decodeURIComponent(m[1]);
+    }
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(href);
+  };
+
   // Feuille d'écarts (format = "pdf" | "xlsx" | "xlsx-brut"). PDF et Excel :
   // même document que « Inventaire proforma » (même générateur serveur, seule
   // la source du comptage change). "xlsx-brut" : les mêmes articles à plat,
@@ -1333,37 +1429,69 @@ const AdminBipagesScreen = () => {
       setMsg("Liste de NART : saisissez au moins un NART avant de générer.");
       return;
     }
+    // Sous-filtre chargé mais tout décoché : rien à exporter, le dire.
+    if (valeursDispo && valeursSel && valeursSel.size === 0) {
+      setMsg("Sous-filtre : cochez au moins une valeur à exporter.");
+      return;
+    }
     setEcartsLoading(format);
     try {
-      const params = new URLSearchParams();
-      params.set("groupBy", groupBy);
+      const params = construireParamsEcarts();
       params.set("format", format);
-      params.set("perimetre", perimetre);
-      params.set("ordre", ordre);
-      if (anomalie) params.set("anomalie", anomalie);
-      if (groupBy === "narts") params.set("narts", nartsListe);
-      // L'export suit la SAISIE du champ seuil (ce que l'utilisateur voit
-      // dans le champ) : le débounce (500 ms) peut ne pas encore avoir
-      // appliqué la dernière frappe au moment du clic — champ vidé compris.
-      const seuilExport = seuilInput.trim();
-      if (seuilExport) params.set("seuil", seuilExport);
-      // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
-      if (zone) params.set("zone", zone);
-      if (type) params.set("type", type);
-      // Recherches SAISIES (pas les valeurs débouncées) : même règle que le
-      // seuil, le clic peut précéder l'application de la dernière frappe.
-      if (searchNartInput.trim()) params.set("nart", searchNartInput.trim());
-      if (searchGencodInput.trim())
-        params.set("gencod", searchGencodInput.trim());
-      if (marque) params.set("marque", marque);
-      // Filtres « par fiche article » (groupe / gisement Stock XL).
-      if (groupeFiltre) params.set("groupe", groupeFiltre);
-      if (gisementFiltre) params.set("gisement", gisementFiltre);
-
+      if (valeursParam) params.set("valeurs", valeursParam);
       const url = `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`;
       const res = await fetch(url, { credentials: "include" });
+      await telechargerReponse(
+        res,
+        format === "xlsx-brut"
+          ? "ecarts_brut.xlsx"
+          : format === "xlsx"
+            ? "ecarts.xlsx"
+            : "ecarts.pdf",
+      );
+    } catch (e) {
+      setMsg(e.message || "Génération impossible");
+    } finally {
+      setEcartsLoading("");
+    }
+  };
+
+  // PDF « ÉCARTS PAR FOURNISSEUR » (synthèse, 15/12/2026, demande client) :
+  // UNE LIGNE PAR FOURNISSEUR avec le TOTAL de ses écarts (nb d'articles,
+  // quantités ±, valeur XPF) — pas de détail article. Réglages FIGÉS voulus
+  // par le client : articles comptés, sans seuil, tous les écarts — les
+  // réglages et filtres de l'écran sont volontairement ignorés.
+  const exporterSyntheseFournisseurs = async () => {
+    if (!selectedEntreprise) return;
+    setEcartsLoading("pdf-synthese");
+    try {
+      const res = await fetch(
+        `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?groupBy=fournisseur&format=pdf-synthese&perimetre=comptes`,
+        { credentials: "include" },
+      );
+      await telechargerReponse(res, "ecarts_synthese_fournisseurs.pdf");
+    } catch (e) {
+      setMsg(e.message || "Génération impossible");
+    } finally {
+      setEcartsLoading("");
+    }
+  };
+
+  // Charge (ou recharge) les VALEURS du regroupement courant pour le
+  // sous-filtre — mêmes réglages que la feuille : la liste reflète ce que
+  // l'export contiendrait sans sous-filtre.
+  const chargerValeurs = async () => {
+    if (!selectedEntreprise || groupBy === "narts") return;
+    setValeursLoading(true);
+    try {
+      const params = construireParamsEcarts();
+      params.set("format", "valeurs");
+      const res = await fetch(
+        `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`,
+        { credentials: "include" },
+      );
       if (!res.ok) {
-        let m = `Génération échouée (${res.status})`;
+        let m = `Chargement impossible (${res.status})`;
         try {
           const j = await res.json();
           if (j?.message) m = j.message;
@@ -1372,30 +1500,14 @@ const AdminBipagesScreen = () => {
         }
         throw new Error(m);
       }
-      const blob = await res.blob();
-      let filename =
-        format === "xlsx-brut"
-          ? "ecarts_brut.xlsx"
-          : format === "xlsx"
-            ? "ecarts.xlsx"
-            : "ecarts.pdf";
-      const cd = res.headers.get("Content-Disposition");
-      if (cd) {
-        const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^"\n;]+)"?/i);
-        if (m && m[1]) filename = decodeURIComponent(m[1]);
-      }
-      const href = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = href;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(href);
+      const data = await res.json();
+      setValeursDispo(data);
+      // Tout coché par défaut : l'utilisateur DÉCOCHE ce qu'il ne veut pas.
+      setValeursSel(new Set((data.valeurs || []).map((v) => String(v.cle))));
     } catch (e) {
-      setMsg(e.message || "Génération impossible");
+      setMsg(e.message || "Chargement des valeurs impossible");
     } finally {
-      setEcartsLoading("");
+      setValeursLoading(false);
     }
   };
 
@@ -1533,6 +1645,13 @@ const AdminBipagesScreen = () => {
     exclusActif && exclusInput.trim()
       ? `${exclusInput.split(/[\s,;]+/).filter((s) => s.trim()).length} NART exclu(s)`
       : null,
+    // Sous-filtre du regroupement actif : le document ne portera que les
+    // valeurs cochées — à dire quand le panneau est replié.
+    valeursParam
+      ? `${valeursSel.size}/${(valeursDispo?.valeurs || []).length} ${
+          LIBELLES_SOUSFILTRE[groupBy] || "valeurs"
+        } coché(s)`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1666,6 +1785,101 @@ const AdminBipagesScreen = () => {
                   title="La feuille ne portera QUE ces NART : un NART jamais bipé sort avec une quantité 0 et tout son stock en écart négatif. Séparateurs acceptés : retour à la ligne, virgule, point-virgule, espace."
                 />
               </label>
+            )}
+
+            {/* SOUS-FILTRE DU REGROUPEMENT (15/12/2026, demande client) :
+                cocher LES valeurs du regroupement à exporter (5 fournisseurs
+                sur 40…). La liste se charge à la demande — c'est le même
+                calcul que la feuille, inutile de le payer à chaque réglage.
+                S'applique à l'écran (Calcul des écarts) ET aux exports. */}
+            {groupBy !== "narts" && (
+              <div className="ecarts-sousfiltre">
+                <div className="ecarts-sousfiltre-tete">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={chargerValeurs}
+                    disabled={valeursLoading || !selectedEntreprise}
+                    title="Calcule la feuille avec les réglages courants et liste ses valeurs : cochez ensuite celles à garder dans l'export"
+                  >
+                    {valeursLoading
+                      ? "Calcul…"
+                      : valeursDispo
+                        ? "Recharger la liste"
+                        : `Choisir les ${
+                            LIBELLES_SOUSFILTRE[groupBy] || "valeurs"
+                          } à exporter…`}
+                  </button>
+                  {valeursDispo && (
+                    <>
+                      <span className="ecarts-sousfiltre-compte">
+                        {valeursSel?.size || 0}/
+                        {(valeursDispo.valeurs || []).length} coché(s)
+                      </span>
+                      <button
+                        type="button"
+                        className="ecarts-sousfiltre-action"
+                        onClick={() =>
+                          setValeursSel(
+                            new Set(
+                              (valeursDispo.valeurs || []).map((v) =>
+                                String(v.cle),
+                              ),
+                            ),
+                          )
+                        }
+                      >
+                        tout
+                      </button>
+                      <button
+                        type="button"
+                        className="ecarts-sousfiltre-action"
+                        onClick={() => setValeursSel(new Set())}
+                      >
+                        aucun
+                      </button>
+                    </>
+                  )}
+                </div>
+                {valeursDispo &&
+                  ((valeursDispo.valeurs || []).length ? (
+                    <div className="ecarts-sousfiltre-liste">
+                      {valeursDispo.valeurs.map((v) => {
+                        const cle = String(v.cle);
+                        const coche = !!valeursSel?.has(cle);
+                        return (
+                          <label
+                            key={cle}
+                            className={`ecarts-sousfiltre-item ${
+                              coche ? "on" : ""
+                            }`}
+                            title={`${v.nbArticles} article(s) en écart`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={coche}
+                              onChange={() =>
+                                setValeursSel((prec) => {
+                                  const suivant = new Set(prec);
+                                  if (suivant.has(cle)) suivant.delete(cle);
+                                  else suivant.add(cle);
+                                  return suivant;
+                                })
+                              }
+                            />
+                            <b>{cle}</b>
+                            {v.nom ? <span>{v.nom}</span> : null}
+                            <em>{v.nbArticles}</em>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="ecarts-sousfiltre-vide">
+                      Aucun écart avec ces réglages.
+                    </p>
+                  ))}
+              </div>
             )}
 
             <label>
@@ -1897,6 +2111,21 @@ const AdminBipagesScreen = () => {
               >
                 <HiDocumentReport />{" "}
                 {ecartsLoading === "pdf" ? "Génération…" : "PDF"}
+              </button>
+              {/* SYNTHÈSE PAR FOURNISSEUR (15/12/2026, demande client) : une
+                  ligne de TOTAUX par fournisseur, sans détail article —
+                  réglages figés (articles comptés, sans seuil), les réglages
+                  et filtres de l'écran sont volontairement ignorés. */}
+              <button
+                className="btn-primary"
+                onClick={exporterSyntheseFournisseurs}
+                disabled={!!ecartsLoading}
+                title="Synthèse PDF : une ligne par fournisseur avec le total de ses écarts (nb d'articles, quantités ±, valeur XPF). Réglages figés : articles comptés, sans seuil — indépendant des réglages et filtres de l'écran."
+              >
+                <HiDocumentReport />{" "}
+                {ecartsLoading === "pdf-synthese"
+                  ? "Génération…"
+                  : "PDF fournisseurs"}
               </button>
               <button
                 className="btn-primary"

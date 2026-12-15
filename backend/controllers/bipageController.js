@@ -46,6 +46,7 @@ import { envoyerClasseur } from "../utils/envoyerClasseur.js";
 import {
   fmtNum,
   grouperEcarts,
+  dessinerSyntheseEcarts,
   dessinerDocInventaire,
   construireClasseurEcarts,
   construireClasseurEcartsBrut,
@@ -1385,6 +1386,10 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
  *
  *          Les filtres zone / emplacement / recherche de l'écran s'appliquent.
  * @route   GET /api/bipages/:entrepriseId/ecarts?groupBy=&seuil=&format=&perimetre=&zone=&type=
+ *          `format` : pdf (défaut) | xlsx | xlsx-brut | json (écran) |
+ *          valeurs (liste des groupes pour le sous-filtre) | pdf-synthese
+ *          (une ligne de totaux par groupe). `valeurs=` (clés de groupe,
+ *          séparées par des virgules) restreint la feuille aux groupes cochés.
  * @access  Private (module inventaire ou bipage, read)
  */
 const exportEcartsBipage = asyncHandler(async (req, res) => {
@@ -1984,11 +1989,54 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }
   }
 
-  const { groupes, grandTotal, groupLabel } = grouperEcarts(
+  let { groupes, grandTotal, groupLabel } = grouperEcarts(
     rowsFiltres,
     groupBy,
     ordre,
   );
+
+  // ── `format=valeurs` (15/12/2026) : la LISTE des groupes présents dans la
+  // feuille (clé, nom, nb d'articles, total) avec les réglages courants —
+  // alimente le SOUS-FILTRE de l'écran (cocher les fournisseurs / familles à
+  // exporter). Renvoyée AVANT application du sous-filtre, évidemment.
+  if (req.query.format === "valeurs") {
+    return res.json({
+      groupLabel,
+      valeurs: groupes.map((g) => ({
+        cle: g.key,
+        nom: g.nom || "",
+        nbArticles: g.rows.length,
+        total: g.subtotal,
+      })),
+    });
+  }
+
+  // ── SOUS-FILTRE DU REGROUPEMENT (15/12/2026, demande client) : `valeurs=`
+  // porte les clés de groupe cochées à l'écran — la feuille (écran, PDF,
+  // Excel, Excel brut, synthèse) ne garde que ces groupes. Sans objet en
+  // « Liste de NART » (un seul groupe par construction).
+  const valeursSelection = parListeNart
+    ? []
+    : String(req.query.valeurs || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+  const nbGroupesAvantFiltre = groupes.length;
+  if (valeursSelection.length) {
+    const retenues = new Set(valeursSelection);
+    groupes = groupes.filter((g) => retenues.has(String(g.key)));
+    if (!groupes.length) {
+      res.status(404);
+      throw new Error(
+        "Aucun groupe coché ne correspond aux écarts calculés (avec ces filtres).",
+      );
+    }
+    grandTotal = groupes.reduce((a, g) => a + g.subtotal, 0);
+  }
+  const sousFiltreLabel =
+    valeursSelection.length && groupes.length < nbGroupesAvantFiltre
+      ? `${groupes.length}/${nbGroupesAvantFiltre} ${groupLabel.toLowerCase()}(s) sélectionné(s)`
+      : "";
 
   // En mode « Liste de NART » le périmètre affiché est la liste elle-même :
   // le sélecteur « Périmètre » est sans effet, le titre doit le dire.
@@ -2016,6 +2064,8 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     exclusionsActives
       ? `${session.ecartsExclusions.narts.length} NART exclu(s)`
       : "",
+    // Sous-filtre du regroupement : même exigence de lisibilité.
+    sousFiltreLabel,
   ]
     .filter(Boolean)
     .join(", ");
@@ -2043,6 +2093,48 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   }${figeLabel}`;
 
   const base = `ecarts_${session.nom.replace(/[^\w-]+/g, "_")}_${groupBy}`;
+
+  // ── `format=pdf-synthese` (15/12/2026, demande client) : SYNTHÈSE des
+  // écarts — une ligne par groupe (le bouton de l'écran l'appelle regroupé
+  // par FOURNISSEUR, réglages standard : articles comptés, sans seuil), avec
+  // nb d'articles, quantités ± cumulées et écart net en valeur. Pas de détail
+  // article : c'est le document « totaux » voulu par le client.
+  if (req.query.format === "pdf-synthese") {
+    const titreSynthese = `Synthèse des écarts par ${
+      GROUP_BY_LABELS[groupBy] || "famille"
+    } — ${session.nom}${filtreLabel ? ` — ${filtreLabel}` : ""} — ${perimetreLabel}${
+      seuil ? ` (|écart| > ${fmtNum(seuil)} XPF)` : ""
+    }${figeLabel}`;
+    const tmpSynthese = path.join(
+      os.tmpdir(),
+      `${base}_synthese_${Date.now()}.pdf`,
+    );
+    await dessinerSyntheseEcarts({
+      titre: titreSynthese,
+      groupes,
+      groupLabel,
+      grandTotal,
+      outPath: tmpSynthese,
+    });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${base}_synthese.pdf"`,
+    );
+    const fluxSynthese = fs.createReadStream(tmpSynthese);
+    const nettoyerSynthese = () => {
+      try {
+        fs.unlinkSync(tmpSynthese);
+      } catch {
+        /* ignore */
+      }
+    };
+    fluxSynthese.on("close", nettoyerSynthese);
+    fluxSynthese.on("error", nettoyerSynthese);
+    res.on("close", nettoyerSynthese);
+    fluxSynthese.pipe(res);
+    return;
+  }
 
   // Mode « Calcul des écarts » de l'écran : la feuille en JSON, pour relecture
   // et correction avant impression. Les rows portent `cle` (clé d'agrégation,
@@ -2084,7 +2176,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     }${figeLabel}`;
     const wb = await construireClasseurEcartsBrut({
       titre: titreBrut,
-      rows: rowsFiltres,
+      // Le sous-filtre du regroupement s'applique aussi au brut : les lignes
+      // sont reprises des groupes retenus.
+      rows: valeursSelection.length
+        ? groupes.flatMap((g) => g.rows)
+        : rowsFiltres,
       ordre,
     });
     await envoyerClasseur(req, res, wb, `${base}_brut.xlsx`);
