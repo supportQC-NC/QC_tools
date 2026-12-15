@@ -53,6 +53,7 @@
 // window.confirm cliquable à l'aveugle.
 // ─────────────────────────────────────────────────────────────────────────────
 import { Fragment, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 import {
   HiShieldExclamation,
@@ -475,21 +476,41 @@ const AdminDangerScreen = () => {
   const comptagesParZone = useMemo(() => {
     const q = rechercheComptage.trim().toLowerCase();
     const groupes = new Map();
-    const pousser = (entree) => {
-      if (q && !entree.texteRecherche.toLowerCase().includes(q)) return;
-      const cle = `${entree.zoneCode}||${entree.zoneType || ""}`;
+    const assurer = (zoneCode, zoneType, libelle = "") => {
+      const cle = `${zoneCode}||${zoneType || ""}`;
       let g = groupes.get(cle);
       if (!g) {
         g = {
           cle,
-          zoneCode: entree.zoneCode,
-          zoneType: entree.zoneType || "",
+          zoneCode,
+          zoneType: zoneType || "",
+          libelle,
           entrees: [],
           nbBipages: 0,
           nbImports: 0,
         };
         groupes.set(cle, g);
       }
+      if (libelle && !g.libelle) g.libelle = libelle;
+      return g;
+    };
+    // TOUTES les zones de l'inventaire actif apparaissent, même SANS comptage
+    // (16/12/2026, demande client) : le code de zone ouvre la page Danger du
+    // détail de ses bipages. Sous filtre, une zone vide n'est retenue que si
+    // son code / type / libellé correspond.
+    for (const z of zonesActives) {
+      if (
+        q &&
+        !`${z.code} ${z.type || ""} ${z.libelle || ""}`
+          .toLowerCase()
+          .includes(q)
+      )
+        continue;
+      assurer(z.code, z.type, z.libelle || "");
+    }
+    const pousser = (entree) => {
+      if (q && !entree.texteRecherche.toLowerCase().includes(q)) return;
+      const g = assurer(entree.zoneCode, entree.zoneType);
       g.entrees.push(entree);
       if (entree.genre === "import") g.nbImports += 1;
       else g.nbBipages += 1;
@@ -529,7 +550,7 @@ const AdminDangerScreen = () => {
         a.zoneType.localeCompare(b.zoneType),
     );
     return liste;
-  }, [suiviData, imports, rechercheComptage]);
+  }, [suiviData, imports, rechercheComptage, zonesActives]);
   const totalComptages = comptagesParZone.reduce(
     (s, g) => s + g.entrees.length,
     0,
@@ -1062,7 +1083,10 @@ const AdminDangerScreen = () => {
               une partie de ses lignes. Supprimer un comptage recompose la
               zone et régénère sa fiche (à réimprimer depuis l'écran Fiches de
               contrôle) ; la mise à 0 — <strong>réversible</strong> — conserve
-              les lignes avec une quantité nulle.
+              les lignes avec une quantité nulle. Toutes les zones de
+              l'inventaire sont listées, même sans comptage —{" "}
+              <b>cliquez le code d'une zone</b> pour ouvrir sa page Danger
+              (tous ses bipages, lignes dépliées, suppression ligne par ligne).
             </p>
             <div className="dz-comptages-outils">
               <input
@@ -1086,11 +1110,11 @@ const AdminDangerScreen = () => {
                 {zonesRepliees.size ? "Tout déplier" : "Tout replier"}
               </button>
             </div>
-            {!totalComptages ? (
+            {!comptagesParZone.length ? (
               <p className="dz-vide">
                 {rechercheComptage.trim()
-                  ? "Aucun comptage ne correspond au filtre."
-                  : "Aucun comptage sur l'inventaire actif."}
+                  ? "Aucune zone ni comptage ne correspond au filtre."
+                  : "Aucune zone sur l'inventaire actif."}
               </p>
             ) : (
               <div className="dz-table-wrap">
@@ -1126,11 +1150,27 @@ const AdminDangerScreen = () => {
                           ) : (
                             <HiChevronDown aria-hidden="true" />
                           )}{" "}
-                          Zone <b>{g.zoneCode}</b>
-                          {g.zoneType ? ` (${g.zoneType})` : ""} —{" "}
-                          {g.nbBipages} bipage{g.nbBipages > 1 ? "s" : ""}{" "}
-                          collecteur · {g.nbImports} import
-                          {g.nbImports > 1 ? "s" : ""}
+                          Zone{" "}
+                          {/* Le code ouvre la page Danger de la zone (détail
+                              des bipages, suppression ligne par ligne) —
+                              stopPropagation pour ne pas replier le bandeau. */}
+                          <Link
+                            className="dz-zone-lien"
+                            to={`/admin/danger/zone/${encodeURIComponent(g.zoneCode)}${
+                              g.zoneType
+                                ? `?type=${encodeURIComponent(g.zoneType)}`
+                                : ""
+                            }`}
+                            title="Ouvrir la page Danger de cette zone : tous ses bipages, lignes dépliées"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {g.zoneCode}
+                          </Link>
+                          {g.zoneType ? ` (${g.zoneType})` : ""}
+                          {g.libelle ? ` · ${g.libelle}` : ""} —{" "}
+                          {g.entrees.length
+                            ? `${g.nbBipages} bipage${g.nbBipages > 1 ? "s" : ""} collecteur · ${g.nbImports} import${g.nbImports > 1 ? "s" : ""}`
+                            : "aucun comptage"}
                         </td>
                         <td className="dz-cell-actions">
                           {g.nbImports > 0 && (

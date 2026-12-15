@@ -55,6 +55,7 @@ const AdminInventairesScreen = chargerEcran(() => import("./screens/admin/AdminI
 const AdminZonesScreen = chargerEcran(() => import("./screens/admin/AdminZonesScreen"));
 const AdminInventaireProgressionScreen = chargerEcran(() => import("./screens/admin/AdminInventaireProgressionScreen"));
 const AdminDangerScreen = chargerEcran(() => import("./screens/admin/AdminDangerScreen"));
+const AdminDangerZoneScreen = chargerEcran(() => import("./screens/admin/AdminDangerZoneScreen"));
 const AdminFichesControleScreen = chargerEcran(() => import("./screens/admin/AdminFichesControleScreen"));
 const AdminBipagesScreen = chargerEcran(() => import("./screens/admin/AdminBipagesScreen"));
 const AdminAjoutControleInventaireScreen = chargerEcran(() => import("./screens/admin/AdminAjoutControleInventaireScreen"));
@@ -536,6 +537,13 @@ const router = createBrowserRouter(
           routes serveur sont gardées par le middleware superAdmin. */}
       <Route element={<SuperAdminRoute />}>
         <Route path="/admin/danger" element={<AdminDangerScreen />} />
+        {/* Détail Danger d'UNE zone (16/12/2026) : tous ses bipages, lignes
+            dépliées, suppression ligne par ligne. Ouvert en cliquant le code
+            de zone sur l'écran Danger — pas d'entrée de menu. */}
+        <Route
+          path="/admin/danger/zone/:zoneCode"
+          element={<AdminDangerZoneScreen />}
+        />
       </Route>
 
       {/* Terrain · Localisation inventaire -> module "localisation_inventaire"

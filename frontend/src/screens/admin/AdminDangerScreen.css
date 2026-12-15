@@ -599,6 +599,50 @@
   gap: 10px;
 }
 
+/* ── Page Danger « Bipages d'une zone » (16/12/2026) ──────────────────────
+   Le code de zone de la section Comptages est un LIEN vers cette page ; elle
+   réutilise toute la grammaire dz- (badges, boutons mini, modale). */
+.dz-zone-lien {
+  color: var(--admin-text, #e5e7eb);
+  font-weight: 700;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.dz-zone-lien:hover {
+  color: #fecaca;
+}
+.dz-retour {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--admin-text-muted, #9ca3af);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.dz-retour:hover {
+  color: #fecaca;
+}
+/* Un bloc par bipage de la zone, lignes dépliées. */
+.dz-bloc-bipage {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 10px;
+  background: var(--admin-card-bg, #111827);
+}
+.dz-bloc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.dz-bloc-meta {
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.86rem;
+}
+
 @media (max-width: 768px) {
   .dz-screen {
     padding: 14px;
