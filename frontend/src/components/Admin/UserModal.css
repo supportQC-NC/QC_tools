@@ -886,3 +886,135 @@
 .profil-type-msg {
   color: #4da6ff;
 }
+
+/* ── Vue par NIVEAUX des modules (16/12/2026) : — / Lecture / Écriture /
+   Total, un clic par module ou par groupe. L'ancienne table de cases reste
+   derrière « Mode avancé ». */
+.perm-outils {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 10px;
+}
+.perm-outils .perm-recherche {
+  flex: 1 1 240px;
+}
+.perm-avance {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.perm-niveaux {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.perm-groupe {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+.perm-groupe-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(77, 166, 255, 0.07);
+  border-bottom: 1px solid var(--border);
+}
+.perm-groupe-pli {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.perm-groupe-chevron {
+  color: var(--text-secondary);
+}
+.perm-groupe-compte {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.perm-module {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+.perm-module:hover {
+  background: rgba(148, 163, 184, 0.07);
+}
+.perm-module-nom {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+.perm-custom {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #b45309;
+  border: 1px solid #b45309;
+  border-radius: 999px;
+  padding: 0 7px;
+  cursor: help;
+}
+/* Boutons segmentés de niveau. */
+.niveau-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.niveau-btn {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.niveau-btn:first-child {
+  border-left: 0;
+  min-width: 34px;
+}
+.niveau-btn:hover:not(:disabled) {
+  background: rgba(77, 166, 255, 0.12);
+  color: inherit;
+}
+.niveau-btn.actif {
+  background: #2563eb;
+  color: #fff;
+}
+.niveau-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+/* Bandeau de groupe : le niveau commun est surligné plus discrètement. */
+.perm-groupe-tete .niveau-btn.actif {
+  background: rgba(37, 99, 235, 0.55);
+}
+.profil-type-case {
+  white-space: nowrap;
+  font-size: 0.8rem;
+}

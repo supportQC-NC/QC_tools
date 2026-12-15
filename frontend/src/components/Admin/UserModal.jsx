@@ -15,6 +15,7 @@ import {
 import {
   useCreateUserMutation,
   useUpdateUserMutation,
+  useGetUsersQuery,
 } from "../../slices/userApiSlice";
 import {
   useGetProfilsUtilisateurQuery,
@@ -58,6 +59,40 @@ const GROUPS = Object.keys(MODULE_GROUPS).map((g) => ({
 
 const actions = ["read", "write", "delete"];
 const actionLabels = { read: "Lecture", write: "Écriture", delete: "Suppr." };
+
+// ── NIVEAUX D'ACCÈS (16/12/2026, demande client — « les cases à cocher,
+// c'est pas pratique ») : dans 99 % des cas les droits sont PROGRESSIFS
+// (Lecture ⊂ Écriture ⊂ Total). Un seul clic règle donc le module, au lieu de
+// 2-3 cases. PUR HABILLAGE : le format stocké reste {read, write, delete} —
+// une combinaison atypique existante (ex. écriture sans lecture) s'affiche
+// « personnalisé » et n'est JAMAIS réécrite tant qu'on n'y touche pas ; le
+// mode avancé (l'ancienne table de cases) reste disponible pour ces cas.
+const NIVEAUX = [
+  { key: "aucun", label: "—", titre: "Aucun accès", combo: { read: false, write: false, delete: false } },
+  { key: "lecture", label: "Lecture", titre: "Lecture seule", combo: { read: true, write: false, delete: false } },
+  { key: "ecriture", label: "Écriture", titre: "Lecture + écriture", combo: { read: true, write: true, delete: false } },
+  { key: "total", label: "Total", titre: "Lecture + écriture + suppression", combo: { read: true, write: true, delete: true } },
+];
+const niveauDe = (perm) => {
+  const p = {
+    read: !!perm?.read,
+    write: !!perm?.write,
+    delete: !!perm?.delete,
+  };
+  const n = NIVEAUX.find(
+    (x) =>
+      x.combo.read === p.read &&
+      x.combo.write === p.write &&
+      x.combo.delete === p.delete,
+  );
+  return n ? n.key : "custom";
+};
+// Recherche sans accents ni casse (même convention que la sidebar).
+const normaliserTexte = (s) =>
+  String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 const ROLE_LABELS = {
   user: "Utilisateur",
   responsable: "Responsable",
@@ -595,6 +630,144 @@ const UserModal = ({ user, onClose, asPage = false }) => {
     }
   };
 
+  // ── COPIER LES DROITS d'un compte existant (16/12/2026) : « fais-lui comme
+  // Jean ». GET /api/users renvoie déjà les permissions du périmètre de
+  // l'acteur — la copie est un pur pré-remplissage client, intersecté avec ce
+  // que l'acteur peut accorder (mêmes gardes que les cases ; le serveur
+  // revérifie). Les sociétés ne sont copiées QUE si la case est cochée.
+  const { data: usersCopie } = useGetUsersQuery(undefined, {
+    skip: !actorPeutProfils,
+  });
+  const [copieUserId, setCopieUserId] = useState("");
+  const [copieSocietes, setCopieSocietes] = useState(false);
+  const usersCopiables = useMemo(
+    () =>
+      (usersCopie || [])
+        .filter((u) => !isEdit || u._id !== user?._id)
+        .sort((a, b) =>
+          `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, "fr"),
+        ),
+    [usersCopie, isEdit, user],
+  );
+  const appliquerCopie = () => {
+    const src = usersCopiables.find((u) => u._id === copieUserId);
+    if (!src) return;
+    const sp = src.permissions || {};
+    const nextModules = getDefaultModulePermissions();
+    modules.forEach((key) => {
+      const m = sp.modules?.[key];
+      if (!m) return;
+      nextModules[key] = {
+        read: !!m.read && canGrantModule(key, "read"),
+        write: !!m.write && canGrantModule(key, "write"),
+        delete: !!m.delete && canGrantModule(key, "delete"),
+      };
+    });
+    const grantableIdsSet = new Set(grantableEntreprises.map((e) => e._id));
+    setFormData((prev) => ({
+      ...prev,
+      role: roleOptions.includes(src.role) ? src.role : prev.role,
+      permissions: {
+        ...prev.permissions,
+        allModules: !!sp.allModules && canGrantAllModules,
+        modules: nextModules,
+        ...(copieSocietes && {
+          allEntreprises: !!sp.allEntreprises && canGrantAllEntreprises,
+          entreprises: (sp.entreprises || [])
+            .map((e) => String(e._id || e))
+            .filter((id) => grantableIdsSet.has(id)),
+        }),
+      },
+    }));
+    setProfilMsg(
+      `Droits copiés depuis ${`${src.prenom || ""} ${src.nom || ""}`.trim()} — ajustez si besoin, puis enregistrez.`,
+    );
+  };
+
+  // ── NIVEAUX D'ACCÈS + recherche + groupes repliables (16/12/2026) ────────
+  // `modeAvance` ressort l'ancienne table de cases (combinaisons atypiques).
+  const [modeAvance, setModeAvance] = useState(false);
+  const [rechercheModule, setRechercheModule] = useState("");
+  const [groupesReplies, setGroupesReplies] = useState(() => new Set());
+  const basculerGroupe = (g) =>
+    setGroupesReplies((prev) => {
+      const n = new Set(prev);
+      if (n.has(g)) n.delete(g);
+      else n.add(g);
+      return n;
+    });
+
+  // Un niveau n'est applicable que si chaque action QUI CHANGE est accordable
+  // par l'acteur (même règle que les cases, qui se désactivent sinon).
+  const peutAppliquerNiveau = (key, combo) =>
+    actions.every(
+      (a) =>
+        combo[a] === !!formData.permissions.modules[key]?.[a] ||
+        canGrantModule(key, a),
+    );
+  const appliquerNiveauModule = (key, nivKey) => {
+    const niveau = NIVEAUX.find((n) => n.key === nivKey);
+    if (!niveau || !peutAppliquerNiveau(key, niveau.combo)) return;
+    setFormData((prev) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        modules: {
+          ...prev.permissions.modules,
+          [key]: { ...niveau.combo },
+        },
+      },
+    }));
+  };
+  // Niveau pour TOUT un groupe : seuls les modules dont le changement est
+  // entièrement accordable bougent, les autres restent tels quels.
+  const appliquerNiveauGroupe = (groupKey, nivKey) => {
+    const niveau = NIVEAUX.find((n) => n.key === nivKey);
+    if (!niveau) return;
+    setFormData((prev) => {
+      const nextModules = { ...prev.permissions.modules };
+      PERMISSION_MODULES.filter((m) => m.group === groupKey).forEach((m) => {
+        const ok = actions.every(
+          (a) =>
+            niveau.combo[a] === !!prev.permissions.modules[m.key]?.[a] ||
+            canGrantModule(m.key, a),
+        );
+        if (ok) nextModules[m.key] = { ...niveau.combo };
+      });
+      return {
+        ...prev,
+        permissions: { ...prev.permissions, modules: nextModules },
+      };
+    });
+  };
+  // Niveau commun d'un groupe (surbrillance du bandeau) — null si mélangé.
+  const niveauGroupe = (items) => {
+    const niveaux = items.map((m) =>
+      niveauDe(formData.permissions.modules[m.key]),
+    );
+    return niveaux.every((n) => n === niveaux[0]) ? niveaux[0] : null;
+  };
+  // Groupes AFFICHÉS : ceux de l'acteur (visibleGroups), filtrés par la
+  // recherche (label du module, sans accents) ; chaque groupe porte son
+  // compteur de modules accordés (toute la grille, pas seulement l'affiché).
+  const groupesAffiches = useMemo(() => {
+    const q = normaliserTexte(rechercheModule.trim());
+    return visibleGroups
+      .map((g) => ({
+        ...g,
+        itemsAffiches: q
+          ? g.items.filter((m) =>
+              normaliserTexte(`${m.label} ${m.key}`).includes(q),
+            )
+          : g.items,
+        nbAccordes: g.items.filter((m) => {
+          const p = formData.permissions.modules[m.key];
+          return p && (p.read || p.write || p.delete);
+        }).length,
+      }))
+      .filter((g) => g.itemsAffiches.length > 0);
+  }, [visibleGroups, rechercheModule, formData.permissions.modules]);
+
   // Saisie courante d'une société ("12" ou "12, 15").
   const codesSociete = (entId) =>
     (formData.permissions.commercial?.codes || [])
@@ -723,6 +896,44 @@ const UserModal = ({ user, onClose, asPage = false }) => {
             {creationProfil || majProfilEnCours
               ? "Enregistrement…"
               : "Enregistrer"}
+          </button>
+        </div>
+      )}
+      {/* « Fais-lui comme Jean » : copie des droits d'un compte existant —
+          même principe que le profil (pré-remplissage borné par les gardes). */}
+      {usersCopiables.length > 0 && (
+        <div className="profil-type-ligne">
+          <select
+            value={copieUserId}
+            onChange={(e) => {
+              setCopieUserId(e.target.value);
+              setProfilMsg("");
+            }}
+            aria-label="Copier les droits d'un utilisateur existant"
+          >
+            <option value="">— Ou copier les droits d'un utilisateur —</option>
+            {usersCopiables.map((u) => (
+              <option key={u._id} value={u._id}>
+                {`${u.prenom || ""} ${u.nom || ""}`.trim() || u.email} ·{" "}
+                {ROLE_LABELS[u.role] || u.role}
+              </option>
+            ))}
+          </select>
+          <label className="checkbox-label checkbox-label-inline profil-type-case">
+            <input
+              type="checkbox"
+              checked={copieSocietes}
+              onChange={(e) => setCopieSocietes(e.target.checked)}
+            />
+            <span>aussi ses sociétés</span>
+          </label>
+          <button
+            type="button"
+            className="btn-select-all"
+            disabled={!copieUserId}
+            onClick={appliquerCopie}
+          >
+            Copier
           </button>
         </div>
       )}
@@ -1084,11 +1295,171 @@ const UserModal = ({ user, onClose, asPage = false }) => {
               </div>
             )}
 
-            {/* Modules groupés (Gestion / Données / Analyse / Administration) */}
-            {/* Table masquée pour un admin (accès à tous les modules). */}
+            {/* Modules groupés (Gestion / Données / Analyse / Administration).
+                DEPUIS LE 16/12/2026 (demande client — « les cases, c'est pas
+                pratique ») : vue par NIVEAUX (— / Lecture / Écriture / Total,
+                un clic par module ou par groupe) + recherche + groupes
+                repliables. L'ancienne table de cases reste derrière « Mode
+                avancé » : elle seule permet les combinaisons atypiques, et une
+                combinaison existante hors niveaux s'affiche « personnalisé »
+                sans jamais être réécrite. Table masquée pour un admin (accès à
+                tous les modules). */}
             {formData.role !== "admin" && !formData.permissions.allModules && (
               <div className="modules-permissions">
                 <label>Modules accessibles</label>
+
+                <div className="perm-outils">
+                  <div className="ent-search perm-recherche">
+                    <HiSearch />
+                    <input
+                      type="text"
+                      placeholder="Rechercher un module… (ex. étiquettes)"
+                      value={rechercheModule}
+                      onChange={(e) => setRechercheModule(e.target.value)}
+                    />
+                  </div>
+                  {!modeAvance && (
+                    <button
+                      type="button"
+                      className="btn-select-all"
+                      onClick={() =>
+                        setGroupesReplies((prev) =>
+                          prev.size
+                            ? new Set()
+                            : new Set(GROUPS.map((g) => g.group)),
+                        )
+                      }
+                    >
+                      {groupesReplies.size ? "Tout déplier" : "Tout replier"}
+                    </button>
+                  )}
+                  <label className="checkbox-label checkbox-label-inline perm-avance">
+                    <input
+                      type="checkbox"
+                      checked={modeAvance}
+                      onChange={(e) => setModeAvance(e.target.checked)}
+                    />
+                    <span>Mode avancé (cases)</span>
+                  </label>
+                </div>
+
+                {!modeAvance ? (
+                  <div className="perm-niveaux">
+                    {groupesAffiches.length === 0 && (
+                      <div className="no-options">
+                        Aucun module ne correspond à « {rechercheModule} ».
+                      </div>
+                    )}
+                    {groupesAffiches.map((grp) => {
+                      // Recherche active = tout déplié (le filtre EST la vue).
+                      const replie =
+                        !rechercheModule.trim() &&
+                        groupesReplies.has(grp.group);
+                      const nivGrp = niveauGroupe(grp.items);
+                      return (
+                        <div key={grp.group} className="perm-groupe">
+                          <div className="perm-groupe-tete">
+                            <button
+                              type="button"
+                              className="perm-groupe-pli"
+                              onClick={() => basculerGroupe(grp.group)}
+                              aria-expanded={!replie}
+                            >
+                              <span className="perm-groupe-chevron">
+                                {replie ? "▸" : "▾"}
+                              </span>
+                              <b>{grp.label}</b>
+                              <span className="perm-groupe-compte">
+                                {grp.nbAccordes}/{grp.items.length} accordé
+                                {grp.nbAccordes > 1 ? "s" : ""}
+                              </span>
+                            </button>
+                            <div
+                              className="niveau-seg"
+                              role="group"
+                              aria-label={`Niveau pour tout le groupe ${grp.label}`}
+                            >
+                              {NIVEAUX.map((n) => (
+                                <button
+                                  key={n.key}
+                                  type="button"
+                                  className={`niveau-btn ${
+                                    nivGrp === n.key ? "actif" : ""
+                                  }`}
+                                  title={`${n.titre} — appliqué à tous les modules « ${grp.label} »`}
+                                  onClick={() =>
+                                    appliquerNiveauGroupe(grp.group, n.key)
+                                  }
+                                >
+                                  {n.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {!replie &&
+                            grp.itemsAffiches.map((mod) => {
+                              const perm =
+                                formData.permissions.modules[mod.key];
+                              const niv = niveauDe(perm);
+                              return (
+                                <div key={mod.key} className="perm-module">
+                                  <span className="perm-module-nom">
+                                    {mod.label}
+                                    {niv === "custom" && (
+                                      <span
+                                        className="perm-custom"
+                                        title={`Combinaison existante conservée telle quelle : ${actions
+                                          .filter((a) => perm?.[a])
+                                          .map((a) => actionLabels[a])
+                                          .join(" + ")} — passez en mode avancé pour la retoucher case par case.`}
+                                      >
+                                        personnalisé
+                                      </span>
+                                    )}
+                                  </span>
+                                  <div className="niveau-seg">
+                                    {NIVEAUX.map((n) => {
+                                      const actif = niv === n.key;
+                                      return (
+                                        <button
+                                          key={n.key}
+                                          type="button"
+                                          className={`niveau-btn ${
+                                            actif ? "actif" : ""
+                                          }`}
+                                          disabled={
+                                            !peutAppliquerNiveau(
+                                              mod.key,
+                                              n.combo,
+                                            )
+                                          }
+                                          title={n.titre}
+                                          onClick={() =>
+                                            appliquerNiveauModule(
+                                              mod.key,
+                                              n.key,
+                                            )
+                                          }
+                                        >
+                                          {n.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      );
+                    })}
+                    <span className="label-hint">
+                      Lecture = consulter · Écriture = lecture + modifier ·
+                      Total = + supprimer. Le bandeau d'un groupe règle tous
+                      ses modules d'un clic ; « personnalisé » = combinaison
+                      existante conservée (mode avancé pour la retoucher).
+                    </span>
+                  </div>
+                ) : (
                 <table className="permissions-table">
                   <thead>
                     <tr>
@@ -1152,6 +1523,7 @@ const UserModal = ({ user, onClose, asPage = false }) => {
                     </tbody>
                   ))}
                 </table>
+                )}
               </div>
             )}
 
