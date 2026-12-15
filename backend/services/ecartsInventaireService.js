@@ -53,6 +53,13 @@ export const dessinerDocInventaire = async ({
   // Légende du repère ATT : surchargée par les écarts bipage (repère AJ en
   // plus) ; le défaut reste le texte historique de l'inventaire proforma.
   legende,
+  // MISE EN PAGE « CONTRÔLE PAR EMPLACEMENT » (15/12/2026, demande client —
+  // écarts BIPAGE seulement, l'inventaire proforma garde la mise en page
+  // historique) : la colonne QTÉ CONTRÔLÉE est SCINDÉE en deux (MAGASIN /
+  // DOCK), la ligne article passe sur fond GRIS clair et ses sous-lignes de
+  // gisement sur fond BLANC en GRAS (zone en tête) — l'agent lit d'abord OÙ
+  // c'est, la ligne article n'est que l'en-tête du bloc.
+  ctrlParEmplacement = false,
 }) => {
   const mod = await import("pdfkit").catch(() => {
     throw new Error("Module 'pdfkit' introuvable. Lancez : npm i pdfkit");
@@ -96,14 +103,30 @@ export const dessinerDocInventaire = async ({
   // colonnes sont élargies (DÉSIGNATION cède la largeur : elle passe à la
   // ligne de toute façon, rien n'est perdu) et drawHeaderRow interdit le
   // retour à la ligne (police réduite au besoin pour les titres restants).
+  // Contrôle par emplacement : les deux colonnes CTRL (104 pt) remplacent la
+  // QTÉ CONTRÔLÉE (74 pt) — DÉSIGNATION et FOURNISSEUR cèdent les 30 pt.
+  const designW_ = ctrlParEmplacement
+    ? avecLive
+      ? 150
+      : 186
+    : avecLive
+      ? 174
+      : 210;
+  const fournNomW_ = ctrlParEmplacement
+    ? avecLive
+      ? 58
+      : 66
+    : avecLive
+      ? 64
+      : 72;
   const COLS = [
     { key: "nart", label: "NART", w: 40, align: "left" },
     { key: "att", label: "ATT", w: 26, align: "center" },
-    { key: "design", label: "DÉSIGNATION", w: avecLive ? 174 : 210, align: "left" },
+    { key: "design", label: "DÉSIGNATION", w: designW_, align: "left" },
     { key: "refer", label: "RÉFÉRENCE", w: 62, align: "left" },
     { key: "gencod", label: "GENCODE", w: 66, align: "left" },
     { key: "fourn", label: "FOURN.", w: 36, align: "left" },
-    { key: "fournNom", label: "FOURNISSEUR", w: avecLive ? 64 : 72, align: "left" },
+    { key: "fournNom", label: "FOURNISSEUR", w: fournNomW_, align: "left" },
     { key: "stock", label: avecLive ? "STOCK FIGÉ" : "STOCK", w: 44, align: "right" },
     ...(avecLive
       ? [{ key: "stockLive", label: "STOCK LIVE", w: 44, align: "right" }]
@@ -111,13 +134,22 @@ export const dessinerDocInventaire = async ({
     { key: "qte", label: "QTÉ", w: 44, align: "right" },
     { key: "diff", label: "DIFF", w: 46, align: "right" },
     { key: "diffval", label: "DIFF (XPF)", w: 72, align: "right" },
-    { key: "ctl", label: "QTÉ CONTRÔLÉE", w: 74, align: "center" },
+    ...(ctrlParEmplacement
+      ? [
+          { key: "ctlMag", label: "CTRL MAGASIN", w: 52, align: "center" },
+          { key: "ctlDock", label: "CTRL DOCK", w: 52, align: "center" },
+        ]
+      : [{ key: "ctl", label: "QTÉ CONTRÔLÉE", w: 74, align: "center" }]),
   ];
   const tableW = COLS.reduce((a, c) => a + c.w, 0);
   const tableRight = left + tableW;
-  const ctlW = COLS[COLS.length - 1].w;
   const diffvalW = COLS.find((c) => c.key === "diffval").w;
-  const diffvalX = tableRight - ctlW - diffvalW;
+  // Largeur cumulée des colonnes APRÈS « DIFF (XPF) » (une ou deux colonnes
+  // de contrôle) : positionne les montants des sous-totaux / total général.
+  const apresDiffvalW = COLS.slice(
+    COLS.findIndex((c) => c.key === "diffval") + 1,
+  ).reduce((a, c) => a + c.w, 0);
+  const diffvalX = tableRight - apresDiffvalW - diffvalW;
 
   const fit = (text, w) => {
     const s = text == null ? "" : String(text);
@@ -219,6 +251,14 @@ export const dessinerDocInventaire = async ({
       const h = Math.max(13, Math.min(Math.ceil(hDesign) + 6, 36));
       ensureSpace(h);
       let x = left;
+      // Contrôle par emplacement : la ligne ARTICLE est l'EN-TÊTE du bloc —
+      // fond gris clair, ses sous-lignes de gisement restant sur fond blanc
+      // (inversion demandée par le client : avant, c'était le contraire).
+      if (ctrlParEmplacement) {
+        doc.save();
+        doc.rect(left, y, tableW, h).fill("#e8e8e8");
+        doc.restore();
+      }
       doc.strokeColor("#ccc");
       COLS.forEach((c) => {
         doc.rect(x, y, c.w, h).stroke();
@@ -272,11 +312,18 @@ export const dessinerDocInventaire = async ({
           const texte = `   ${d.texte ? d.texte + " " : ""}${
             d.numfact ? `(${d.numfact})` : ""
           }`.trimEnd();
-          doc.save();
-          doc.rect(left, y, tableW, sh).fill("#f4f1fb");
-          doc.restore();
+          if (ctrlParEmplacement) {
+            // Sous-lignes de GISEMENT : fond BLANC et texte GRAS (la zone est
+            // en tête du texte) — c'est la ligne que l'agent lit au rayon,
+            // la ligne article grisée n'est que l'en-tête du bloc.
+            doc.font("Helvetica-Bold").fontSize(7).fillColor("#000");
+          } else {
+            doc.save();
+            doc.rect(left, y, tableW, sh).fill("#f4f1fb");
+            doc.restore();
+            doc.font("Helvetica-Oblique").fontSize(7).fillColor("#555");
+          }
           let xs = left;
-          doc.font("Helvetica-Oblique").fontSize(7).fillColor("#555");
           doc.strokeColor("#ddd");
           COLS.forEach((c, i) => {
             // Colonnes couvertes par la cellule fusionnée : pas de bordure

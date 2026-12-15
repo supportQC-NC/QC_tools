@@ -1893,8 +1893,19 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // et pour combien — toujours, même un seul gisement (le contrôleur part de
   // cette feuille pour aller vérifier au rayon). Même mécanique `detail` que
   // les sous-lignes proforma de l'autre écran.
+  // Ordre des sous-lignes de gisement (15/12/2026, demande client) : plus
+  // l'ordre code/emplacement, mais MAGASIN d'abord, DOCK ensuite, puis les
+  // autres emplacements — l'ordre dans lequel on va physiquement contrôler.
+  // Tri STABLE : à emplacement égal, l'ordre de parcours (code) est conservé.
+  const rangEmplacement = (type) => {
+    const t = String(type || "").trim().toUpperCase();
+    return t === "MAGASIN" ? 0 : t === "DOCK" ? 1 : 2;
+  };
   for (const r of rowsFiltres) {
     if (Array.isArray(r.zonesBipees) && r.zonesBipees.length) {
+      r.zonesBipees.sort(
+        (a, b) => rangEmplacement(a.type) - rangEmplacement(b.type),
+      );
       for (const z of r.zonesBipees) z.libelle = libelleRayon(z.code, z.type);
       r.detail = r.zonesBipees.map((z) => ({
         // « 12/125 » = position de l'article sur la fiche de contrôle bipage
@@ -2197,6 +2208,10 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     grandTotal,
     groupLabel,
     outPath: tmp,
+    // Mise en page « contrôle par emplacement » (15/12/2026) : CTRL MAGASIN /
+    // CTRL DOCK, ligne article grisée, sous-lignes de gisement blanches en
+    // gras — propre aux écarts bipage, le document proforma reste inchangé.
+    ctrlParEmplacement: true,
     // Légende propre aux écarts BIPAGE : D y signifie « plusieurs zones »
     // (pas la ligne répétée d'une proforma) et le repère AJ existe ici.
     legende:
