@@ -1913,8 +1913,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
         // « ajout » = le gisement comprend un bipage d'AJOUT (zone complétée).
         // ⚠️ Pas de mot « Gisement » ni « ligne » (demande client du
         // 13/12/2026) : ils tronquaient le libellé du rayon sur le PDF.
-        texte: `${z.code}${z.libelle ? ` — ${z.libelle}` : ""}${
-          z.type ? ` · ${z.type}` : ""
+        // EMPLACEMENT EN TÊTE (15/12/2026, correction client) :
+        // « MAGASIN A_1 — Ventilateurs muraux · 4/3 » — l'agent lit d'abord
+        // OÙ aller (magasin ou dock), puis le rayon.
+        texte: `${z.type ? `${z.type} ` : ""}${z.code}${
+          z.libelle ? ` — ${z.libelle}` : ""
         }${
           z.ligne ? ` · ${z.ligne}${z.lignesFiche ? `/${z.lignesFiche}` : ""}` : ""
         }${z.ajout ? " · ajout" : ""}`,

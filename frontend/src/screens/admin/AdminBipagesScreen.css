@@ -587,6 +587,19 @@
   white-space: nowrap;
 }
 
+/* Code de zone cliquable (15/12/2026) : même couleur que la cellule, le
+   soulignement pointillé dit « lien » sans alourdir le tableau. */
+.zone-cell .zone-lien {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed color-mix(in srgb, #a78bfa 55%, transparent);
+}
+
+.zone-cell .zone-lien:hover {
+  color: #c4b5fd;
+  border-bottom-style: solid;
+}
+
 /* NL : le numéro de ligne de la fiche de contrôle (colonne NL du PDF). */
 .nl-col {
   width: 44px;

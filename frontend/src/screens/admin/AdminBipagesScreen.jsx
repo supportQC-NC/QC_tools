@@ -279,7 +279,26 @@ const LigneTableau = React.memo(function LigneTableau({
             );
           })}
       </td>
-      <td className="zone-cell">{l.zoneCode}</td>
+      {/* Code de zone CLIQUABLE (15/12/2026, demande client) : ouvre dans un
+          NOUVEL ONGLET le détail des bipages filtré sur CE rayon — même lien
+          croisé ?zone=&type= que les écrans Progression / Écarts / Suivi. */}
+      <td className="zone-cell">
+        {l.zoneCode ? (
+          <a
+            className="zone-lien"
+            href={`/admin/bipages?zone=${encodeURIComponent(l.zoneCode)}${
+              l.zoneType ? `&type=${encodeURIComponent(l.zoneType)}` : ""
+            }`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Ouvrir le détail des bipages du rayon ${l.zoneCode} dans un nouvel onglet`}
+          >
+            {l.zoneCode}
+          </a>
+        ) : (
+          "—"
+        )}
+      </td>
       <td className="zone-cell">{l.zoneType || "—"}</td>
       {/* NL = `ordre`, posé par le watcher depuis la numérotation de
           construireLignes (n = index + 1) : c'est LE numéro imprimé sur la
