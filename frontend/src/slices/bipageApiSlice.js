@@ -277,8 +277,13 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
         method: "POST",
         body: { mode, actif: mode !== "defiger" },
       }),
-      invalidatesTags: (r, e, arg) =>
-        tagsBipage(arg.entrepriseId, "LISTE", "ECARTS"),
+      // « InventaireZone » : la feuille d'écarts du bloc Danger lit la photo
+      // (session.stockFige) via getActiveSession — l'état figé/défigé doit s'y
+      // refléter sans recharger la page (16/12/2026).
+      invalidatesTags: (r, e, arg) => [
+        ...tagsBipage(arg.entrepriseId, "LISTE", "ECARTS"),
+        "InventaireZone",
+      ],
     }),
 
     // Mode « Calcul des écarts » : la feuille d'écarts en JSON (mêmes filtres
@@ -333,6 +338,18 @@ export const bipageApiSlice = apiSlice.injectEndpoints({
       providesTags: (r, e, arg) => [
         { type: "Bipage", id: `ECARTS-${arg.entrepriseId}` },
       ],
+    }),
+
+    // SYNTHÈSE des écarts pour le TABLEAU DE BORD (16/12/2026, demande
+    // client) : les MÊMES chiffres que la feuille d'écarts générée (périmètre
+    // « articles comptés », seuil 0, exclusions, corrections, stock figé) —
+    // totaux net/manquants/excédents/ampleur, classement des zones (articles
+    // multi-zones à part) et des fournisseurs. Même facette de cache que la
+    // feuille : toute correction la rafraîchit.
+    getEcartsDashboard: builder.query({
+      query: (entrepriseId) =>
+        `${BASE}/${entrepriseId}/ecarts?format=dashboard`,
+      providesTags: (r, e, entrepriseId) => tagsBipage(entrepriseId, "ECARTS"),
     }),
 
     // Correction du TOTAL bipé d'un article dans UN gisement (mode « Calcul
@@ -552,6 +569,7 @@ export const {
   useSetVerificationZoneMutation,
   useSetStockFigeMutation,
   useGetEcartsBipageQuery,
+  useGetEcartsDashboardQuery,
   useSetEcartQteZoneMutation,
   useGetEcartsExclusionsQuery,
   useSetEcartsExclusionsMutation,

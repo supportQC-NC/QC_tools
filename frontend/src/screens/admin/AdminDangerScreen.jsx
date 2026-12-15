@@ -99,6 +99,10 @@ import {
 // (la suppression des fiches de contrôle a été RETIRÉE de cet écran le
 // 08/12/2026, demande client — la route serveur superAdmin existe toujours)
 import AideBulle from "../../components/ui/AideBulle/AideBulle";
+// Feuille d'écarts COMPLÈTE (réglages, exports, stock figé, mode « Calcul des
+// écarts » avec corrections) : DÉPLACÉE du Détail des bipages vers cet écran,
+// en PREMIÈRE section (16/12/2026, demande client).
+import FeuilleEcartsInventaire from "../../components/Admin/FeuilleEcartsInventaire";
 import "./AdminDangerScreen.css";
 
 const fmtDate = (d) => {
@@ -641,6 +645,7 @@ const AdminDangerScreen = () => {
         {entrepriseId && (
           <nav className="dz-sommaire" aria-label="Sections de l'écran">
             {[
+              ["dz-sec-ecarts", "Contrôle des écarts", null],
               ["dz-sec-actif", "Inventaire actif", null],
               ["dz-sec-comptages", "Comptages par zone", totalComptages],
               ["dz-sec-bilans", "Bilans", bilans.length],
@@ -666,6 +671,24 @@ const AdminDangerScreen = () => {
 
       {entrepriseId && (
         <>
+          {/* ── 0 · Contrôle des écarts — EN PREMIER (16/12/2026, demande
+              client) : le bloc Feuille d'écarts complet, DÉPLACÉ du Détail
+              des bipages (réglages du document, exports PDF/Excel, stock
+              figé, et le mode « Calcul des écarts » avec correction des
+              quantités ligne par ligne). Les routes serveur ne changent pas :
+              seul l'écran qui héberge le bloc change. */}
+          <section className="dz-section" id="dz-sec-ecarts">
+            <h2>Contrôle des écarts</h2>
+            <p>
+              La feuille d'écarts de l'inventaire actif : réglages du document,
+              exports PDF / Excel, stock figé, et le mode{" "}
+              <b>« Calcul des écarts »</b> pour relire et corriger les
+              quantités à l'écran avant impression. Bloc déplacé de l'écran
+              Détail des bipages.
+            </p>
+            <FeuilleEcartsInventaire entrepriseId={entrepriseId} />
+          </section>
+
           {/* ── 1 · Inventaire actif — CARTES D'ACTION par gravité
               (08/12/2026, refonte design) : ambre = réversible / réorganise,
               rouge = irréversible. La logique de chaque action est INCHANGÉE,

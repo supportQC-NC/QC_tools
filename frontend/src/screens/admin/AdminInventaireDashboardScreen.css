@@ -453,6 +453,13 @@
   flex-shrink: 0;
 }
 
+/* Sous-titre interne d'une carte (section écarts : bloc fournisseurs). */
+.invd-ss-titre {
+  margin: 18px 0 8px;
+  font-size: 0.95rem;
+  color: var(--admin-text, #e5e7eb);
+}
+
 .invd-carte-aide {
   margin: 0 0 14px;
   font-size: 12.5px;

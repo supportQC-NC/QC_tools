@@ -1,0 +1,136 @@
+/* Feuille d'écarts de l'inventaire — bloc déplacé du Détail des bipages vers
+   la zone de Danger (16/12/2026). Les styles ecarts-* restent dans
+   AdminBipagesScreen.css (sa barre Intégration les réutilise) ; ce fichier ne
+   porte que :
+   - le RE-SCOPE des règles qui étaient accrochées à `.admin-bipages` (classe
+     racine de l'écran d'origine, non reprise ici : elle impose height: 100%) ;
+   - des REPLIS locaux pour les classes utilitaires (.admin-table, .cell-input,
+     .search-box → .fe-recherche) définies dans les CSS d'autres écrans — en
+     chargement direct de /admin/danger, rien ne garantit qu'elles soient déjà
+     dans la page. */
+
+.feuille-ecarts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ── Re-scope des règles `.admin-bipages .…` d'AdminBipagesScreen.css ────── */
+.feuille-ecarts .ecarts-table thead th {
+  background: #12122a;
+  color: #c7cdfb;
+  border-bottom: 2px solid #4da6ff;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+  z-index: 2;
+}
+.feuille-ecarts .ecarts-table thead th.num-cell {
+  text-align: right;
+}
+.feuille-ecarts .ecarts-table td.num-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-right: 14px;
+}
+.feuille-ecarts .ecart-zone-qte {
+  max-width: 90px;
+  text-align: right;
+  background: rgba(77, 166, 255, 0.06);
+  border-color: rgba(77, 166, 255, 0.35);
+}
+.feuille-ecarts .ecart-zone-qte:hover,
+.feuille-ecarts .ecart-zone-qte:focus {
+  border-color: #4da6ff;
+}
+
+/* ── Replis : base de tableau et saisie de cellule ───────────────────────── */
+.feuille-ecarts .admin-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.feuille-ecarts .admin-table th,
+.feuille-ecarts .admin-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--admin-border, #374151);
+}
+.feuille-ecarts .admin-table thead th {
+  position: sticky;
+  top: 0;
+}
+.feuille-ecarts .no-data {
+  color: var(--admin-text-muted, #9ca3af);
+  font-style: italic;
+  text-align: center;
+}
+.feuille-ecarts .cell-input {
+  background: var(--admin-input-bg, #1f2937);
+  color: inherit;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 6px;
+  padding: 4px 6px;
+  width: 100%;
+}
+
+/* Conteneur de la feuille : hauteur bornée, défilement interne. */
+.fe-table-container {
+  max-height: 75vh;
+  overflow: auto;
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 8px;
+}
+
+/* ── Rangée de filtres du document (ex-barre d'outils des bipages) ───────── */
+.fe-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fe-recherche {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--admin-input-bg, #1f2937);
+  border: 1px solid var(--admin-border, #374151);
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.fe-recherche svg {
+  color: var(--admin-text-muted, #9ca3af);
+  flex: 0 0 auto;
+}
+.fe-recherche input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: inherit;
+  padding: 8px 0;
+  min-width: 180px;
+}
+.fe-compteur {
+  margin-left: auto;
+  color: var(--admin-text-muted, #9ca3af);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.fe-msg {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(77, 166, 255, 0.1);
+  color: #93c5fd;
+}
+.fe-vide {
+  color: var(--admin-text-muted, #9ca3af);
+  font-style: italic;
+}
+
+@media (max-width: 768px) {
+  .fe-recherche input {
+    min-width: 120px;
+  }
+  .fe-compteur {
+    margin-left: 0;
+  }
+}

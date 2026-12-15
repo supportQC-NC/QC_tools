@@ -3,16 +3,17 @@
 // TABLEAU DE BORD DE L'INVENTAIRE EN COURS — la vue qu'on ouvre pour répondre
 // à « où en est-on ? » sans avoir à visiter quatre écrans.
 //
-// ⚠️ Aucun agrégat nouveau côté serveur : la page recoupe trois endpoints qui
-// existaient déjà, chacun pour ce qu'il sait faire.
+// La page recoupe des endpoints existants, chacun pour ce qu'il sait faire :
 //   · /inventaires-zones/:id/active   → les zones et leurs 3 phases (état zone
 //                                        par zone, d'où la répartition) ;
 //   · /inventaires-collecte/agents-inventaire/:id → qui a travaillé, combien,
 //                                        combien de temps ;
 //   · /inventaires-collecte/suivi-bipage/:id      → les comptages déposés,
-//                                        articles et unités.
-// Les recouper ici plutôt que d'écrire un quatrième endpoint évite d'avoir
-// deux vérités sur les mêmes chiffres.
+//                                        articles et unités ;
+//   · /bipages/:id/ecarts?format=dashboard (16/12/2026) → la SYNTHÈSE de la
+//     feuille d'écarts — LES MÊMES chiffres que le PDF/Excel générés (l'ancien
+//     récap par zone soustrayait le stock total de l'article dans CHAQUE zone
+//     où il était compté : les totaux divergeaient des feuilles).
 //
 // Les trois requêtes sont INDÉPENDANTES et s'affichent au fur et à mesure :
 // le suivi bipage est le plus lourd (il relit les collectes), la progression
@@ -65,11 +66,11 @@ import { useGetActiveSessionQuery } from "../../slices/inventaireZoneApiSlice";
 import {
   useGetAgentsInventaireQuery,
   useGetSuiviBipageQuery,
-  useGetRecapZonesResumeQuery,
 } from "../../slices/inventaireCollecteApiSlice";
 import {
   useGetStatsZonesRetoucheesQuery,
   useGetStatsProformasZonesQuery,
+  useGetEcartsDashboardQuery,
 } from "../../slices/bipageApiSlice";
 import "./AdminInventaireDashboardScreen.css";
 
@@ -191,16 +192,6 @@ const fmtXpf = (v) => {
   if (!Number.isFinite(n)) return "—";
   const signe = n > 0 ? "+" : "";
   return `${signe}${Math.round(n).toLocaleString("fr-FR")} F`;
-};
-
-// Écart en unités : le SIGNE porte l'information (manquant / excédent), il ne
-// doit pas disparaître.
-const fmtEcart = (v) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return "—";
-  if (n === 0) return "0";
-  const signe = n > 0 ? "+" : "";
-  return `${signe}${n.toLocaleString("fr-FR", { maximumFractionDigits: 3 })}`;
 };
 
 const fmtDate = (d) =>
@@ -333,9 +324,16 @@ const AdminInventaireDashboardScreen = () => {
   const retouches = useGetStatsZonesRetoucheesQuery({ entrepriseId }, skip);
   // Proformas intégrées par zone (comptages sans collecteur).
   const proformas = useGetStatsProformasZonesQuery({ entrepriseId }, skip);
-  // La plus lourde des requêtes : chaque ligne bipée est comparée au stock du
-  // DBF. Elle a son propre état de chargement, le reste de la page n'attend pas.
-  const ecarts = useGetRecapZonesResumeQuery(entrepriseId, skip);
+  // La plus lourde des requêtes. DEPUIS LE 16/12/2026 (demande client — « les
+  // écarts du dashboard ne correspondent pas aux feuilles générées ») elle ne
+  // passe plus par le récap par zone (qui comparait la qté bipée de CHAQUE
+  // zone au stock TOTAL de l'article : stock soustrait deux fois dès qu'un
+  // article était compté au magasin ET au dock) mais par la SYNTHÈSE de la
+  // feuille d'écarts (?format=dashboard) : mêmes lignes, mêmes totaux que le
+  // PDF/Excel — périmètre « articles comptés », seuil 0, exclusions,
+  // corrections et stock figé appliqués. Son propre état de chargement, le
+  // reste de la page n'attend pas.
+  const ecarts = useGetEcartsDashboardQuery(entrepriseId, skip);
 
   const rafraichir = () => {
     session.refetch();
@@ -766,20 +764,21 @@ const AdminInventaireDashboardScreen = () => {
     return [...groupes.values()].sort((a, b) => b.total - a.total);
   }, [zones]);
 
-  // ── Écarts : top des zones par montant d'écart (valeur absolue) ──
-  // Divergent : la barre part de zéro, manquant à gauche, excédent à droite —
-  // deux séries empilées sur la même bande (l'une des deux est toujours nulle),
-  // pour garder le coin arrondi côté donnée et carré côté axe.
+  // ── Écarts : top des zones par AMPLEUR (Σ|écart| attribué) ──
+  // Divergent : manquants à gauche, excédents à droite — une zone peut porter
+  // LES DEUX (le serveur sépare les sens, plus seulement le net qui pouvait
+  // cacher ±2 M qui se compensent). Les zones arrivent déjà triées par
+  // ampleur ; les articles comptés dans PLUSIEURS zones sont à part
+  // (multiZones) : leur écart est global, l'attribuer à un rayon mentirait.
   const ecartsChart = useMemo(() => {
     const zonesEc = ecarts.data?.zones || [];
-    return [...zonesEc]
-      .filter((z) => Number(z.totalEcartXpf) !== 0)
-      .sort((a, b) => Math.abs(b.totalEcartXpf) - Math.abs(a.totalEcartXpf))
+    return zonesEc
+      .filter((z) => Number(z.ampleurXpf) !== 0)
       .slice(0, 12)
       .map((z) => ({
         label: `${z.zoneCode}${z.zoneType ? ` · ${z.zoneType}` : ""}`,
-        excedent: z.totalEcartXpf > 0 ? z.totalEcartXpf : null,
-        manquant: z.totalEcartXpf < 0 ? z.totalEcartXpf : null,
+        excedent: z.excedentsXpf > 0 ? z.excedentsXpf : null,
+        manquant: z.manquantsXpf < 0 ? z.manquantsXpf : null,
       }));
   }, [ecarts.data]);
 
@@ -894,17 +893,14 @@ const AdminInventaireDashboardScreen = () => {
     return brut > 0 ? Math.round((actif / brut) * 100) : null;
   }, [agents.data]);
 
-  // ── Écarts séparés : un net proche de 0 peut cacher ±2 M qui se compensent ──
+  // ── Écarts séparés : un net proche de 0 peut cacher ±2 M qui se compensent.
+  // Totaux SERVEUR de la synthèse feuille — les mêmes que le PDF/Excel.
   const ecartsSplit = useMemo(() => {
-    const zonesEc = ecarts.data?.zones || [];
-    let manquants = 0;
-    let excedents = 0;
-    for (const z of zonesEc) {
-      const v = Number(z.totalEcartXpf) || 0;
-      if (v < 0) manquants += v;
-      else excedents += v;
-    }
-    return { manquants, excedents };
+    const t = ecarts.data?.totaux;
+    return {
+      manquants: Number(t?.manquantsXpf) || 0,
+      excedents: Number(t?.excedentsXpf) || 0,
+    };
   }, [ecarts.data]);
 
   // ── Objectif de date (dateCible posée à l'initialisation) ──
@@ -1091,6 +1087,12 @@ const AdminInventaireDashboardScreen = () => {
 
   const zonesEcart = ecarts.data?.zones || [];
   const tEcarts = ecarts.data?.totaux;
+  const fournEcart = ecarts.data?.fournisseurs || [];
+  const multiEcart = ecarts.data?.multiZones;
+  // « Le rayon / fournisseur le moins touché » : parmi CEUX QUI ONT un écart
+  // (les absents du classement n'en ont aucun — on le dit en clair).
+  const zonesPropres = zonesEcart.length > 5 ? zonesEcart.slice(-3) : [];
+  const fournPropres = fournEcart.length > 8 ? fournEcart.slice(-3) : [];
 
   const tProformas = proformas.data?.totaux;
   const zonesProformas = proformas.data?.zones || [];
@@ -1418,18 +1420,17 @@ const AdminInventaireDashboardScreen = () => {
             valeur={fmtXpf(ecartsSplit.manquants)}
             ton={ecartsSplit.manquants ? "warn" : ""}
             icone={<HiScale />}
-            aide="Somme des écarts négatifs (compté < stock théorique), valorisée au prix d'achat."
+            aide="Somme des écarts négatifs (compté < stock de référence), valorisée au prix de revient — les MÊMES chiffres que la feuille d'écarts générée (articles comptés, seuil 0, exclusions appliquées)."
+            sous={
+              tEcarts ? `${fmtInt(tEcarts.nbManquants)} article(s)` : null
+            }
           />
           <Kpi
             label="Excédents"
             valeur={fmtXpf(ecartsSplit.excedents)}
             icone={<HiScale />}
-            aide="Somme des écarts positifs (compté > stock théorique), valorisée au prix d'achat."
-            sous={
-              tEcarts
-                ? `net : ${fmtXpf(tEcarts.totalEcartXpf)}`
-                : null
-            }
+            aide="Somme des écarts positifs (compté > stock de référence), valorisée au prix de revient — les MÊMES chiffres que la feuille d'écarts générée."
+            sous={tEcarts ? `net : ${fmtXpf(tEcarts.netXpf)}` : null}
           />
           <Kpi
             label="Reprises manuelles"
@@ -2195,32 +2196,41 @@ const AdminInventaireDashboardScreen = () => {
           </div>
         </section>
 
-        {/* ── Écarts de stock par zone ──────────────────────────────────────
-            Écart = quantité bipée − stock théorique (ΣS1..S5 du DBF), valorisé
-            au prix d'achat. Classé par écart le plus COÛTEUX en valeur
-            absolue : un manquant de 400 000 F et un excédent de 400 000 F
-            posent autant question l'un que l'autre.
-            ⚠️ Ce calcul relit chaque ligne bipée contre le cache articles —
-            c'est la requête la plus lourde de la page. Elle a son propre état
-            de chargement et n'empêche pas le reste de s'afficher. */}
+        {/* ── Écarts de stock (alignés sur la FEUILLE D'ÉCARTS) ─────────────
+            Depuis le 16/12/2026 (demande client), cette section affiche la
+            SYNTHÈSE de la feuille d'écarts (?format=dashboard) : mêmes lignes,
+            mêmes totaux que le PDF/Excel générés — cumul PAR ARTICLE toutes
+            zones confondues, stock figé si actif, corrections et exclusions
+            appliquées, périmètre « articles comptés », seuil 0. L'ancien
+            calcul par zone soustrayait le stock TOTAL de l'article dans
+            CHAQUE zone où il était compté : manquants fantômes massifs.
+            ⚠️ Requête la plus lourde de la page : son propre état de
+            chargement, le reste n'attend pas. */}
         <section className="invd-carte invd-carte-large">
           <header className="invd-carte-tete">
-            <h2>Écarts de stock par zone</h2>
+            <h2>Écarts de stock — synthèse de la feuille d'écarts</h2>
           </header>
           <p className="invd-carte-aide">
-            <b>Écart</b> = quantité comptée − stock théorique, valorisé au prix
-            d'achat. Un <span className="invd-ec-moins">manquant</span> est
-            négatif, un <span className="invd-ec-plus">excédent</span> positif.
-            Les zones sont classées par montant d'écart, sans regarder le signe.
+            <b>Écart</b> = quantité totale comptée (toutes zones confondues) −
+            stock de référence ({ecarts.data?.stockFige?.actif
+              ? "photo du stock figé"
+              : "stock ERP"}), valorisé au prix de revient — exactement les
+            chiffres de la <b>feuille d'écarts</b> générée (articles comptés,
+            seuil 0{ecarts.data?.exclusionsActives ? ", exclusions appliquées" : ""}).
+            Un <span className="invd-ec-moins">manquant</span> est négatif, un{" "}
+            <span className="invd-ec-plus">excédent</span> positif. Un article
+            compté dans <b>plusieurs zones</b> a un écart global : il est classé
+            à part (« multi-zones »), pas attribué à un rayon.
           </p>
 
           {ecarts.isLoading ? (
             <p className="invd-attente">
-              Calcul des écarts… (chaque ligne bipée est comparée au stock)
+              Calcul des écarts… (la feuille complète est recalculée)
             </p>
-          ) : !zonesEcart.length ? (
+          ) : !tEcarts || !tEcarts.nbEnEcart ? (
             <p className="invd-attente">
-              Aucun comptage déposé : il n'y a pas encore d'écart à mesurer.
+              Aucun article en écart avec ces règles (ou aucun comptage
+              déposé).
             </p>
           ) : (
             <>
@@ -2228,33 +2238,53 @@ const AdminInventaireDashboardScreen = () => {
                 <div className="invd-rep">
                   <span
                     className={`invd-rep-val ${
-                      (tEcarts?.totalEcartXpf || 0) < 0
+                      (tEcarts?.netXpf || 0) < 0
                         ? "invd-ec-moins"
                         : "invd-ec-plus"
                     }`}
                   >
-                    {fmtXpf(tEcarts?.totalEcartXpf)}
+                    {fmtXpf(tEcarts?.netXpf)}
                   </span>
                   <span className="invd-rep-lbl">Écart net valorisé</span>
                 </div>
                 <div className="invd-rep">
+                  <span className="invd-rep-val invd-ec-moins">
+                    {fmtXpf(tEcarts?.manquantsXpf)}
+                  </span>
+                  <span className="invd-rep-lbl">
+                    Manquants ({fmtInt(tEcarts?.nbManquants)} art.)
+                  </span>
+                </div>
+                <div className="invd-rep">
+                  <span className="invd-rep-val invd-ec-plus">
+                    {fmtXpf(tEcarts?.excedentsXpf)}
+                  </span>
+                  <span className="invd-rep-lbl">
+                    Excédents ({fmtInt(tEcarts?.nbExcedents)} art.)
+                  </span>
+                </div>
+                <div className="invd-rep">
                   <span className="invd-rep-val">
-                    {fmtInt(tEcarts?.nbEcarts)}
+                    {fmtXpf(tEcarts?.ampleurXpf)}
+                  </span>
+                  <span className="invd-rep-lbl">Ampleur (Σ|écart|)</span>
+                </div>
+                <div className="invd-rep">
+                  <span className="invd-rep-val">
+                    {fmtInt(tEcarts?.nbEnEcart)}
                   </span>
                   <span className="invd-rep-lbl">Articles en écart</span>
                 </div>
-                <div className="invd-rep">
-                  <span className="invd-rep-val">
-                    {fmtInt(tEcarts?.totalArticles)}
-                  </span>
-                  <span className="invd-rep-lbl">Articles comptés</span>
-                </div>
-                <div className="invd-rep">
-                  <span className="invd-rep-val">
-                    {fmtInt(tEcarts?.totalZones)}
-                  </span>
-                  <span className="invd-rep-lbl">Zones déposées</span>
-                </div>
+                {multiEcart && multiEcart.nb > 0 && (
+                  <div className="invd-rep">
+                    <span className="invd-rep-val">
+                      {fmtXpf(multiEcart.netXpf)}
+                    </span>
+                    <span className="invd-rep-lbl">
+                      Multi-zones ({fmtInt(multiEcart.nb)} art.)
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Divergent : manquant à gauche en rouge, excédent à droite en
@@ -2313,15 +2343,18 @@ const AdminInventaireDashboardScreen = () => {
                 </ResponsiveContainer>
               )}
 
+              {/* Top 10 des RAYONS par ampleur — manquants et excédents
+                  séparés, net en dernier. Une zone absente de ce classement
+                  n'a AUCUN article en écart qui lui soit attribué. */}
               <table className="invd-table invd-ec-table">
                 <thead>
                   <tr>
                     <th>Zone</th>
                     <th>Emplacement</th>
-                    <th className="invd-num">Articles</th>
-                    <th className="invd-num">En écart</th>
-                    <th className="invd-num">Écart (unités)</th>
-                    <th className="invd-num">Écart valorisé</th>
+                    <th className="invd-num">Articles en écart</th>
+                    <th className="invd-num">Manquants</th>
+                    <th className="invd-num">Excédents</th>
+                    <th className="invd-num">Écart net</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2329,30 +2362,28 @@ const AdminInventaireDashboardScreen = () => {
                     <tr key={`${z.zoneCode}-${z.zoneType}`}>
                       <td>
                         <span className="invd-zone-code">{z.zoneCode}</span>
-                        {z.zoneLibelle && (
-                          <span className="invd-zone-lib">{z.zoneLibelle}</span>
+                        {z.libelle && (
+                          <span className="invd-zone-lib">{z.libelle}</span>
                         )}
                       </td>
                       <td className="invd-ec-empl">{z.zoneType || "—"}</td>
-                      <td className="invd-num">{fmtInt(z.totalArticles)}</td>
-                      <td className="invd-num">{fmtInt(z.nbEcarts)}</td>
-                      <td
-                        className={`invd-num ${
-                          z.totalEcart < 0 ? "invd-ec-moins" : ""
-                        }`}
-                      >
-                        {fmtEcart(z.totalEcart)}
+                      <td className="invd-num">{fmtInt(z.nb)}</td>
+                      <td className="invd-num invd-ec-moins">
+                        {z.manquantsXpf ? fmtXpf(z.manquantsXpf) : "—"}
+                      </td>
+                      <td className="invd-num invd-ec-plus">
+                        {z.excedentsXpf ? fmtXpf(z.excedentsXpf) : "—"}
                       </td>
                       <td
                         className={`invd-num invd-ec-val ${
-                          z.totalEcartXpf < 0
+                          z.netXpf < 0
                             ? "invd-ec-moins"
-                            : z.totalEcartXpf > 0
+                            : z.netXpf > 0
                               ? "invd-ec-plus"
                               : ""
                         }`}
                       >
-                        {fmtXpf(z.totalEcartXpf)}
+                        {fmtXpf(z.netXpf)}
                       </td>
                     </tr>
                   ))}
@@ -2363,9 +2394,81 @@ const AdminInventaireDashboardScreen = () => {
                 <p className="invd-empl-reste">
                   + {fmtInt(zonesEcart.length - 10)} autre
                   {zonesEcart.length - 10 > 1 ? "s" : ""} zone
-                  {zonesEcart.length - 10 > 1 ? "s" : ""} déposée
-                  {zonesEcart.length - 10 > 1 ? "s" : ""}
+                  {zonesEcart.length - 10 > 1 ? "s" : ""} en écart — les zones
+                  comptées absentes de ce classement n'ont aucun écart attribué
                 </p>
+              )}
+              {zonesPropres.length > 0 && (
+                <p className="invd-carte-aide">
+                  <b>Rayons les moins touchés</b> (parmi ceux en écart) :{" "}
+                  {zonesPropres
+                    .map(
+                      (z) =>
+                        `${z.zoneCode}${z.zoneType ? ` (${z.zoneType})` : ""} — ${fmtXpf(z.netXpf)}`,
+                    )
+                    .join(" · ")}
+                </p>
+              )}
+
+              {/* ── Fournisseurs : qui concentre les écarts ────────────────
+                  Mêmes lignes que la feuille, agrégées par code fournisseur
+                  de la fiche article — l'équivalent du « PDF fournisseurs ». */}
+              {fournEcart.length > 0 && (
+                <>
+                  <h3 className="invd-ss-titre">
+                    Fournisseurs les plus en écart
+                  </h3>
+                  <table className="invd-table invd-ec-table">
+                    <thead>
+                      <tr>
+                        <th>Fourn.</th>
+                        <th>Fournisseur</th>
+                        <th className="invd-num">Articles en écart</th>
+                        <th className="invd-num">Manquants</th>
+                        <th className="invd-num">Excédents</th>
+                        <th className="invd-num">Écart net</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {fournEcart.slice(0, 8).map((f) => (
+                        <tr key={f.code}>
+                          <td className="invd-zone-code">{f.code}</td>
+                          <td>{f.nom || "—"}</td>
+                          <td className="invd-num">{fmtInt(f.nb)}</td>
+                          <td className="invd-num invd-ec-moins">
+                            {f.manquantsXpf ? fmtXpf(f.manquantsXpf) : "—"}
+                          </td>
+                          <td className="invd-num invd-ec-plus">
+                            {f.excedentsXpf ? fmtXpf(f.excedentsXpf) : "—"}
+                          </td>
+                          <td
+                            className={`invd-num invd-ec-val ${
+                              f.netXpf < 0
+                                ? "invd-ec-moins"
+                                : f.netXpf > 0
+                                  ? "invd-ec-plus"
+                                  : ""
+                            }`}
+                          >
+                            {fmtXpf(f.netXpf)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {fournPropres.length > 0 && (
+                    <p className="invd-carte-aide">
+                      <b>Fournisseurs les moins touchés</b> (parmi ceux en
+                      écart) :{" "}
+                      {fournPropres
+                        .map((f) => `${f.nom || f.code} — ${fmtXpf(f.netXpf)}`)
+                        .join(" · ")}
+                      {fournEcart.length > 8
+                        ? ` · ${fmtInt(fournEcart.length)} fournisseurs en écart au total`
+                        : ""}
+                    </p>
+                  )}
+                </>
               )}
             </>
           )}

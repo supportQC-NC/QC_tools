@@ -23,6 +23,10 @@ import InventaireBilan from "../models/InventaireBilanModel.js";
 import InventaireCollecte from "../models/InventaireCollecteModel.js";
 import User from "../models/UserModel.js";
 import { calculerEcartsZones } from "./ecartsZonesService.js";
+import {
+  calculerEcartsFeuille,
+  synthetiserEcarts,
+} from "./ecartsFeuilleService.js";
 import { calculerTempsBipage } from "./inventaireTempsService.js";
 import {
   deposerFichierInventaireFtp,
@@ -231,6 +235,25 @@ export const construireBilan = async (
     session,
   );
 
+  // ── Totaux de TÊTE alignés sur la FEUILLE D'ÉCARTS (16/12/2026, demande
+  // client — « les écarts du bilan ne correspondent pas à la feuille ») :
+  // `calculerEcartsZones` compare la quantité bipée DE CHAQUE ZONE au stock
+  // TOTAL de l'article — un article compté au magasin ET au dock voyait son
+  // stock soustrait deux fois, et il ignore photo figée, corrections et
+  // exclusions. Les chiffres globaux (net, manquants, excédents, ampleur,
+  // articles en écart) viennent donc du MÊME calcul que la feuille générée
+  // (périmètre « articles comptés », seuil 0). Le détail PAR ZONE reste celui
+  // du récap (il décrit ce que chaque zone a compté, pas un écart global).
+  // Best-effort : si le calcul feuille échoue (partage injoignable), le bilan
+  // sort quand même avec les anciens totaux par zone.
+  let totauxFeuille = null;
+  try {
+    const { rowsFiltres } = await calculerEcartsFeuille(entreprise, session, {});
+    totauxFeuille = synthetiserEcarts(rowsFiltres).totaux;
+  } catch {
+    totauxFeuille = null;
+  }
+
   // Top anomalies : les lignes les plus coûteuses, toutes zones confondues.
   const topAnomalies = zonesEcarts
     .flatMap((z) =>
@@ -298,15 +321,27 @@ export const construireBilan = async (
     comptage,
     agents,
     ecarts: {
+      // Totaux alignés sur la feuille d'écarts quand le calcul a abouti (voir
+      // plus haut) ; sinon repli sur les anciens totaux par zone.
       totaux: {
         totalZones: totauxEcarts.totalZones,
         totalArticles: totauxEcarts.totalArticles,
-        nbEcarts: totauxEcarts.nbEcarts,
-        totalEcart: totauxEcarts.totalEcart,
-        totalEcartXpf: totauxEcarts.totalEcartXpf,
-        ecartMoinsXpf: totauxEcarts.ecartMoinsXpf,
-        ecartPlusXpf: totauxEcarts.ecartPlusXpf,
-        ecartAbsXpf: totauxEcarts.ecartAbsXpf,
+        nbEcarts: totauxFeuille ? totauxFeuille.nbEnEcart : totauxEcarts.nbEcarts,
+        totalEcart: totauxFeuille
+          ? totauxFeuille.netUnites
+          : totauxEcarts.totalEcart,
+        totalEcartXpf: totauxFeuille
+          ? totauxFeuille.netXpf
+          : totauxEcarts.totalEcartXpf,
+        ecartMoinsXpf: totauxFeuille
+          ? totauxFeuille.manquantsXpf
+          : totauxEcarts.ecartMoinsXpf,
+        ecartPlusXpf: totauxFeuille
+          ? totauxFeuille.excedentsXpf
+          : totauxEcarts.ecartPlusXpf,
+        ecartAbsXpf: totauxFeuille
+          ? totauxFeuille.ampleurXpf
+          : totauxEcarts.ecartAbsXpf,
       },
       parEmplacement: [...parEmplacement.values()].sort(
         (a, b) => b.ecartAbsXpf - a.ecartAbsXpf,
