@@ -116,12 +116,15 @@ const getDefaultModulePermissions = () => {
 };
 
 // Sections de la configuration utilisateur (mode PAGE). Même principe que la
-// config entreprise : nav verticale à gauche, panneau à droite.
+// config entreprise : nav verticale à gauche, panneau à droite. À la création
+// les sections sont numérotées comme des ÉTAPES ; la description est
+// remplacée par un récap dynamique (rôle choisi, modules accordés…) pour voir
+// d'un coup d'œil où en est la configuration.
 const SECTIONS = [
-  { key: "identite", label: "Identité & rôle" },
-  { key: "permissions", label: "Permissions" },
-  { key: "commercial", label: "Profil commercial" },
-  { key: "champsDbf", label: "Champs DBF", editionSeule: true },
+  { key: "identite", label: "Identité & rôle", desc: "Qui est-ce, quel rôle", Icon: HiUser },
+  { key: "permissions", label: "Permissions", desc: "Modules et sociétés", Icon: HiShieldCheck },
+  { key: "commercial", label: "Profil commercial", desc: "Espace vendeur (optionnel)", Icon: HiTrendingUp },
+  { key: "champsDbf", label: "Champs DBF", desc: "Restrictions par champ", editionSeule: true, Icon: HiSearch },
 ];
 
 // Codes vendeur saisis pour une société : "12" ou "12, 15" -> ["12","15"].
@@ -822,6 +825,34 @@ const UserModal = ({ user, onClose, asPage = false }) => {
 
   // Sections visibles : « Champs DBF » n'a de sens que sur un compte existant.
   const sectionsVisibles = SECTIONS.filter((s) => !s.editionSeule || isEdit);
+
+  // ── Récap dynamique (nav + pied de page du mode page) : où en est la
+  // configuration, sans changer de section pour vérifier. Affichage pur.
+  const nbModulesAccordes = modules.filter((k) => {
+    const p = formData.permissions.modules[k];
+    return p && (p.read || p.write || p.delete);
+  }).length;
+  const recapModules =
+    formData.role === "admin" || formData.permissions.allModules
+      ? "tous les modules"
+      : `${nbModulesAccordes} module${nbModulesAccordes > 1 ? "s" : ""}`;
+  const recapSocietes = formData.permissions.allEntreprises
+    ? "toutes les sociétés"
+    : `${formData.permissions.entreprises.length} société${
+        formData.permissions.entreprises.length > 1 ? "s" : ""
+      }`;
+  const recapSection = (key) => {
+    if (key === "identite") return ROLE_LABELS[formData.role] || formData.role;
+    if (key === "permissions") return `${recapModules} · ${recapSocietes}`;
+    if (key === "commercial")
+      return formData.permissions.commercial?.actif
+        ? `actif · ${nbCodesCommerciaux} code${nbCodesCommerciaux > 1 ? "s" : ""}`
+        : "non";
+    return null;
+  };
+  const initiales = `${(formData.prenom || "")[0] || ""}${
+    (formData.nom || "")[0] || ""
+  }`.toUpperCase();
 
   // ── Bloc « Profil type » : sélection + application, et (admin) création /
   // mise à jour / suppression des modèles depuis la grille courante. Rendu en
@@ -1757,6 +1788,15 @@ const UserModal = ({ user, onClose, asPage = false }) => {
         )}
 
         <div className="modal-footer">
+          {/* Récap de ce qui sera enregistré : plus besoin de re-parcourir
+              les sections pour vérifier avant de cliquer. */}
+          {asPage && (
+            <span className="ucp-recap">
+              {ROLE_LABELS[formData.role] || formData.role} · {recapModules} ·{" "}
+              {recapSocietes}
+              {formData.permissions.commercial?.actif ? " · commercial" : ""}
+            </span>
+          )}
           <button type="button" className="btn-cancel" onClick={onClose}>
             {asPage ? "← Retour à la liste" : "Annuler"}
           </button>
@@ -1768,8 +1808,8 @@ const UserModal = ({ user, onClose, asPage = false }) => {
             {isCreating || isUpdating
               ? "Enregistrement..."
               : isEdit
-                ? "Modifier"
-                : "Créer"}
+                ? "Enregistrer les modifications"
+                : "Créer l'utilisateur"}
           </button>
         </div>
       </form>
@@ -1778,14 +1818,29 @@ const UserModal = ({ user, onClose, asPage = false }) => {
   // Mode PAGE plein écran (édition depuis /admin/users/:id) — même structure
   // que la configuration entreprise : en-tête + nav verticale + panneau.
   if (asPage) {
+    const nomComplet = `${formData.prenom || ""} ${formData.nom || ""}`.trim();
     return (
       <div className="user-config-page">
         <div className="ucp-header">
-          <h2>
-            {isEdit
-              ? `Configuration — ${user.prenom || ""} ${user.nom || ""}`.trim()
-              : "Nouvel utilisateur"}
-          </h2>
+          <div className="ucp-header-id">
+            {/* Avatar d'initiales : le nom saisi prend vie dès la frappe —
+                on sait toujours QUI on est en train de configurer. */}
+            <span className="ucp-avatar" aria-hidden="true">
+              {initiales || <HiUser />}
+            </span>
+            <div className="ucp-header-textes">
+              <h2>
+                {isEdit
+                  ? `Configuration — ${user.prenom || ""} ${user.nom || ""}`.trim()
+                  : nomComplet || "Nouvel utilisateur"}
+              </h2>
+              <span className="ucp-header-sous">
+                {isEdit
+                  ? user.email || ""
+                  : "Identité & rôle, puis permissions — un profil type ou la copie d'un compte remplissent tout en un clic."}
+              </span>
+            </div>
+          </div>
           <button type="button" className="btn-cancel" onClick={onClose}>
             ← Retour à la liste
           </button>
@@ -1793,16 +1848,26 @@ const UserModal = ({ user, onClose, asPage = false }) => {
 
         <div className="ucp-body">
           <nav className="ucp-nav">
-            {sectionsVisibles.map((s) => (
-              <button
-                key={s.key}
-                type="button"
-                className={`ucp-nav-item ${section === s.key ? "active" : ""}`}
-                onClick={() => setSection(s.key)}
-              >
-                {s.label}
-              </button>
-            ))}
+            {sectionsVisibles.map((s, i) => {
+              const Icone = s.Icon || HiUser;
+              const recap = recapSection(s.key);
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  className={`ucp-nav-item ${section === s.key ? "active" : ""}`}
+                  onClick={() => setSection(s.key)}
+                >
+                  <span className="ucp-nav-num" aria-hidden="true">
+                    {isEdit ? <Icone /> : i + 1}
+                  </span>
+                  <span className="ucp-nav-textes">
+                    <span className="ucp-nav-label">{s.label}</span>
+                    <span className="ucp-nav-desc">{recap || s.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
           </nav>
 
           <div className="ucp-content">{corps}</div>

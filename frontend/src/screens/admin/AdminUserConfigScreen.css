@@ -1,6 +1,13 @@
 /* src/screens/admin/AdminUserConfigScreen.css
    Les classes .user-config-page / .ucp-* sont posées par UserModal en mode
-   `asPage` ; on les style ici (CSS global), comme pour la config entreprise. */
+   `asPage` ; on les style ici (CSS global), comme pour la config entreprise.
+
+   REFONTE VISUELLE du 16/12/2026 (demande client) : en-tête avec avatar
+   d'initiales + sous-titre, nav en ÉTAPES numérotées (création) ou icônes
+   (édition) avec récap dynamique, contenu centré en colonne lisible, pied de
+   page collant avec résumé de ce qui sera créé. AUCUN changement de logique —
+   habillage seulement ; le mode MODALE garde son style d'origine (toutes les
+   surcharges de formulaire sont scopées .user-config-page). */
 
 .ucp-chargement {
   padding: 2rem;
@@ -14,6 +21,7 @@
   min-height: 0;
 }
 
+/* ── En-tête : avatar d'initiales + titre + fil conducteur ──────────────── */
 .ucp-header {
   position: sticky;
   top: 0;
@@ -23,42 +31,94 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
-  padding: 1rem 1.25rem;
+  padding: 0.9rem 1.5rem;
   background: var(--admin-bg-secondary, var(--bg-secondary));
   border-bottom: 1px solid var(--admin-border, var(--border));
+  /* Liseré d'identité du module (violet de l'item actif de la nav). */
+  box-shadow: inset 0 3px 0 rgba(139, 92, 246, 0.55);
+}
+
+.ucp-header-id {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.ucp-avatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #e9d5ff;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(77, 166, 255, 0.25));
+  border: 1px solid rgba(139, 92, 246, 0.5);
+}
+
+.ucp-header-textes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .ucp-header h2 {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   color: var(--admin-text, var(--text-primary));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ucp-header-sous {
+  font-size: 0.78rem;
+  color: var(--admin-text-muted, var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ucp-body {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 250px 1fr;
   gap: 0;
   flex: 1;
   min-height: 0;
 }
 
+/* ── Nav latérale : étapes numérotées (création) / icônes (édition) ─────── */
 .ucp-nav {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 1rem 0.6rem;
+  gap: 0.3rem;
+  padding: 1.1rem 0.7rem;
   border-right: 1px solid var(--admin-border, var(--border));
+  align-self: start;
+  position: sticky;
+  top: 64px; /* sous l'en-tête collant */
 }
 
 .ucp-nav-item {
-  padding: 0.55rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
   background: transparent;
-  border: none;
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   color: var(--admin-text-secondary, var(--text-secondary));
   font-size: 0.85rem;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .ucp-nav-item:hover {
@@ -67,14 +127,69 @@
 
 .ucp-nav-item.active {
   background: rgba(139, 92, 246, 0.14);
-  color: #a78bfa;
-  font-weight: 700;
+  border-color: rgba(139, 92, 246, 0.45);
+  color: #c4b5fd;
 }
 
+/* Pastille d'étape (numéro à la création, icône en édition). */
+.ucp-nav-num {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--admin-bg-tertiary, var(--bg-secondary));
+  border: 1px solid var(--admin-border, var(--border));
+  color: var(--admin-text-secondary, var(--text-secondary));
+}
+
+.ucp-nav-item.active .ucp-nav-num {
+  background: #8b5cf6;
+  border-color: #8b5cf6;
+  color: #fff;
+}
+
+.ucp-nav-textes {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ucp-nav-label {
+  font-weight: 600;
+  color: inherit;
+}
+
+.ucp-nav-item.active .ucp-nav-label {
+  color: #ddd6fe;
+}
+
+/* Récap dynamique sous le libellé : « 6 modules · 2 sociétés », « actif… ». */
+.ucp-nav-desc {
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--admin-text-muted, var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+/* ── Contenu : colonne lisible, centrée ─────────────────────────────────── */
 .ucp-content {
-  padding: 1.25rem 1.5rem;
+  padding: 1.4rem 2rem 2rem;
   overflow-y: auto;
   min-width: 0;
+}
+
+.ucp-content .modal-form {
+  max-width: 1020px;
+  margin: 0 auto;
 }
 
 /* En mode page, le formulaire n'est plus contraint par la modale. */
@@ -82,18 +197,84 @@
   max-height: none;
   overflow: visible;
   padding: 0;
+  gap: 18px;
 }
 
+/* ── Formulaire : champs plus confortables (SCOPÉ page — la modale de
+   création rapide garde son style compact). ───────────────────────────── */
+.user-config-page .form-group label {
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+.user-config-page .form-group input,
+.user-config-page .form-group select {
+  padding: 11px 13px;
+  font-size: 0.85rem;
+  border-radius: 8px;
+}
+
+.user-config-page .form-group input:focus,
+.user-config-page .form-group select:focus {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+}
+
+.user-config-page .form-row {
+  gap: 16px;
+}
+
+/* Sections « Permissions » / « Profil commercial » : un vrai titre de
+   section, sans la bordure haute héritée de la modale. */
+.user-config-page .permissions-section {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+
+.user-config-page .permissions-section h3 {
+  font-size: 1rem;
+  padding-bottom: 8px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--admin-border, var(--border));
+}
+
+.user-config-page .global-permissions {
+  border: 1px solid var(--admin-border, var(--border));
+  border-radius: 8px;
+}
+
+/* Note d'explication (admin/responsable) : alignée sur le bloc profil type. */
+.user-config-page .admin-note {
+  background: rgba(77, 166, 255, 0.08);
+  border-color: rgba(77, 166, 255, 0.3);
+  color: var(--admin-text-secondary, var(--text-secondary));
+}
+
+/* ── Pied de page collant : récap + actions ─────────────────────────────── */
 .user-config-page .modal-footer {
   position: sticky;
   bottom: 0;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 0.6rem;
   margin-top: 1.25rem;
   padding: 0.85rem 0;
   background: var(--admin-bg, var(--bg-primary));
   border-top: 1px solid var(--admin-border, var(--border));
+}
+
+.ucp-recap {
+  margin-right: auto;
+  font-size: 0.78rem;
+  color: var(--admin-text-muted, var(--text-muted));
+  border: 1px solid var(--admin-border, var(--border));
+  border-radius: 999px;
+  padding: 5px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Les boutons ne doivent pas s'étirer sur toute la largeur en mode page. */
@@ -105,14 +286,38 @@
   min-width: 8rem;
 }
 
+.user-config-page .modal-footer .btn-submit {
+  padding: 11px 22px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.user-config-page .modal-footer .btn-cancel {
+  border-radius: 8px;
+}
+
 @media (max-width: 900px) {
   .ucp-body {
     grid-template-columns: 1fr;
   }
   .ucp-nav {
+    position: static;
     flex-direction: row;
     flex-wrap: wrap;
     border-right: none;
     border-bottom: 1px solid var(--admin-border, var(--border));
+  }
+  .ucp-nav-item {
+    width: auto;
+  }
+  .ucp-nav-desc {
+    display: none;
+  }
+  .ucp-content {
+    padding: 1rem;
+  }
+  .ucp-recap {
+    display: none;
   }
 }
