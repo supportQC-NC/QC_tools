@@ -12,8 +12,11 @@ import {
   HiClipboardCheck,
   HiBadgeCheck,
   HiDownload,
+  HiDocumentReport,
+  HiTable,
   HiRefresh,
   HiSearch,
+  HiTrash,
   HiInformationCircle,
   HiPencilAlt,
   HiPlusCircle,
@@ -21,6 +24,9 @@ import {
   HiX,
   HiArrowUp,
   HiDocumentText,
+  HiAdjustments,
+  HiChevronDown,
+  HiChevronUp,
 } from "react-icons/hi";
 import {
   useGetBipagesQuery,
@@ -28,12 +34,21 @@ import {
   useAjouterLigneBipageMutation,
   useAjouterLignesBipageMutation,
   useSetVerificationZoneMutation,
+  useSetStockFigeMutation,
+  useGetEcartsBipageQuery,
+  useSetEcartQteZoneMutation,
+  useGetEcartsExclusionsQuery,
+  useSetEcartsExclusionsMutation,
+  usePurgerCorrectionsEcartsMutation,
+  useGetArtplusGroupesQuery,
+  useGetFiltresArticlesEcartsQuery,
   getBipagesCsvUrl,
 } from "../../slices/bipageApiSlice";
 import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { BASE_URL } from "../../constants";
+import AideBulle from "../../components/ui/AideBulle/AideBulle";
 // Palette UNIQUE provenances / marques / anomalies des écrans d'inventaire
 // (08/12/2026) : mêmes couleurs ici, sur Danger, Doublons et Fiches.
 import {
@@ -401,15 +416,18 @@ const LigneTableau = React.memo(function LigneTableau({
   );
 });
 
-// Quantités à 3 décimales max (articles au mètre) — même règle que la fiche
-// imprimée. (Le reste du formatage « Calcul des écarts » a suivi la feuille
-// d'écarts sur l'écran Danger, composant FeuilleEcartsInventaire.)
+// ── Formatage du mode « Calcul des écarts » ─────────────────────────────────
+// Quantités à 3 décimales max (articles au mètre), montants XPF entiers —
+// mêmes règles que le document imprimé (fmtQteDoc / fmtNum côté serveur).
 const fmtQteE = (n) =>
   Number.isFinite(Number(n))
     ? new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 }).format(
         Number(n),
       )
     : "—";
+const fmtXpfE = (n) =>
+  new Intl.NumberFormat("fr-FR").format(Math.round(Number(n) || 0));
+const signeEcart = (n) => (n > 0 ? "ecart-pos" : n < 0 ? "ecart-neg" : "ecart-zero");
 
 // Chip d'un filtre ACTIF (08/12/2026) : on voit ce qui est appliqué, et la
 // croix le retire — fini le « pourquoi la liste est courte ? ».
@@ -460,6 +478,15 @@ const parserLignesMulti = (texte) => {
   return { valides, erreurs };
 };
 
+// Libellés pluriels du SOUS-FILTRE de regroupement (bouton + résumé).
+const LIBELLES_SOUSFILTRE = {
+  famille: "familles",
+  fournisseur: "fournisseurs",
+  ap_groupe: "groupes",
+  ap_famille: "familles (artplus)",
+  ap_sousfamille: "sous-familles",
+};
+
 const AdminBipagesScreen = () => {
   // Société active : lue depuis la sélection GLOBALE (Header).
   const selectedEntreprise = useSelector(selectGlobalEntrepriseId) || "";
@@ -507,12 +534,102 @@ const AdminBipagesScreen = () => {
   const [searchGencod, setSearchGencod] = useState("");
   const [msg, setMsg] = useState("");
   const [exporting, setExporting] = useState(false);
-  // ⚠️ La FEUILLE D'ÉCARTS (réglages du document, exports PDF/Excel, stock
-  // figé, mode « Calcul des écarts » avec corrections) a été DÉPLACÉE vers
-  // l'écran Danger le 16/12/2026 (demande client) : composant
-  // components/Admin/FeuilleEcartsInventaire, section « Contrôle des
-  // écarts » en tête de /admin/danger. Cet écran reste celui de la
-  // consultation et de la correction des LIGNES bipées.
+  // Feuille d'écarts : mêmes réglages que l'écran Inventaire proforma, le
+  // document produit étant le même (générateur commun côté serveur).
+  // famille | fournisseur | ap_groupe | ap_famille | ap_sousfamille (artplus,
+  // options affichées seulement quand la société a l'attribut correspondant).
+  const [groupBy, setGroupBy] = useState("famille");
+  // Regroupement « Liste de NART » (04/12/2026) : l'utilisateur saisit les
+  // NART à contrôler, et la feuille ne porte QUE ceux-là — la liste remplace
+  // le périmètre (un NART jamais bipé sort avec qté 0 et tout son stock en
+  // écart négatif). `nartsInput` = la saisie brute (textarea) ; `nartsListe`
+  // = la liste normalisée (séparateur virgule), débouncée pour ne pas
+  // relancer le calcul à chaque frappe.
+  const [nartsInput, setNartsInput] = useState("");
+  const [nartsListe, setNartsListe] = useState("");
+  // Seuil |écart| en XPF. SAISIE DÉBOUNCÉE (08/12/2026) : chaque frappe
+  // relançait le calcul COMPLET de la feuille côté serveur — taper « 1000 »
+  // lançait quatre calculs (1, 10, 100, 1000). La valeur APPLIQUÉE suit la
+  // saisie après 500 ms, ou immédiatement à la sortie du champ.
+  const [seuilInput, setSeuilInput] = useState("");
+  const [seuil, setSeuil] = useState(""); // valeur appliquée à la requête
+  const [perimetre, setPerimetre] = useState("comptes"); // comptes | stock | nonbipes
+  // Filtres « par fiche article » Stock XL (13/12/2026, demande client) :
+  // ne garder que les articles de CE groupe (article.GROUPE) et/ou de CE
+  // gisement (GISM1 rayon ou GISM2 dock). "" = pas de filtre.
+  const [groupeFiltre, setGroupeFiltre] = useState("");
+  const [gisementFiltre, setGisementFiltre] = useState("");
+  // Tri DANS les groupes (document ET mode écarts) : NART ou désignation.
+  // Tri DANS les groupes : DÉSIGNATION par défaut (demande client 17/11/2026).
+  const [ordre, setOrdre] = useState("design"); // design | nart
+  // SOUS-FILTRE DU REGROUPEMENT (15/12/2026, demande client) : une fois le
+  // regroupement choisi, cocher LES valeurs à exporter (5 fournisseurs sur
+  // 40…). `valeursDispo` = la liste servie par le serveur (format=valeurs,
+  // mêmes filtres que la feuille) ; `valeursSel` = les clés cochées (null =
+  // liste pas encore chargée → tout passe, aucun filtre envoyé).
+  const [valeursDispo, setValeursDispo] = useState(null);
+  const [valeursSel, setValeursSel] = useState(null);
+  const [valeursLoading, setValeursLoading] = useState(false);
+  // Recherche DANS la liste du sous-filtre (40 fournisseurs ne se parcourent
+  // pas à l'œil) : filtre sur le code ET le nom, et « tout / aucun »
+  // n'agissent que sur les lignes affichées.
+  const [valeursRecherche, setValeursRecherche] = useState("");
+  // Le sous-filtre est lié AU regroupement : en changer (ou changer de
+  // société) remet la liste à zéro — ses valeurs n'auraient plus de sens.
+  useEffect(() => {
+    setValeursDispo(null);
+    setValeursSel(null);
+    setValeursRecherche("");
+  }, [groupBy, selectedEntreprise]);
+  const valeursVisibles = useMemo(() => {
+    const toutes = valeursDispo?.valeurs || [];
+    const q = valeursRecherche.trim().toLowerCase();
+    if (!q) return toutes;
+    return toutes.filter(
+      (v) =>
+        String(v.cle).toLowerCase().includes(q) ||
+        String(v.nom || "")
+          .toLowerCase()
+          .includes(q),
+    );
+  }, [valeursDispo, valeursRecherche]);
+  // Clés cochées → paramètre `valeurs` des requêtes/exports. "" = pas de
+  // filtre (liste non chargée, ou tout coché — inutile d'alourdir l'URL).
+  const valeursParam = useMemo(() => {
+    if (!valeursDispo || !valeursSel) return "";
+    if (
+      valeursSel.size === 0 ||
+      valeursSel.size >= (valeursDispo.valeurs || []).length
+    )
+      return "";
+    return [...valeursSel].join(",");
+  }, [valeursDispo, valeursSel]);
+  // Filtre par TYPE D'ANOMALIE, appliqué côté serveur : écran, sous-totaux et
+  // document imprimé disent la même chose.
+  // "" | manquant | excedent | multizone | inconnu
+  const [anomalie, setAnomalie] = useState("");
+  // EXCLUSIONS mémorisées (12/12/2026, demande client) : liste de NART
+  // enregistrée SUR L'INVENTAIRE (serveur, pas localStorage — elle vaut pour
+  // tous les utilisateurs et pour le PDF/Excel) + interrupteur. Quand la case
+  // est cochée, ces articles ne sortent JAMAIS sur la feuille d'écarts, même
+  // s'ils passent tous les autres filtres. `exclusInput`/`exclusActif` =
+  // l'état local de saisie, hydraté depuis le serveur ; l'enregistrement se
+  // fait à la sortie du champ et au clic sur la case.
+  const [exclusInput, setExclusInput] = useState("");
+  const [exclusActif, setExclusActif] = useState(false);
+  // Mode « Calcul des écarts » : le tableau des lignes laisse place à la
+  // feuille d'écarts elle-même (mêmes filtres, mêmes groupes que le document),
+  // relisible et corrigible AVANT impression.
+  const [modeEcarts, setModeEcarts] = useState(false);
+  // RÉGLAGES DU DOCUMENT REPLIABLES (Lot 3 du chantier ergonomie,
+  // 09/12/2026) : la barre d'écarts portait ~15 contrôles en permanence.
+  // Repliés par défaut (les défauts servent 90 % des générations), un résumé
+  // rappelle les réglages courants ; les boutons PDF/Excel restent visibles.
+  const [reglagesOuverts, setReglagesOuverts] = useState(false);
+  const [ecartsLoading, setEcartsLoading] = useState("");
+  // Bulle d'aide du périmètre : la distinction « comptés / stock complet »
+  // change complètement le document, elle mérite mieux qu'une infobulle native.
+  const [aidePerimetre, setAidePerimetre] = useState(false);
 
   // Ajout manuel d'une ligne. Ouvert seulement quand l'écran est filtré sur UN
   // emplacement ET UNE zone : la ligne héritera de ce couple, l'utilisateur ne
@@ -569,6 +686,46 @@ const AdminBipagesScreen = () => {
     return () => clearTimeout(t);
   }, [searchGencodInput]);
 
+  // debounce de la liste de NART : saisie libre (retour à la ligne, virgule,
+  // point-virgule, espace), normalisée en liste à virgules pour l'API.
+  useEffect(() => {
+    const t = setTimeout(
+      () =>
+        setNartsListe(
+          nartsInput
+            .split(/[\s,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(","),
+        ),
+      500,
+    );
+    return () => clearTimeout(t);
+  }, [nartsInput]);
+
+  // debounce du seuil d'écart (voir la déclaration de seuilInput).
+  useEffect(() => {
+    const t = setTimeout(() => setSeuil(seuilInput.trim()), 500);
+    return () => clearTimeout(t);
+  }, [seuilInput]);
+
+  // La bulle d'aide se ferme au clic ailleurs et à Échap, comme tout popover.
+  useEffect(() => {
+    if (!aidePerimetre) return undefined;
+    const fermer = (e) => {
+      if (!e.target.closest?.(".ecarts-aide")) setAidePerimetre(false);
+    };
+    const parEchap = (e) => {
+      if (e.key === "Escape") setAidePerimetre(false);
+    };
+    document.addEventListener("mousedown", fermer);
+    document.addEventListener("keydown", parEchap);
+    return () => {
+      document.removeEventListener("mousedown", fermer);
+      document.removeEventListener("keydown", parEchap);
+    };
+  }, [aidePerimetre]);
+
   // efface le message d'info après quelques secondes
   useEffect(() => {
     if (!msg) return;
@@ -609,6 +766,110 @@ const AdminBipagesScreen = () => {
       },
     );
 
+  // Feuille d'écarts en JSON (mode « Calcul des écarts ») : mêmes réglages et
+  // mêmes filtres que le document imprimé — ce qu'on voit est ce qu'on imprime.
+  // ⚠️ `data` (RTK Query) garde le DERNIER résultat même quand les arguments
+  // changent : on lit AUSSI `currentData` pour savoir si le tableau affiché
+  // correspond aux filtres courants — sans ça, changer le seuil laissait
+  // l'ancienne feuille à l'écran sans aucun signe pendant tout le recalcul,
+  // et on croyait les filtres sans effet (constaté client, 08/12/2026).
+  const {
+    data: ecartsData,
+    currentData: ecartsCurrent,
+    isFetching: ecartsFetching,
+    error: ecartsError,
+    refetch: refetchEcarts,
+  } = useGetEcartsBipageQuery(
+    {
+      entrepriseId: selectedEntreprise,
+      groupBy,
+      seuil,
+      perimetre,
+      ordre,
+      anomalie,
+      narts: groupBy === "narts" ? nartsListe : "",
+      zone,
+      type,
+      nart: searchNart,
+      gencod: searchGencod,
+      marque,
+      groupe: groupeFiltre,
+      gisement: gisementFiltre,
+      // Sous-filtre du regroupement : l'écran affiche ce que le PDF sortira.
+      valeurs: valeursParam,
+    },
+    {
+      // En « Liste de NART », pas de calcul tant que rien n'est saisi.
+      skip:
+        !selectedEntreprise ||
+        !modeEcarts ||
+        (groupBy === "narts" && !nartsListe),
+      // Revenir sur une combinaison de filtres DÉJÀ visitée servait le cache
+      // sans recalcul : les dépôts et corrections survenus entre-temps
+      // restaient invisibles jusqu'au rechargement de la page. On recalcule à
+      // chaque changement d'arguments — le cache sert d'affichage immédiat
+      // pendant que le serveur rafraîchit.
+      refetchOnMountOrArgChange: true,
+    },
+  );
+  const [setEcartQteZone] = useSetEcartQteZoneMutation();
+  const [purgerCorrections, { isLoading: purgeEnCours }] =
+    usePurgerCorrectionsEcartsMutation();
+
+  // EXCLUSIONS mémorisées : hydratation depuis l'inventaire (et à chaque
+  // changement de société), enregistrement à la sortie du champ / au clic sur
+  // la case. L'invalidation « ECARTS » de la mutation recalcule la feuille.
+  const { data: exclusionsData } = useGetEcartsExclusionsQuery(
+    { entrepriseId: selectedEntreprise },
+    { skip: !selectedEntreprise },
+  );
+  const [setEcartsExclusions] = useSetEcartsExclusionsMutation();
+  useEffect(() => {
+    setExclusInput((exclusionsData?.narts || []).join(", "));
+    setExclusActif(!!exclusionsData?.actif);
+  }, [exclusionsData]);
+  const enregistrerExclusions = async (actif, narts) => {
+    if (!selectedEntreprise) return;
+    try {
+      await setEcartsExclusions({
+        entrepriseId: selectedEntreprise,
+        narts,
+        actif,
+      }).unwrap();
+    } catch (e) {
+      alert(e?.data?.message || "Enregistrement des exclusions impossible");
+    }
+  };
+
+  // Attributs artplus de la société : conditionne les options « Regrouper
+  // par » (groupe / famille / sous-famille artplus). Tout à false sans
+  // artplus.dbf — seules famille (NART) et fournisseur restent proposées.
+  const { data: artplusDispo } = useGetArtplusGroupesQuery(selectedEntreprise, {
+    skip: !selectedEntreprise,
+  });
+  // Valeurs des filtres « par fiche article » (groupes + gisements du fichier
+  // articles) : chargées dès que le panneau Réglages est OUVERT ou que le
+  // mode écarts est actif — ⚠️ pas seulement en mode écarts : les réglages
+  // servent aussi aux exports PDF/Excel sans passer par « Calcul des
+  // écarts » (constaté en prod le 13/12/2026 : dropdowns vides, seuls
+  // « Tous les groupes / gisements » affichés). Cache 10 min.
+  const { data: filtresArticles } = useGetFiltresArticlesEcartsQuery(
+    selectedEntreprise,
+    { skip: !selectedEntreprise || !(modeEcarts || reglagesOuverts) },
+  );
+  useEffect(() => {
+    // Changement de société : un regroupement artplus qui n'existe plus
+    // retombe sur la famille NART plutôt que de produire une erreur 400.
+    if (!groupBy.startsWith("ap_") || !artplusDispo) return;
+    // (suite de l'effet artplus ci-dessous)
+    const ok = {
+      ap_groupe: artplusDispo.groupe,
+      ap_famille: artplusDispo.famille,
+      ap_sousfamille: artplusDispo.sousFamille,
+    }[groupBy];
+    if (!ok) setGroupBy("famille");
+  }, [artplusDispo, groupBy]);
+
   const [updateBipage] = useUpdateBipageMutation();
   const [ajouterLigne, { isLoading: ajoutEnCours }] =
     useAjouterLigneBipageMutation();
@@ -616,12 +877,12 @@ const AdminBipagesScreen = () => {
     useAjouterLignesBipageMutation();
   const [setVerificationZone, { isLoading: verifEnCours }] =
     useSetVerificationZoneMutation();
+  const [setStockFige, { isLoading: figeEnCours }] = useSetStockFigeMutation();
 
-  // ── Intégration Stock XL : dépôt cible (S1..S5) par emplacement. ──
-  const DEPOTS = ["S1", "S2", "S3", "S4", "S5"];
-  const [mapDepots, setMapDepots] = useState({});
   // Noms des entrepôts (fiche société, onglet Entrepôts) : affichés PARTOUT à
   // la place des codes bruts S1..S5 — « MECALAC » plutôt que « S3 ».
+  // (Le MAPPING emplacement → dépôt et la génération des .dat ont suivi
+  // l'Intégration Stock XL sur l'écran Danger, 16/12/2026.)
   const nomsEntrepots = data?.nomsEntrepots || {};
   const nomDepot = (d) => {
     const nom = String(nomsEntrepots[d] || "").trim();
@@ -634,50 +895,40 @@ const AdminBipagesScreen = () => {
     if (/^S[1-5]$/.test(up)) return nomDepot(up);
     return t || "Sans emplacement";
   };
-  // La barre Intégration liste les EMPLACEMENTS DE LA SOCIÉTÉ — ceux du
-  // DICTIONNAIRE DES RAYONS, renvoyés par le serveur dans `types`, plus ceux
-  // réellement présents dans les lignes. Ce ne sont PAS les dépôts S1..S5 de
-  // la fiche article : ceux-là sont la CIBLE du mapping (la colonne de droite),
-  // pas la liste des zones. Les lister à gauche laissait croire que « S3 » était
-  // un emplacement de rangement, et masquait les vrais types (RESERVE, QUAI…).
-  // MAGASIN et DOCK restent proposés même absents du dictionnaire : ils ont un
-  // dépôt par défaut (S1 / S2) et un emplacement sans ligne ne produit
-  // simplement aucun fichier.
-  const typesIntegration = useMemo(() => {
-    const vus = new Set();
-    const liste = [];
-    for (const t of [...(data?.types || []), "MAGASIN", "DOCK"]) {
-      const up = String(t || "").trim().toUpperCase();
-      if (!up || vus.has(up)) continue;
-      vus.add(up);
-      liste.push(t);
-    }
-    return liste;
-  }, [data]);
-  // Défauts métier : MAGASIN → S1, DOCK → S2, et un emplacement spécial
-  // S3/S4/S5 (zones importées par proforma) part dans SON dépôt.
-  const depotPour = (t) => {
-    if (mapDepots[t]) return mapDepots[t];
-    const up = String(t).toUpperCase();
-    if (up === "DOCK") return "S2";
-    if (DEPOTS.includes(up)) return up;
-    return "S1";
-  };
-  const genererIntegration = () => {
-    // Le mapping envoyé couvre TOUS les emplacements affichés (même sans
-    // ligne : sans effet côté serveur, mais les choix de l'utilisateur
-    // partent toujours).
-    const mapping = typesIntegration
-      .map((t) => `${(t || "SANS_EMPLACEMENT").toUpperCase()}:${depotPour(t)}`)
-      .join(",");
-    window.open(
-      `/api/bipages/${selectedEntreprise}/integration-dat?mapping=${encodeURIComponent(mapping)}`,
-      "_blank",
-    );
-  };
 
-  // (Le stock figé — figer / défiger / reprendre la photo — a suivi la
-  // feuille d'écarts sur l'écran Danger, composant FeuilleEcartsInventaire.)
+  // Figer / défiger / reprendre le stock (photo de la base article pour les
+  // écarts). Depuis le 16/11/2026, défiger CONSERVE la photo : on repasse au
+  // stock live, et « Reprendre » réactive la photo telle quelle (figer reprend
+  // toujours une photo NEUVE). Un `at` non nul avec `actif: false` = photo
+  // conservée disponible.
+  const stockFige = data?.session?.stockFige;
+  const datePhotoFige = stockFige?.at
+    ? new Date(stockFige.at).toLocaleString("fr-FR", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
+    : "";
+  const changerStockFige = async (mode) => {
+    const confirmations = {
+      figer: stockFige?.at
+        ? `Figer le stock (NOUVELLE photo) ?\n\nLe stock de TOUS les articles est photographié maintenant et REMPLACE la photo du ${datePhotoFige}. La feuille d'écarts comparera les comptages à cette nouvelle photo.`
+        : "Figer le stock ?\n\nLe stock de TOUS les articles est photographié maintenant : la feuille d'écarts comparera les comptages à cette photo, même si des ventes ou réceptions modifient le stock réel pendant l'inventaire.",
+      defiger:
+        "Défiger le stock ?\n\nLa feuille d'écarts repart du stock réel (live). La photo est CONSERVÉE : « Reprendre le stock figé » la réactivera telle quelle, et « Figer » en prendra une nouvelle.",
+      reprendre: `Reprendre le stock figé ?\n\nLa feuille d'écarts comparera de nouveau les comptages à la photo conservée du ${datePhotoFige} (aucune nouvelle photo n'est prise).`,
+    };
+    // eslint-disable-next-line no-alert
+    if (!window.confirm(confirmations[mode])) return;
+    try {
+      const res = await setStockFige({
+        entrepriseId: selectedEntreprise,
+        mode,
+      }).unwrap();
+      setMsg(res?.message || "État du stock figé mis à jour.");
+    } catch (e) {
+      alert(e?.data?.message || "Échec du changement d'état du stock figé");
+    }
+  };
 
   const [lignes, setLignes] = useState([]);
   useEffect(() => {
@@ -1103,6 +1354,212 @@ const AdminBipagesScreen = () => {
     }
   };
 
+  // Les RÉGLAGES COURANTS de la feuille d'écarts, en paramètres d'URL —
+  // partagés entre les exports, le chargement des valeurs du sous-filtre et
+  // rien d'autre (le mode écran passe par RTK Query).
+  const construireParamsEcarts = () => {
+    const params = new URLSearchParams();
+    params.set("groupBy", groupBy);
+    params.set("perimetre", perimetre);
+    params.set("ordre", ordre);
+    if (anomalie) params.set("anomalie", anomalie);
+    if (groupBy === "narts") params.set("narts", nartsListe);
+    // L'export suit la SAISIE du champ seuil (ce que l'utilisateur voit
+    // dans le champ) : le débounce (500 ms) peut ne pas encore avoir
+    // appliqué la dernière frappe au moment du clic — champ vidé compris.
+    const seuilExport = seuilInput.trim();
+    if (seuilExport) params.set("seuil", seuilExport);
+    // Les filtres de l'écran cadrent le document : on exporte ce qu'on voit.
+    if (zone) params.set("zone", zone);
+    if (type) params.set("type", type);
+    // Recherches SAISIES (pas les valeurs débouncées) : même règle que le
+    // seuil, le clic peut précéder l'application de la dernière frappe.
+    if (searchNartInput.trim()) params.set("nart", searchNartInput.trim());
+    if (searchGencodInput.trim())
+      params.set("gencod", searchGencodInput.trim());
+    if (marque) params.set("marque", marque);
+    // Filtres « par fiche article » (groupe / gisement Stock XL).
+    if (groupeFiltre) params.set("groupe", groupeFiltre);
+    if (gisementFiltre) params.set("gisement", gisementFiltre);
+    return params;
+  };
+
+  // Télécharge la réponse d'un export (nom du Content-Disposition en priorité).
+  const telechargerReponse = async (res, nomDefaut) => {
+    if (!res.ok) {
+      let m = `Génération échouée (${res.status})`;
+      try {
+        const j = await res.json();
+        if (j?.message) m = j.message;
+      } catch {
+        /* réponse non JSON */
+      }
+      throw new Error(m);
+    }
+    const blob = await res.blob();
+    let filename = nomDefaut;
+    const cd = res.headers.get("Content-Disposition");
+    if (cd) {
+      const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^"\n;]+)"?/i);
+      if (m && m[1]) filename = decodeURIComponent(m[1]);
+    }
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(href);
+  };
+
+  // Feuille d'écarts (format = "pdf" | "xlsx" | "xlsx-brut"). PDF et Excel :
+  // même document que « Inventaire proforma » (même générateur serveur, seule
+  // la source du comptage change). "xlsx-brut" : les mêmes articles à plat,
+  // une ligne par gisement, sans fusion — triable par autofiltre dans Excel.
+  const exporterEcarts = async (format) => {
+    if (!selectedEntreprise) return;
+    // Regroupement « Liste de NART » : rien à générer sans saisie.
+    if (groupBy === "narts" && !nartsListe) {
+      setMsg("Liste de NART : saisissez au moins un NART avant de générer.");
+      return;
+    }
+    // Sous-filtre chargé mais tout décoché : rien à exporter, le dire.
+    if (valeursDispo && valeursSel && valeursSel.size === 0) {
+      setMsg("Sous-filtre : cochez au moins une valeur à exporter.");
+      return;
+    }
+    setEcartsLoading(format);
+    try {
+      const params = construireParamsEcarts();
+      params.set("format", format);
+      if (valeursParam) params.set("valeurs", valeursParam);
+      const url = `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`;
+      const res = await fetch(url, { credentials: "include" });
+      await telechargerReponse(
+        res,
+        format === "xlsx-brut"
+          ? "ecarts_brut.xlsx"
+          : format === "xlsx"
+            ? "ecarts.xlsx"
+            : "ecarts.pdf",
+      );
+    } catch (e) {
+      setMsg(e.message || "Génération impossible");
+    } finally {
+      setEcartsLoading("");
+    }
+  };
+
+  // PDF « ÉCARTS PAR FOURNISSEUR » (synthèse, 15/12/2026, demande client) :
+  // UNE LIGNE PAR FOURNISSEUR avec le TOTAL de ses écarts (nb d'articles,
+  // quantités ±, valeur XPF) — pas de détail article. Réglages FIGÉS voulus
+  // par le client : articles comptés, sans seuil, tous les écarts — les
+  // réglages et filtres de l'écran sont volontairement ignorés.
+  const exporterSyntheseFournisseurs = async () => {
+    if (!selectedEntreprise) return;
+    setEcartsLoading("pdf-synthese");
+    try {
+      const res = await fetch(
+        `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?groupBy=fournisseur&format=pdf-synthese&perimetre=comptes`,
+        { credentials: "include" },
+      );
+      await telechargerReponse(res, "ecarts_synthese_fournisseurs.pdf");
+    } catch (e) {
+      setMsg(e.message || "Génération impossible");
+    } finally {
+      setEcartsLoading("");
+    }
+  };
+
+  // Charge (ou recharge) les VALEURS du regroupement courant pour le
+  // sous-filtre — mêmes réglages que la feuille : la liste reflète ce que
+  // l'export contiendrait sans sous-filtre.
+  const chargerValeurs = async () => {
+    if (!selectedEntreprise || groupBy === "narts") return;
+    setValeursLoading(true);
+    try {
+      const params = construireParamsEcarts();
+      params.set("format", "valeurs");
+      const res = await fetch(
+        `${BASE_URL}/api/bipages/${selectedEntreprise}/ecarts?${params.toString()}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        let m = `Chargement impossible (${res.status})`;
+        try {
+          const j = await res.json();
+          if (j?.message) m = j.message;
+        } catch {
+          /* réponse non JSON */
+        }
+        throw new Error(m);
+      }
+      const data = await res.json();
+      setValeursDispo(data);
+      // Tout coché par défaut : l'utilisateur DÉCOCHE ce qu'il ne veut pas.
+      setValeursSel(new Set((data.valeurs || []).map((v) => String(v.cle))));
+    } catch (e) {
+      setMsg(e.message || "Chargement des valeurs impossible");
+    } finally {
+      setValeursLoading(false);
+    }
+  };
+
+  // Correction d'une quantité PAR LIGNE BIPÉE depuis le mode écarts
+  // (12/12/2026, feuille sans fusion) : chaque sous-ligne EST une LigneBipage
+  // — `ligneId` cible la ligne précise, la valeur saisie remplace SA quantité,
+  // avec la traçabilité d'une correction. Le refetch (invalidation « Bipage »)
+  // recale la feuille.
+  const corrigerQteZone = async (row, z, valeur) => {
+    const qte = Number(String(valeur ?? "").replace(",", "."));
+    if (!Number.isFinite(qte) || qte === Number(z.qte)) return;
+    try {
+      await setEcartQteZone({
+        entrepriseId: selectedEntreprise,
+        cle: row.cle,
+        zoneCode: z.code,
+        zoneType: z.type || "",
+        ligneId: z.ligneId || "",
+        qte,
+      }).unwrap();
+      setMsg(
+        `${row.nart} — gisement ${z.code}${z.type ? ` (${z.type})` : ""} : quantité corrigée à ${qte}.`,
+      );
+    } catch (e) {
+      alert(e?.data?.message || "Correction impossible");
+    }
+  };
+
+  // Purge de l'affichage « corrigé » : les lignes corrigées (gardées visibles
+  // même sous le seuil) redeviennent soumises aux filtres normaux. La trace de
+  // correction (repère crayon du mode lignes, valeurs d'origine) est conservée.
+  const purgerAffichageCorrections = async () => {
+    if (
+      !window.confirm(
+        "Purger l'affichage des corrections ?\n\nLes lignes corrigées ne seront plus forcées sur la feuille : celles repassées sous le seuil disparaîtront. La trace des corrections (mode lignes, valeurs d'origine) est conservée.",
+      )
+    )
+      return;
+    try {
+      const r = await purgerCorrections({
+        entrepriseId: selectedEntreprise,
+        zone,
+        type,
+        nart: searchNart,
+        gencod: searchGencod,
+        marque,
+      }).unwrap();
+      setMsg(
+        r.purgees
+          ? `${r.purgees} correction(s) purgée(s) de la feuille d'écarts.`
+          : "Aucune correction à purger avec ces filtres.",
+      );
+    } catch (e) {
+      alert(e?.data?.message || "Purge impossible");
+    }
+  };
+
   // Export CSV authentifié : fetch avec cookie (credentials) → blob → download.
   // (window.open ne transmet pas correctement la requête API et casse en dev.)
   const exportCsv = async () => {
@@ -1149,6 +1606,50 @@ const AdminBipagesScreen = () => {
   // « Recommencer la zone » (table rase du comptage d'une zone) : DÉPLACÉ vers
   // l'écran « Danger » (/admin/danger, super-admin seulement, 07/12/2026) —
   // la route serveur est gardée par le middleware superAdmin.
+
+  // Résumé des réglages de la feuille d'écarts, affiché quand le panneau est
+  // replié : l'utilisateur sait ce que PDF/Excel vont produire sans l'ouvrir.
+  const resumeReglages = [
+    groupBy === "narts"
+      ? `liste de NART (${nartsListe ? nartsListe.split(",").length : 0})`
+      : {
+          famille: "par famille",
+          fournisseur: "par fournisseur",
+          ap_groupe: "par groupe (artplus)",
+          ap_famille: "par famille (artplus)",
+          ap_sousfamille: "par sous-famille (artplus)",
+        }[groupBy] || "par famille",
+    ordre === "nart" ? "tri NART" : "tri désignation",
+    anomalie === "excedent"
+      ? "écarts positifs seuls"
+      : anomalie === "manquant"
+        ? "écarts négatifs seuls"
+        : null,
+    seuilInput.trim() ? `seuil ${seuilInput.trim()} F` : null,
+    groupBy === "narts"
+      ? null
+      : perimetre === "stock"
+        ? "stock complet"
+        : perimetre === "nonbipes"
+          ? "non bipés"
+          : "articles comptés",
+    groupeFiltre ? `groupe ${groupeFiltre}` : null,
+    gisementFiltre ? `gisement ${gisementFiltre}` : null,
+    // Exclusion active : panneau replié, l'utilisateur doit savoir que des
+    // articles sont volontairement retirés du document.
+    exclusActif && exclusInput.trim()
+      ? `${exclusInput.split(/[\s,;]+/).filter((s) => s.trim()).length} NART exclu(s)`
+      : null,
+    // Sous-filtre du regroupement actif : le document ne portera que les
+    // valeurs cochées — à dire quand le panneau est replié.
+    valeursParam
+      ? `${valeursSel.size}/${(valeursDispo?.valeurs || []).length} ${
+          LIBELLES_SOUSFILTRE[groupBy] || "valeurs"
+        } coché(s)`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="admin-bipages inv-screen" ref={racineRef}>
@@ -1202,10 +1703,592 @@ const AdminBipagesScreen = () => {
         </div>
       ) : (
         <>
-          {/* La barre Feuille d'ecarts (reglages, exports PDF/Excel, stock fige,
-              mode Calcul des ecarts) a ete DEPLACEE vers l'ecran Danger le
-              16/12/2026 (demande client) : section Controle des ecarts en tete
-              de /admin/danger, composant FeuilleEcartsInventaire. */}
+          {/* Feuilles d'écarts — en tête d'écran (rétabli le 01/12/2026, le
+              passage en pied de page n'a pas convenu) : c'est la sortie qu'on
+              vient chercher ici en fin de comptage, et le bouton « Calcul des
+              écarts » pilote l'affichage du tableau en dessous. Réglages
+              identiques à l'écran Inventaire proforma, documents identiques. */}
+          <div className="ecarts-bar">
+            <span className="ecarts-titre">
+              <HiDocumentReport /> Feuille d'écarts
+            </span>
+
+            {/* Réglages repliables (Lot 3) : bouton + résumé des réglages
+                courants quand le panneau est fermé. `display: contents` sur
+                .ecarts-reglages — ouverts, les filtres se replacent dans le
+                flux de la barre exactement comme avant. */}
+            <button
+              type="button"
+              className={`btn-secondary ecarts-toggle ${reglagesOuverts ? "on" : ""}`}
+              onClick={() => setReglagesOuverts((v) => !v)}
+              aria-expanded={reglagesOuverts}
+              title={
+                reglagesOuverts
+                  ? "Masquer les réglages du document"
+                  : "Régler le document : regroupement, tri, sens des écarts, seuil, périmètre"
+              }
+            >
+              <HiAdjustments /> Réglages{" "}
+              {reglagesOuverts ? <HiChevronUp /> : <HiChevronDown />}
+            </button>
+            {!reglagesOuverts && (
+              <span className="ecarts-resume" title="Réglages courants du document">
+                {resumeReglages}
+              </span>
+            )}
+
+            {reglagesOuverts && (
+            <div className="ecarts-reglages">
+            <label>
+              Regrouper par
+              <select
+                className="filter-select"
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value)}
+              >
+                <option value="famille">Famille (2 1ers car. NART)</option>
+                <option value="fournisseur">Fournisseur</option>
+                {artplusDispo?.groupe && (
+                  <option value="ap_groupe">Groupe (artplus)</option>
+                )}
+                {artplusDispo?.famille && (
+                  <option value="ap_famille">Famille (artplus)</option>
+                )}
+                {artplusDispo?.sousFamille && (
+                  <option value="ap_sousfamille">Sous-famille (artplus)</option>
+                )}
+                <option value="narts">Liste de NART</option>
+              </select>
+            </label>
+
+            {/* Liste de NART : la feuille ne porte QUE les NART saisis ici —
+                la liste remplace le périmètre (un NART jamais bipé sort avec
+                une quantité 0 et tout son stock en écart négatif). */}
+            {groupBy === "narts" && (
+              <label className="ecarts-narts">
+                Liste de NART
+                {nartsListe
+                  ? ` (${nartsListe.split(",").length})`
+                  : ""}
+                <textarea
+                  className="ecarts-narts-saisie"
+                  value={nartsInput}
+                  onChange={(e) => setNartsInput(e.target.value)}
+                  placeholder={"Un NART par ligne,\nou virgule / espace"}
+                  rows={2}
+                  spellCheck={false}
+                  title="La feuille ne portera QUE ces NART : un NART jamais bipé sort avec une quantité 0 et tout son stock en écart négatif. Séparateurs acceptés : retour à la ligne, virgule, point-virgule, espace."
+                />
+              </label>
+            )}
+
+            {/* SOUS-FILTRE DU REGROUPEMENT (15/12/2026, demande client) :
+                cocher LES valeurs du regroupement à exporter (5 fournisseurs
+                sur 40…). La liste se charge à la demande — c'est le même
+                calcul que la feuille, inutile de le payer à chaque réglage.
+                S'applique à l'écran (Calcul des écarts) ET aux exports. */}
+            {groupBy !== "narts" && (
+              <div className="ecarts-sousfiltre">
+                <div className="ecarts-sousfiltre-tete">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={chargerValeurs}
+                    disabled={valeursLoading || !selectedEntreprise}
+                    title="Calcule la feuille avec les réglages courants et liste ses valeurs : cochez ensuite celles à garder dans l'export"
+                  >
+                    {valeursLoading
+                      ? "Calcul…"
+                      : valeursDispo
+                        ? "Recharger la liste"
+                        : `Choisir les ${
+                            LIBELLES_SOUSFILTRE[groupBy] || "valeurs"
+                          } à exporter…`}
+                  </button>
+                  {valeursDispo && (
+                    <>
+                      <span className="ecarts-sousfiltre-compte">
+                        {valeursSel?.size || 0}/
+                        {(valeursDispo.valeurs || []).length} coché(s)
+                      </span>
+                      {/* « tout / aucun » agissent sur les lignes AFFICHÉES :
+                          chercher « DEWALT » puis « tout » coche les DEWALT. */}
+                      <button
+                        type="button"
+                        className="ecarts-sousfiltre-action"
+                        title="Cocher toutes les lignes affichées"
+                        onClick={() =>
+                          setValeursSel(
+                            (prec) =>
+                              new Set([
+                                ...(prec || []),
+                                ...valeursVisibles.map((v) => String(v.cle)),
+                              ]),
+                          )
+                        }
+                      >
+                        tout cocher
+                      </button>
+                      <button
+                        type="button"
+                        className="ecarts-sousfiltre-action"
+                        title="Décocher toutes les lignes affichées"
+                        onClick={() =>
+                          setValeursSel((prec) => {
+                            const suivant = new Set(prec);
+                            for (const v of valeursVisibles)
+                              suivant.delete(String(v.cle));
+                            return suivant;
+                          })
+                        }
+                      >
+                        tout décocher
+                      </button>
+                    </>
+                  )}
+                </div>
+                {valeursDispo && (valeursDispo.valeurs || []).length > 0 && (
+                  <input
+                    type="text"
+                    className="ecarts-sousfiltre-recherche"
+                    placeholder="Filtrer la liste (code ou nom)…"
+                    value={valeursRecherche}
+                    onChange={(e) => setValeursRecherche(e.target.value)}
+                    spellCheck={false}
+                  />
+                )}
+                {valeursDispo &&
+                  ((valeursDispo.valeurs || []).length ? (
+                    valeursVisibles.length ? (
+                      <div className="ecarts-sousfiltre-liste">
+                        {valeursVisibles.map((v) => {
+                          const cle = String(v.cle);
+                          const coche = !!valeursSel?.has(cle);
+                          return (
+                            <label
+                              key={cle}
+                              className={`ecarts-sousfiltre-ligne ${
+                                coche ? "on" : ""
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={coche}
+                                onChange={() =>
+                                  setValeursSel((prec) => {
+                                    const suivant = new Set(prec);
+                                    if (suivant.has(cle)) suivant.delete(cle);
+                                    else suivant.add(cle);
+                                    return suivant;
+                                  })
+                                }
+                              />
+                              <b>{cle}</b>
+                              <span>{v.nom || "—"}</span>
+                              <em>
+                                {v.nbArticles} art.
+                              </em>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="ecarts-sousfiltre-vide">
+                        Aucune valeur ne correspond à « {valeursRecherche} ».
+                      </p>
+                    )
+                  ) : (
+                    <p className="ecarts-sousfiltre-vide">
+                      Aucun écart avec ces réglages.
+                    </p>
+                  ))}
+              </div>
+            )}
+
+            <label>
+              Trier par
+              <select
+                className="filter-select"
+                value={ordre}
+                onChange={(e) => setOrdre(e.target.value)}
+                title="Ordre des articles À L'INTÉRIEUR de chaque groupe, à l'écran comme sur le document"
+              >
+                <option value="nart">NART</option>
+                <option value="design">Désignation (A→Z)</option>
+              </select>
+            </label>
+
+            {/* Sens de l'écart (demande client du 01/12/2026) : Tous /
+                Positifs / Négatifs, RIEN D'AUTRE — les entrées multi-zones et
+                articles inconnus ont été retirées du menu à la demande
+                explicite du client (le serveur accepte toujours ces valeurs,
+                seul le menu les propose plus). Se COMBINE au seuil : le
+                serveur applique le seuil puis le sens. S'applique à l'écran
+                (mode « Calcul des écarts ») ET au PDF/Excel. */}
+            <label>
+              Écarts
+              <select
+                className="filter-select"
+                value={anomalie}
+                onChange={(e) => setAnomalie(e.target.value)}
+                title="Ne garder que les écarts positifs (excédents) ou négatifs (manquants), en combinaison avec le seuil — à l'écran comme sur le document imprimé"
+              >
+                <option value="">Tous</option>
+                <option value="excedent">Positifs (diff &gt; 0)</option>
+                <option value="manquant">Négatifs (diff &lt; 0)</option>
+              </select>
+            </label>
+
+            <label>
+              Seuil écart (XPF)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="ecarts-seuil"
+                value={seuilInput}
+                onChange={(e) => setSeuilInput(e.target.value)}
+                onBlur={() => setSeuil(seuilInput.trim())}
+                placeholder="0"
+                title="Les articles dont l'écart en valeur absolue est inférieur ou égal au seuil sont exclus du document. La feuille se recalcule une demi-seconde après la saisie."
+              />
+            </label>
+
+            <label>
+              <span className="ecarts-label-aide">
+                Périmètre
+                <span className="ecarts-aide">
+                  <button
+                    type="button"
+                    className="ecarts-aide-btn"
+                    onClick={(e) => {
+                      // Le bouton vit dans un <label> : sans ça, le clic
+                      // déclencherait aussi l'ouverture du <select> associé.
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAidePerimetre((o) => !o);
+                    }}
+                    aria-expanded={aidePerimetre}
+                    aria-label="À quoi sert le périmètre ?"
+                    title="À quoi sert le périmètre ?"
+                  >
+                    <HiInformationCircle />
+                  </button>
+                  {aidePerimetre && (
+                    <div
+                      className="ecarts-aide-bulle"
+                      role="tooltip"
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <b>Quels articles entrent dans le document ?</b>
+                      <p>
+                        <b>Articles comptés</b> — seulement ceux qui ont été
+                        bipés. Un article en stock que personne n'a compté
+                        n'apparaît pas.
+                      </p>
+                      <p>
+                        <b>Stock complet</b> — les articles comptés <i>plus</i>{" "}
+                        tous ceux dont l'ERP dit qu'il reste du stock. Ceux qui
+                        n'ont jamais été comptés sortent avec une quantité de 0
+                        et un écart négatif égal à tout leur stock.
+                      </p>
+                      <p>
+                        <b>Non bipés</b> — UNIQUEMENT les articles à stock
+                        jamais comptés sur l'inventaire (le complément de
+                        « Articles comptés ») : la liste de ce qui reste à
+                        faire, ou de ce qui a disparu.
+                      </p>
+                      <p className="ecarts-aide-regle">
+                        <b>Pendant l'inventaire</b>, gardez « Articles comptés » :
+                        les rayons pas encore faits rempliraient le document
+                        d'écarts négatifs qui ne veulent rien dire.{" "}
+                        <b>Une fois tous les rayons comptés</b>, passez à « Stock
+                        complet » : ce qui ressort à 0 a été oublié, ou a
+                        réellement disparu.
+                      </p>
+                    </div>
+                  )}
+                </span>
+              </span>
+              <select
+                className="filter-select"
+                value={perimetre}
+                onChange={(e) => setPerimetre(e.target.value)}
+                // En « Liste de NART » la liste saisie EST le périmètre.
+                disabled={groupBy === "narts"}
+                title={
+                  groupBy === "narts"
+                    ? "Sans effet en « Liste de NART » : la liste saisie est le périmètre de la feuille."
+                    : undefined
+                }
+              >
+                <option value="comptes">Articles comptés</option>
+                <option value="stock">Stock complet</option>
+                {/* NON BIPÉS (13/12/2026, demande client) : le complément
+                    exact — uniquement les articles à stock jamais comptés. */}
+                <option value="nonbipes">Non bipés</option>
+              </select>
+            </label>
+
+            {/* Filtres « par fiche article » Stock XL (13/12/2026, demande
+                client) : la feuille ne garde que les articles de CE groupe
+                (article.GROUPE) et/ou de CE gisement (GISM1 rayon ou GISM2
+                dock). Combinés au périmètre : « Non bipés » + un gisement =
+                ce qui manque dans un rayon. */}
+            <label>
+              Groupe (fiche article)
+              <select
+                className="filter-select"
+                value={groupeFiltre}
+                onChange={(e) => setGroupeFiltre(e.target.value)}
+                title="Ne garder que les articles de ce groupe (champ GROUPE de la fiche article Stock XL) — à l'écran comme sur le document imprimé"
+              >
+                <option value="">Tous les groupes</option>
+                {(filtresArticles?.groupes || []).map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.code} · {g.nb} art.
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Gisement (fiche article)
+              <select
+                className="filter-select"
+                value={gisementFiltre}
+                onChange={(e) => setGisementFiltre(e.target.value)}
+                title="Ne garder que les articles dont la fiche article Stock XL porte ce gisement (GISM1 rayon ou GISM2 dock) — à l'écran comme sur le document imprimé"
+              >
+                <option value="">Tous les gisements</option>
+                {(filtresArticles?.gisements || []).map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.code} · {g.nb} art.
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {/* EXCLUSIONS mémorisées (12/12/2026) : liste de NART enregistrée
+                sur l'inventaire (serveur, partagée entre utilisateurs) + case
+                « Exclure ». Cochée, ces articles ne sortent JAMAIS sur la
+                feuille — écran, PDF, Excel, Excel brut — même s'ils passent
+                tous les autres filtres. Décocher conserve la liste. */}
+            <label className="ecarts-narts ecarts-exclusions">
+              NART exclus
+              {(() => {
+                const n = exclusInput
+                  .split(/[\s,;]+/)
+                  .filter((s) => s.trim()).length;
+                return n ? ` (${n})` : "";
+              })()}
+              <textarea
+                className="ecarts-narts-saisie"
+                value={exclusInput}
+                onChange={(e) => setExclusInput(e.target.value)}
+                onBlur={() => enregistrerExclusions(exclusActif, exclusInput)}
+                placeholder={"NART à exclure,\nvirgule / espace / ligne"}
+                rows={2}
+                spellCheck={false}
+                title="Liste mémorisée sur l'inventaire (partagée entre utilisateurs, conservée au rechargement). Avec la case « Exclure ces NART » cochée, ces articles ne sortent jamais sur la feuille d'écarts — écran, PDF, Excel — même s'ils passent tous les autres filtres. Zéros de tête tolérés."
+              />
+            </label>
+            <label
+              className="ecarts-exclure-case"
+              title="Cochée : les NART de la liste sont retirés de la feuille d'écarts (écran ET documents), quels que soient les autres filtres. Décocher conserve la liste — pratique pour comparer avec/sans."
+            >
+              <input
+                type="checkbox"
+                checked={exclusActif}
+                onChange={(e) => {
+                  setExclusActif(e.target.checked);
+                  enregistrerExclusions(e.target.checked, exclusInput);
+                }}
+              />
+              Exclure ces NART
+            </label>
+            </div>
+            )}
+
+            <div className="ecarts-actions">
+              {/* Mode « Calcul des écarts » : la feuille s'affiche À L'ÉCRAN
+                  (mêmes groupes, mêmes filtres que le document), relisible et
+                  corrigible gisement par gisement avant d'imprimer. */}
+              <button
+                className={modeEcarts ? "btn-primary mode-ecarts-actif" : "btn-secondary"}
+                onClick={() => setModeEcarts((v) => !v)}
+                title={
+                  modeEcarts
+                    ? "Revenir au tableau des lignes bipées"
+                    : "Afficher la feuille d'écarts à l'écran, pour la relire et la corriger avant impression"
+                }
+              >
+                <HiTable />{" "}
+                {modeEcarts ? "Retour aux lignes" : "Calcul des écarts"}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("pdf")}
+                disabled={!!ecartsLoading}
+                title="Feuille d'écarts (PDF paysage)"
+              >
+                <HiDocumentReport />{" "}
+                {ecartsLoading === "pdf" ? "Génération…" : "PDF"}
+              </button>
+              {/* SYNTHÈSE PAR FOURNISSEUR (15/12/2026, demande client) : une
+                  ligne de TOTAUX par fournisseur, sans détail article —
+                  réglages figés (articles comptés, sans seuil), les réglages
+                  et filtres de l'écran sont volontairement ignorés. */}
+              <button
+                className="btn-primary"
+                onClick={exporterSyntheseFournisseurs}
+                disabled={!!ecartsLoading}
+                title="Synthèse PDF : une ligne par fournisseur avec le total de ses écarts (nb d'articles, quantités ±, valeur XPF). Réglages figés : articles comptés, sans seuil — indépendant des réglages et filtres de l'écran."
+              >
+                <HiDocumentReport />{" "}
+                {ecartsLoading === "pdf-synthese"
+                  ? "Génération…"
+                  : "PDF fournisseurs"}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("xlsx")}
+                disabled={!!ecartsLoading}
+                title="Feuille d'écarts (classeur Excel)"
+              >
+                <HiTable />{" "}
+                {ecartsLoading === "xlsx" ? "Génération…" : "Excel"}
+              </button>
+              {/* Excel BRUT (demande client du 09/12/2026) : les mêmes
+                  articles et filtres que la feuille, mais à plat — une ligne
+                  par ARTICLE (total de tous ses bipages, revu le
+                  15/12/2026), sans fusion, triable par
+                  autofiltre dans Excel. */}
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("xlsx-brut")}
+                disabled={!!ecartsLoading}
+                title="Classeur Excel à plat : UNE ligne par article, avec le total de tous ses bipages — sans colonnes de gisement ni cellule fusionnée, triable et filtrable dans Excel"
+              >
+                <HiTable />{" "}
+                {ecartsLoading === "xlsx-brut" ? "Génération…" : "Excel brut"}
+              </button>
+              {/* Recalcul MANUEL : les filtres recalculent déjà tout seuls, ce
+                  bouton sert quand les DONNÉES ont bougé (dépôt, correction)
+                  sans qu'aucun filtre n'ait changé. */}
+              {modeEcarts && (
+                <button
+                  type="button"
+                  className="btn-icon ecarts-recalculer"
+                  onClick={refetchEcarts}
+                  disabled={ecartsFetching}
+                  title="Recalculer la feuille maintenant (si des bipages ont été déposés ou corrigés depuis l'affichage)"
+                  aria-label="Recalculer la feuille d'écarts"
+                >
+                  <HiRefresh className={ecartsFetching ? "ecarts-spin" : ""} />
+                </button>
+              )}
+              {/* Les lignes corrigées restent affichées même sous le seuil
+                  (repère C) ; ce bouton lève ce forçage — portée = les filtres
+                  courants de l'écran. La trace de correction est conservée. */}
+              {modeEcarts && (
+                <button
+                  className="btn-secondary"
+                  onClick={purgerAffichageCorrections}
+                  disabled={purgeEnCours}
+                  title="Les lignes corrigées (repère C) ne seront plus forcées sur la feuille : celles sous le seuil disparaîtront. La trace des corrections est conservée (mode lignes)."
+                >
+                  <HiTrash />{" "}
+                  {purgeEnCours ? "Purge…" : "Purger les corrections"}
+                </button>
+              )}
+              {/* Stock figé : la feuille d'écarts compare à la PHOTO du stock
+                  prise au gel (colonne STOCK FIGÉ + colonne STOCK LIVE
+                  indicative), pas au stock réel qui bouge pendant
+                  l'inventaire. Défiger CONSERVE la photo (retour au live) ;
+                  « Reprendre » la réactive telle quelle ; « Figer » prend
+                  toujours une photo neuve.
+                  Groupe ANCRÉ À DROITE de la rangée d'actions : les boutons
+                  conditionnels (Recalculer, Purger) qui apparaissent en mode
+                  écarts ne le font plus bouger. */}
+              <span className="ecarts-fige-groupe">
+              {stockFige?.actif ? (
+                <button
+                  className="btn-danger"
+                  onClick={() => changerStockFige("defiger")}
+                  disabled={figeEnCours}
+                  title="Défiger : les écarts repartent du stock réel (live). La photo est conservée et pourra être reprise."
+                >
+                  {figeEnCours ? "En cours…" : "Défiger"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => changerStockFige("figer")}
+                    disabled={figeEnCours}
+                    title={
+                      stockFige?.at
+                        ? "Figer : prend une NOUVELLE photo du stock actuel (remplace la photo conservée)"
+                        : "Figer : photographie le stock actuel, les écarts compareront à cette photo"
+                    }
+                  >
+                    {figeEnCours
+                      ? "En cours…"
+                      : stockFige?.at
+                        ? "Figer (nouvelle photo)"
+                        : "Figer le stock"}
+                  </button>
+                  {stockFige?.at && (
+                    <button
+                      className="btn-secondary"
+                      onClick={() => changerStockFige("reprendre")}
+                      disabled={figeEnCours}
+                      title={`Reprendre : les écarts comparent de nouveau à la photo conservée du ${datePhotoFige} (aucune nouvelle photo)`}
+                    >
+                      {figeEnCours
+                        ? "En cours…"
+                        : `Reprendre la photo (${datePhotoFige})`}
+                    </button>
+                  )}
+                </>
+              )}
+              {stockFige?.at && (
+                <span
+                  className="ecarts-fige-info"
+                  title={
+                    stockFige.actif
+                      ? "Tout le catalogue est couvert par la photo : les articles sans stock au moment du gel y valent 0. Les documents d'écarts portent aussi le stock live, à titre indicatif."
+                      : "Photo conservée mais NON utilisée : les écarts comparent au stock réel (live). « Reprendre le stock figé » la réactive."
+                  }
+                >
+                  Photo du {datePhotoFige}
+                  {stockFige.actif ? "" : " (conservée, écarts sur le stock live)"}
+                  {" — "}
+                  {stockFige.nbCatalogue
+                    ? `${new Intl.NumberFormat("fr-FR").format(stockFige.nbCatalogue)} articles couverts, dont ${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} en stock`
+                    : `${new Intl.NumberFormat("fr-FR").format(stockFige.nbArticles)} articles en stock photographiés`}
+                </span>
+              )}
+              </span>
+            </div>
+
+            <span className="ecarts-hint">
+              Les filtres ci-dessous cadrent aussi le document.
+              <AideBulle titre="Quels filtres s'appliquent au document ?">
+                <p>
+                  Emplacement, zone, provenance et recherche cadrent la feuille
+                  d'écarts (écran, PDF, Excel et Excel brut) en plus de la
+                  liste des lignes.
+                </p>
+                <p>
+                  Exception : le filtre « Vérif. » ne joue que sur la liste des
+                  lignes et l'export CSV — la feuille d'écarts couvre toujours
+                  les zones vérifiées.
+                </p>
+              </AideBulle>
+            </span>
+          </div>
 
           <div className="bipages-toolbar">
             <select
@@ -1349,9 +2432,14 @@ const AdminBipagesScreen = () => {
             </div>
 
             <span className="bipages-count">
-              {`${lignesAffichees.length} ligne${
-                lignesAffichees.length > 1 ? "s" : ""
-              }${isFetching ? " …" : ""}`}
+              {modeEcarts
+                ? `${(ecartsData?.groupes || []).reduce(
+                    (s, g) => s + g.rows.length,
+                    0,
+                  )} article(s) en écart${ecartsFetching ? " …" : ""}`
+                : `${lignesAffichees.length} ligne${
+                    lignesAffichees.length > 1 ? "s" : ""
+                  }${isFetching ? " …" : ""}`}
             </span>
 
             {/* VÉRIFICATION CONTRÔLE de la zone filtrée. La paire (code,
@@ -1495,7 +2583,8 @@ const AdminBipagesScreen = () => {
 
           {/* LÉGENDE unique (couleurs partagées avec Danger / Doublons /
               Fiches), repliée par défaut : une ligne, pas un paragraphe. */}
-          <details className="legende-inv">
+          {!modeEcarts && (
+            <details className="legende-inv">
               <summary>Légende des repères et provenances</summary>
               <div className="legende-inv-corps">
                 {Object.entries(PROVENANCE_META).map(([k, m]) => (
@@ -1531,6 +2620,7 @@ const AdminBipagesScreen = () => {
                 ))}
               </div>
             </details>
+          )}
 
           {/* L'intégration d'un comptage fait hors collecteur (Excel ou
               proforma) a déménagé dans « Progression inventaire » : on y
@@ -1542,7 +2632,7 @@ const AdminBipagesScreen = () => {
               08/12/2026) : les n° de proformas et fichiers Excel qui
               composent son comptage, visibles sans ouvrir la fenêtre
               d'import. */}
-          {zone && importsZoneFiltree.length > 0 && (
+          {!modeEcarts && zone && importsZoneFiltree.length > 0 && (
             <div className="bipages-imports-zone">
               <HiDocumentText aria-hidden="true" />
               <span>
@@ -1570,7 +2660,7 @@ const AdminBipagesScreen = () => {
           {/* Le serveur plafonne à 5 000 lignes par réponse : au-delà, la fin
               de l'inventaire était masquée EN SILENCE. On le dit, avec la
               parade (filtrer resserre la fenêtre sous le plafond). */}
-          {data?.tronque && (
+          {data?.tronque && !modeEcarts && (
             <div className="bipages-msg warn">
               <HiInformationCircle /> Affichage limité aux 5 000 premières
               lignes — l'inventaire en compte davantage. Filtrez par
@@ -1585,6 +2675,7 @@ const AdminBipagesScreen = () => {
               couple, que l'utilisateur ne saisit donc jamais. Quand le filtre
               n'est pas assez précis, on explique ce qu'il manque plutôt que
               d'afficher un bouton inerte. */}
+          {!modeEcarts && (
           <div className="ajout-bar">
             {peutAjouter ? (
               !ajoutOuvert && (
@@ -1618,8 +2709,9 @@ const AdminBipagesScreen = () => {
               </span>
             )}
           </div>
+          )}
 
-          {peutAjouter && ajoutOuvert && (
+          {!modeEcarts && peutAjouter && ajoutOuvert && (
             <div className="ajout-form">
               <div className="ajout-form-head">
                 <span className="ajout-cible">
@@ -1751,6 +2843,305 @@ const AdminBipagesScreen = () => {
             </div>
           )}
 
+          {modeEcarts ? (
+            /* ── Mode « Calcul des écarts » : la feuille à l'écran ──────────
+               Mêmes groupes, mêmes totaux et mêmes filtres que le PDF/Excel.
+               Sous chaque article : ses gisements bipés avec la quantité de
+               chacun — modifiable (corrigée sur la ligne la plus récente du
+               gisement), pour ajuster la feuille AVANT de l'imprimer. */
+            <div className="admin-bipages-table-container">
+              {ecartsFetching && !ecartsData ? (
+                <div className="admin-loading inv-chargement">Calcul des écarts…</div>
+              ) : ecartsError && !ecartsData ? (
+                <div className="ecarts-vide">
+                  {ecartsError?.data?.message ||
+                    "Impossible de calculer les écarts."}
+                </div>
+              ) : (
+                (() => {
+                  const groupes = ecartsData?.groupes || [];
+                  const avecLive = !!ecartsData?.stockFige?.actif;
+                  const nbCols = avecLive ? 12 : 11;
+                  // La feuille affichée correspond-elle aux filtres COURANTS ?
+                  // RTK Query garde l'ancien résultat (`data`) pendant le
+                  // recalcul : on la laisse lisible mais GRISÉE sous un
+                  // bandeau, sinon on croit les filtres sans effet.
+                  const perimee = ecartsFetching && !ecartsCurrent;
+                  return (
+                    <>
+                      {perimee && (
+                        <div className="ecarts-bandeau-recalcul" role="status">
+                          <HiRefresh className="ecarts-spin" /> Recalcul avec
+                          les nouveaux filtres… la feuille ci-dessous est
+                          l'ANCIEN résultat.
+                        </div>
+                      )}
+                      {ecartsError && (
+                        <div className="ecarts-vide">
+                          {ecartsError?.data?.message ||
+                            "Impossible de recalculer les écarts — la feuille affichée est l'ancien résultat."}
+                        </div>
+                      )}
+                      <div
+                        className={`ecarts-feuille${perimee ? " ecarts-perime" : ""}`}
+                      >
+                        {/* LOADER superposé pendant TOUT recalcul (filtres
+                            modifiés, bouton Recalculer, retour sur une
+                            combinaison déjà visitée) : il bloque aussi les
+                            clics — pas de correction sur une feuille en cours
+                            de rafraîchissement. */}
+                        {ecartsFetching && (
+                          <div
+                            className="ecarts-loader"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            <div className="ecarts-loader-contenu">
+                              <HiRefresh className="ecarts-spin" />
+                              <span>Recalcul des écarts…</span>
+                            </div>
+                          </div>
+                        )}
+                    <table className="admin-table ecarts-table">
+                      <thead>
+                        <tr>
+                          <th>NART</th>
+                          <th title="D = compté en plusieurs lignes (plusieurs zones, ou plusieurs fois dans le même rayon) · XX = quantité excédentaire (qté > stock) · C = corrigée (reste affichée même sous le seuil) · AJ = comprend un bipage d'ajout (zone complétée)">
+                            ATT
+                          </th>
+                          <th>Désignation</th>
+                          <th>Référence</th>
+                          <th>Gencode</th>
+                          <th>Fourn.</th>
+                          <th>Fournisseur</th>
+                          <th
+                            className="num-cell"
+                            title={
+                              avecLive
+                                ? "Photo du stock au gel — la RÉFÉRENCE du calcul d'écart"
+                                : "Stock théorique (ERP)"
+                            }
+                          >
+                            {avecLive ? "Stock figé" : "Stock"}
+                          </th>
+                          {avecLive && (
+                            <th
+                              className="num-cell"
+                              title="Stock réel actuel (continue de bouger avec les ventes) — indicatif, pas la référence du calcul"
+                            >
+                              Stock live
+                            </th>
+                          )}
+                          <th className="num-cell">Qté bipée</th>
+                          <th className="num-cell">Diff</th>
+                          <th className="num-cell">Diff (XPF)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groupes.length === 0 ? (
+                          <tr>
+                            <td colSpan={nbCols} className="no-data">
+                              {groupBy === "narts" && !nartsListe
+                                ? "Saisissez les NART à contrôler dans la barre « Feuille d'écarts » ci-dessus."
+                                : "Aucun article au-dessus du seuil avec ces filtres."}
+                            </td>
+                          </tr>
+                        ) : (
+                          <>
+                            {groupes.map((g) => (
+                              <React.Fragment key={g.key}>
+                                <tr className="ecart-groupe">
+                                  <td colSpan={nbCols}>
+                                    {ecartsData.groupLabel} {g.key}
+                                    {g.nom ? ` — ${g.nom}` : ""} ({g.rows.length})
+                                  </td>
+                                </tr>
+                                {g.rows.map((r, idx) => (
+                                  <React.Fragment key={r.cle || r.nart}>
+                                    <tr
+                                      className={`ecart-row ${
+                                        idx % 2 ? "pair" : ""
+                                      } ${r.nonTrouve ? "row-unknown" : ""} ${
+                                        r.corrige ? "row-modifiee" : ""
+                                      }`.trim()}
+                                    >
+                                      <td className="mono ecart-nart">
+                                        {r.nart}
+                                      </td>
+                                      <td className="ecart-att">
+                                        {r.att
+                                          ? r.att.split(" ").map((flag) => (
+                                              <span
+                                                key={flag}
+                                                className={
+                                                  flag === "C"
+                                                    ? "att-chip att-chip-corrige"
+                                                    : flag === "AJ"
+                                                      ? "att-chip att-chip-ajout"
+                                                      : "att-chip"
+                                                }
+                                                title={
+                                                  flag === "D"
+                                                    ? "Compté en plusieurs lignes (plusieurs zones, ou plusieurs fois dans le même rayon)"
+                                                    : flag === "C"
+                                                      ? `Corrigée${
+                                                          r.corrigeParNom
+                                                            ? ` par ${r.corrigeParNom}`
+                                                            : ""
+                                                        } — reste affichée même sous le seuil, jusqu'à « Purger les corrections »`
+                                                      : flag === "AJ"
+                                                        ? "Comprend un bipage d'AJOUT (zone complétée après un premier dépôt)"
+                                                        : "Quantité excédentaire (qté > stock)"
+                                                }
+                                              >
+                                                {flag}
+                                              </span>
+                                            ))
+                                          : ""}
+                                      </td>
+                                      <td className="desig-cell" title={r.design}>
+                                        {r.design}
+                                      </td>
+                                      <td>{r.refer}</td>
+                                      <td className="mono">{r.gencod}</td>
+                                      <td>{r.fourn}</td>
+                                      <td className="ecart-fournnom" title={r.fournNom}>
+                                        {r.fournNom}
+                                      </td>
+                                      <td className="num-cell">
+                                        {fmtQteE(r.stock)}
+                                      </td>
+                                      {avecLive && (
+                                        <td className="num-cell ecart-live">
+                                          {fmtQteE(r.stockLive)}
+                                        </td>
+                                      )}
+                                      <td className="num-cell col-qte">
+                                        {fmtQteE(r.qte)}
+                                      </td>
+                                      <td
+                                        className={`num-cell ${signeEcart(r.diff)}`}
+                                      >
+                                        {fmtQteE(r.diff)}
+                                      </td>
+                                      <td
+                                        className={`num-cell ${signeEcart(r.diffval)}`}
+                                      >
+                                        {fmtXpfE(r.diffval)}
+                                      </td>
+                                    </tr>
+                                    {(r.zonesBipees || []).map((z, zi) => (
+                                      <tr
+                                        key={
+                                          z.ligneId ||
+                                          `${r.cle}|${z.code}|${z.type}|${zi}`
+                                        }
+                                        className={`ecart-zone ${
+                                          z.corrige ? "row-modifiee" : ""
+                                        }`.trim()}
+                                      >
+                                        <td />
+                                        <td />
+                                        <td
+                                          className="ecart-zone-lib"
+                                          colSpan={avecLive ? 7 : 6}
+                                        >
+                                          ↳ Gisement <b>{z.code}</b>
+                                          {z.libelle ? (
+                                            <span
+                                              className="ecart-zone-rayon"
+                                              title="Libellé du rayon (dictionnaire des rayons)"
+                                            >
+                                              {" "}
+                                              — {z.libelle}
+                                            </span>
+                                          ) : null}
+                                          {z.type ? ` · ${z.type}` : ""}
+                                          {z.ligne ? (
+                                            <span
+                                              className="ecart-zone-ligne"
+                                              title="Position de l'article sur la fiche de contrôle bipage de cette zone"
+                                            >
+                                              {" "}
+                                              · ligne {z.ligne}
+                                              {z.lignesFiche
+                                                ? `/${z.lignesFiche}`
+                                                : ""}
+                                            </span>
+                                          ) : null}
+                                          {z.ajout && (
+                                            <span
+                                              className="ecart-zone-ajout"
+                                              title="Ce gisement comprend un bipage d'AJOUT (zone complétée après un premier dépôt)"
+                                            >
+                                              {" "}
+                                              ajout
+                                            </span>
+                                          )}
+                                          {z.corrige && (
+                                            <span
+                                              className="ecart-zone-corrigee"
+                                              title="Quantité corrigée dans ce gisement"
+                                            >
+                                              {" "}
+                                              corrigée
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="num-cell">
+                                          <input
+                                            key={`${z.ligneId || `${r.cle}|${z.code}|${z.type}|${zi}`}|${z.qte}`}
+                                            className="cell-input num ecart-zone-qte"
+                                            type="number"
+                                            step="any"
+                                            defaultValue={z.qte}
+                                            onBlur={(e) =>
+                                              corrigerQteZone(
+                                                r,
+                                                z,
+                                                e.target.value,
+                                              )
+                                            }
+                                            onKeyDown={onCellKeyDown}
+                                            title="Quantité de CETTE ligne de bipage — modifiable : la correction remplace la quantité de cette ligne, les autres lignes du rayon ne bougent pas"
+                                          />
+                                        </td>
+                                        <td colSpan={2} />
+                                      </tr>
+                                    ))}
+                                  </React.Fragment>
+                                ))}
+                                <tr className="ecart-soustotal">
+                                  <td colSpan={nbCols - 1}>
+                                    Sous-total {ecartsData.groupLabel} {g.key}
+                                  </td>
+                                  <td
+                                    className={`num-cell ${signeEcart(g.subtotal)}`}
+                                  >
+                                    {fmtXpfE(g.subtotal)}
+                                  </td>
+                                </tr>
+                              </React.Fragment>
+                            ))}
+                            <tr className="ecart-total">
+                              <td colSpan={nbCols - 1}>TOTAL GÉNÉRAL</td>
+                              <td
+                                className={`num-cell ${signeEcart(ecartsData.grandTotal)}`}
+                              >
+                                {fmtXpfE(ecartsData.grandTotal)}
+                              </td>
+                            </tr>
+                          </>
+                        )}
+                      </tbody>
+                    </table>
+                      </div>
+                    </>
+                  );
+                })()
+              )}
+            </div>
+          ) : (
           <div className="admin-bipages-table-container">
             <table className="admin-table">
               <thead>
@@ -1808,52 +3199,14 @@ const AdminBipagesScreen = () => {
               </tbody>
             </table>
           </div>
+          )}
 
-          {/* ── Fichiers .dat d'intégration Stock XL — EN PIED D'ÉCRAN, sous
-              le tableau (demande client du 01/12/2026) : c'est le tout dernier
-              geste de l'inventaire. Un fichier par DÉPÔT (S1..S5) : tous les
-              bipages de la session, sommés par article (une ligne par article
-              et par dépôt). Chaque emplacement est associé au dépôt où
-              intégrer son comptage. */}
-          <h3 className="bip-groupe">Fin d'inventaire</h3>
-          <div className="ecarts-bar integration-bar">
-            <span className="ecarts-titre">
-              <HiDownload /> Intégration Stock XL
-            </span>
-            {typesIntegration.map((t) => (
-              <label key={t || "(sans)"}>
-                {nomEmplacement(t)} →
-                <select
-                  className="filter-select"
-                  value={depotPour(t)}
-                  onChange={(e) =>
-                    setMapDepots((prev) => ({ ...prev, [t]: e.target.value }))
-                  }
-                  title={`Dépôt Stock XL où intégrer le comptage de l'emplacement ${nomEmplacement(t)}`}
-                >
-                  {DEPOTS.map((d) => (
-                    <option key={d} value={d}>
-                      {nomDepot(d)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <button
-              className="btn-primary"
-              onClick={genererIntegration}
-              disabled={!types.length}
-              title="Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, une ligne par article (quantités sommées sur toutes les zones)"
-            >
-              <HiDownload /> Générer les .dat (ZIP)
-            </button>
-            <span className="ecarts-hint">
-              Un fichier par dépôt, nommé «&nbsp;stock.dat
-              S1_inventaire_&lt;date&gt;&nbsp;» ; un article compté dans
-              plusieurs rayons est sommé (une seule ligne). Copie aussi déposée
-              sur le FTP (dossier integration de l'inventaire).
-            </span>
-          </div>
+          {/* ── L'INTÉGRATION STOCK XL (génération des .dat par dépôt) a été
+              DÉPLACÉE vers l'écran Danger le 16/12/2026 (demande client) :
+              c'est le geste de fin d'inventaire, il a sa place avec les autres
+              actions sensibles, réservées au super-admin. Cet écran reste
+              celui de la consultation, de la correction des lignes et de la
+              feuille d'écarts. */}
         </>
       )}
 
