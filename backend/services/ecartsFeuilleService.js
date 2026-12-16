@@ -311,6 +311,10 @@ export const calculerEcartsFeuille = async (entreprise, session, options = {}) =
     }
   }
 
+  // L'univers « stock » ne se construit QUE hors liste de NART : en mode
+  // liste, l'univers est la liste saisie (bloc ci-dessus) et le périmètre ne
+  // fait que la filtrer. C'est ce qui rend « stock complet » équivalent à
+  // « toute la liste » dans ce mode — l'écran n'y propose donc pas l'option.
   if ((toutLeStock || nonBipes) && !parListeNart) {
     if (fige) {
       // Périmètre « stock » figé = les articles qui avaient du stock AU MOMENT
@@ -357,6 +361,10 @@ export const calculerEcartsFeuille = async (entreprise, session, options = {}) =
     // restent que les articles à stock jamais bipés. Les comptages ne sont
     // pas fusionnés (qté 0 partout, pas de repères D/C/AJ : rien n'a été
     // compté sur ce qui reste).
+    // ⚠️ Ce retrait s'applique AUSSI en « Liste de NART » — et c'est voulu
+    // (17/12/2026, demande client) : l'univers est alors la liste saisie, et
+    // « non bipés » ne garde que les NART de cette liste que personne n'a
+    // comptés. D'où la place de ce test AVANT le filtre `clesListe`.
     if (nonBipes) {
       univers.delete(cle);
       continue;

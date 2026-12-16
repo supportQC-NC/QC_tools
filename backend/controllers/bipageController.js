@@ -1382,6 +1382,15 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
  *            · "stock" — y ajoute tous les articles à stock > 0 non comptés, ce
  *              qui donne la photo complète en FIN d'inventaire (même univers
  *              que l'inventaire proforma).
+ *            · "nonbipes" — UNIQUEMENT les articles à stock jamais comptés.
+ *
+ *          En `groupBy=narts` la LISTE SAISIE est l'univers, et le périmètre la
+ *          FILTRE (17/12/2026, demande client — il était ignoré) : "comptes"
+ *          sort toute la liste (comptés ou non), "nonbipes" ne garde que les
+ *          NART de la liste que personne n'a comptés. "stock" y est sans effet
+ *          (la liste force déjà les non comptés sur la feuille) : l'écran ne
+ *          propose plus l'option dans ce mode, le serveur la traite comme
+ *          "comptes".
  *
  *          Les filtres zone / emplacement / recherche de l'écran s'appliquent.
  * @route   GET /api/bipages/:entrepriseId/ecarts?groupBy=&seuil=&format=&perimetre=&zone=&type=
@@ -1615,10 +1624,14 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       ? `${groupes.length}/${nbGroupesAvantFiltre} ${groupLabel.toLowerCase()}(s) sélectionné(s)`
       : "";
 
-  // En mode « Liste de NART » le périmètre affiché est la liste elle-même :
-  // le sélecteur « Périmètre » est sans effet, le titre doit le dire.
+  // En mode « Liste de NART » le périmètre affiché est la liste elle-même,
+  // et depuis le 17/12/2026 le sélecteur la FILTRE : « non bipés » ne garde
+  // que les NART saisis que personne n'a comptés — le titre doit le dire,
+  // deux feuilles de la même liste n'ont sinon rien qui les distingue.
   const perimetreLabel = parListeNart
-    ? `liste saisie (${nartsSaisis.length} NART)`
+    ? `liste saisie (${nartsSaisis.length} NART)${
+        nonBipes ? ", non bipés seuls" : ""
+      }`
     : nonBipes
       ? "articles NON bipés"
       : toutLeStock
