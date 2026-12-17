@@ -15,6 +15,9 @@ import multer from "multer";
 import { protect, admin } from "../middleware/authMiddleware.js";
 import { checkModuleAccess } from "../middleware/checkEntrepriseAccess.js";
 import {
+  getContrats,
+  renouvelerContrat,
+  updateContrat,
   listerTickets,
   creerTicket,
   getTicket,
@@ -64,6 +67,13 @@ router.get(
   ...prestaRead,
   telechargerPieceJointePresta,
 );
+
+// ── Contrat d'heures (tranches de 50 h renouvelables) ───────────────────────
+// Le compteur est réservé aux utilisateurs qui peuvent DEMANDER un ticket
+// (write) — décision client du 18/12/2026 ; la gestion reste admin.
+router.get("/contrats", ...write, getContrats);
+router.post("/contrats", protect, admin, renouvelerContrat);
+router.put("/contrats/:id", protect, admin, updateContrat);
 
 // ── Configuration (admin) et référentiel du formulaire ──────────────────────
 router.get("/config", protect, admin, getConfig);

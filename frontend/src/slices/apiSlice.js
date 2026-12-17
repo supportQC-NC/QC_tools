@@ -137,6 +137,7 @@ export const apiSlice = createApi({
     // ========== TAGS TICKETS INFODIS (interventions prestataire réseau) ==========
     "TicketInfodis",
     "TicketInfodisConfig",
+    "TicketInfodisContrat",
   ],
   endpoints: (builder) => ({}),
 });

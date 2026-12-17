@@ -67,9 +67,11 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
         method: "PATCH",
         body: { tempsMinutes },
       }),
+      // La clôture débite le contrat d'heures : la jauge doit se rafraîchir.
       invalidatesTags: (r, e, { id }) => [
         "TicketInfodis",
         { type: "TicketInfodis", id },
+        "TicketInfodisContrat",
       ],
     }),
 
@@ -102,6 +104,30 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
         body,
       }),
       invalidatesTags: ["TicketInfodisConfig"],
+    }),
+
+    // ─── Contrat d'heures (tranches de 50 h renouvelables) ───────────────
+    getContratsInfodis: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/contrats` }),
+      providesTags: ["TicketInfodisContrat"],
+    }),
+
+    renouvelerContratInfodis: builder.mutation({
+      query: (body = {}) => ({
+        url: `${TICKETS_INFODIS_URL}/contrats`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["TicketInfodisContrat"],
+    }),
+
+    updateContratInfodis: builder.mutation({
+      query: ({ id, ...body }) => ({
+        url: `${TICKETS_INFODIS_URL}/contrats/${id}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["TicketInfodisContrat"],
     }),
 
     // ─── Prestataire (compte Infodis) ────────────────────────────────────
@@ -142,6 +168,9 @@ export const {
   useDeleteTicketInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
+  useGetContratsInfodisQuery,
+  useRenouvelerContratInfodisMutation,
+  useUpdateContratInfodisMutation,
   useGetTicketsPrestaQuery,
   usePlanifierTicketPrestaMutation,
   useCommenterTicketPrestaMutation,

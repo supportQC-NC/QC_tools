@@ -6,7 +6,7 @@
 // D'INTERVENTION et d'échanger par commentaires. Ni création, ni clôture, ni
 // accès aux archives — la saisie du temps reste côté interne.
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   useGetTicketsPrestaQuery,
   usePlanifierTicketPrestaMutation,
@@ -15,8 +15,9 @@ import {
 import {
   FilCommentaires,
   PiecesJointes,
-  LIBELLE_STATUT,
-  LIBELLE_PRIORITE,
+  PastillePriorite,
+  PillStatut,
+  estEnRetard,
   fmtDateHeure,
   FeedbackContext,
   BandeauFeedback,
@@ -47,7 +48,11 @@ const CarteTicket = ({ ticket }) => {
   };
 
   return (
-    <div className="tki-detail" style={{ marginBottom: "0.8rem" }}>
+    <div
+      className={`tki-detail tki-carte ${
+        ticket.priorite === "urgente" ? "tki-carte-urgente" : ""
+      }`}
+    >
       <div className="tki-detail-tete">
         <h3>
           <span className="tki-numero">{ticket.numero}</span> {ticket.titre}
@@ -60,13 +65,9 @@ const CarteTicket = ({ ticket }) => {
         </button>
       </div>
 
-      <div className="tki-badges">
-        <span className={`tki-badge tki-statut-${ticket.statut}`}>
-          {LIBELLE_STATUT[ticket.statut]}
-        </span>
-        <span className={`tki-badge tki-priorite-${ticket.priorite}`}>
-          {LIBELLE_PRIORITE[ticket.priorite]}
-        </span>
+      <div className="tki-detail-numero" style={{ margin: "0.3rem 0 0.6rem" }}>
+        <PillStatut ticket={ticket} />
+        <PastillePriorite priorite={ticket.priorite} />
         {ticket.categorie && (
           <span className="tki-badge">{ticket.categorie}</span>
         )}
@@ -143,6 +144,18 @@ const PrestataireTicketsScreen = () => {
   });
   const [feedback, setFeedback] = useState(null); // { tone, texte }
 
+  // Urgences d'abord, puis « à planifier » avant « planifié », puis récents.
+  const ordonnes = useMemo(() => {
+    const poids = { urgente: 0, normale: 1, basse: 2 };
+    return [...tickets].sort(
+      (a, b) =>
+        poids[a.priorite] - poids[b.priorite] ||
+        (a.statut === "nouveau" ? 0 : 1) - (b.statut === "nouveau" ? 0 : 1) ||
+        new Date(b.createdAt) - new Date(a.createdAt),
+    );
+  }, [tickets]);
+  const aPlanifier = tickets.filter((t) => t.statut === "nouveau").length;
+
   return (
     <FeedbackContext.Provider value={setFeedback}>
     <div className="tki-screen">
@@ -154,11 +167,28 @@ const PrestataireTicketsScreen = () => {
         disparaît de cette liste une fois l'intervention clôturée en interne.
       </p>
 
+      {!isLoading && tickets.length > 0 && (
+        <div className="tki-kpis">
+          <div className={`tki-kpi ${aPlanifier ? "tki-kpi-alerte" : ""}`}>
+            <span className="tki-kpi-valeur">{aPlanifier}</span>
+            <span className="tki-kpi-libelle">date à confirmer</span>
+          </div>
+          <div className="tki-kpi">
+            <span className="tki-kpi-valeur">{tickets.length - aPlanifier}</span>
+            <span className="tki-kpi-libelle">planifiés</span>
+          </div>
+          <div className={`tki-kpi ${tickets.filter(estEnRetard).length ? "tki-kpi-alerte" : ""}`}>
+            <span className="tki-kpi-valeur">{tickets.filter(estEnRetard).length}</span>
+            <span className="tki-kpi-libelle">en retard</span>
+          </div>
+        </div>
+      )}
+
       {isLoading && <p>Chargement…</p>}
       {!isLoading && tickets.length === 0 && (
         <p className="tki-vide">Aucun ticket en attente. 🎉</p>
       )}
-      {tickets.map((t) => (
+      {ordonnes.map((t) => (
         <CarteTicket key={t._id} ticket={t} />
       ))}
     </div>

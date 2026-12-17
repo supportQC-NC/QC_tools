@@ -15,6 +15,7 @@ import TicketInfodis, {
   TICKET_PRIORITES,
 } from "../models/TicketInfodisModel.js";
 import { getTicketInfodisConfig } from "../models/TicketInfodisConfigModel.js";
+import ContratInfodis from "../models/ContratInfodisModel.js";
 import Entreprise from "../models/EntrepriseModel.js";
 import User from "../models/UserModel.js";
 import {
@@ -235,8 +236,120 @@ const cloturerTicket = asyncHandler(async (req, res) => {
   ticket.statut = "archive";
   ticket.cloturePar = req.user._id;
   ticket.clotureLe = new Date();
+  // Débit du CONTRAT D'HEURES actif : le ticket garde la référence pour
+  // toujours (l'historique des tranches de 50 h reste exact même après
+  // renouvellement). Clôturé sans contrat ouvert -> comptabilisé « hors
+  // contrat », rattrapable à la création du premier contrat.
+  const contratActif = await ContratInfodis.findOne({ actif: true }).select("_id");
+  if (contratActif) ticket.contrat = contratActif._id;
   await ticket.save();
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
+});
+
+// ════════════════════════════ CONTRAT D'HEURES ═════════════════════════════
+// Infodis vend des tranches de 50 h renouvelables : le compteur dit où en est
+// la tranche courante, l'historique dit en combien de temps chaque tranche a
+// été consommée. Visible des utilisateurs qui peuvent créer des tickets.
+
+// @desc    Contrats + consommation (minutes par contrat, tickets hors contrat)
+// @route   GET /api/tickets-infodis/contrats
+// @access  module ticket_infodis (write — le compteur est réservé aux
+//          demandeurs, décision client du 18/12/2026)
+const getContrats = asyncHandler(async (_req, res) => {
+  const [contrats, conso] = await Promise.all([
+    ContratInfodis.find().sort({ debutLe: 1 }).lean(),
+    TicketInfodis.aggregate([
+      { $match: { statut: "archive", tempsMinutes: { $gt: 0 } } },
+      {
+        $group: {
+          _id: "$contrat",
+          minutes: { $sum: "$tempsMinutes" },
+          nbTickets: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
+  const parContrat = new Map(conso.map((c) => [String(c._id), c]));
+  const horsContrat = parContrat.get("null") || { minutes: 0, nbTickets: 0 };
+
+  res.json({
+    contrats: contrats.map((c) => {
+      const d = parContrat.get(String(c._id)) || { minutes: 0, nbTickets: 0 };
+      return {
+        ...c,
+        consommeMinutes: d.minutes + (c.ajustementMinutes || 0),
+        nbTickets: d.nbTickets,
+      };
+    }),
+    horsContrat: { minutes: horsContrat.minutes, nbTickets: horsContrat.nbTickets },
+  });
+});
+
+// @desc    Ouvrir / renouveler le contrat : clôt la tranche courante et en
+//          ouvre une neuve. À la toute première ouverture, les tickets déjà
+//          archivés sans contrat sont rattachés à la nouvelle tranche.
+// @route   POST /api/tickets-infodis/contrats   { heuresTotal?, note? }
+// @access  admin
+const renouvelerContrat = asyncHandler(async (req, res) => {
+  const premier = (await ContratInfodis.countDocuments()) === 0;
+
+  await ContratInfodis.updateMany(
+    { actif: true },
+    { $set: { actif: false, clotureLe: new Date() } },
+  );
+
+  const heures = Number(req.body.heuresTotal);
+  const contrat = await ContratInfodis.create({
+    heuresTotal: Number.isFinite(heures) && heures > 0 ? heures : 50,
+    note: String(req.body.note || ""),
+  });
+
+  if (premier) {
+    await TicketInfodis.updateMany(
+      { statut: "archive", contrat: null },
+      { $set: { contrat: contrat._id } },
+    );
+  }
+  res.status(201).json(contrat);
+});
+
+// @desc    Corriger un contrat (heures de la tranche, ajustement manuel pour
+//          coller au relevé Infodis, date d'ouverture, note)
+// @route   PUT /api/tickets-infodis/contrats/:id
+// @access  admin
+const updateContrat = asyncHandler(async (req, res) => {
+  const contrat = await ContratInfodis.findById(req.params.id);
+  if (!contrat) {
+    res.status(404);
+    throw new Error("Contrat introuvable");
+  }
+  if (req.body.heuresTotal !== undefined) {
+    const h = Number(req.body.heuresTotal);
+    if (!Number.isFinite(h) || h <= 0) {
+      res.status(400);
+      throw new Error("Nombre d'heures invalide");
+    }
+    contrat.heuresTotal = h;
+  }
+  if (req.body.ajustementMinutes !== undefined) {
+    const m = Number(req.body.ajustementMinutes);
+    if (!Number.isFinite(m)) {
+      res.status(400);
+      throw new Error("Ajustement invalide");
+    }
+    contrat.ajustementMinutes = Math.round(m);
+  }
+  if (req.body.debutLe !== undefined) {
+    const d = new Date(req.body.debutLe);
+    if (Number.isNaN(d.getTime())) {
+      res.status(400);
+      throw new Error("Date d'ouverture invalide");
+    }
+    contrat.debutLe = d;
+  }
+  if (req.body.note !== undefined) contrat.note = String(req.body.note);
+  await contrat.save();
+  res.json(contrat);
 });
 
 // @desc    Annuler un ticket (avant intervention)
@@ -371,8 +484,10 @@ const FILTRE_PRESTA = { statut: { $in: ["nouveau", "planifie"] } };
 // @route   GET /api/tickets-infodis/presta
 // @access  module ticket_infodis_presta (read)
 const listerTicketsPresta = asyncHandler(async (_req, res) => {
+  // ⚠️ pas de .sort({ priorite: 1 }) : l'ordre ALPHABÉTIQUE mettrait les
+  // urgents en dernier (basse < normale < urgente). L'écran trie par poids.
   const tickets = await TicketInfodis.find(FILTRE_PRESTA)
-    .sort({ priorite: 1, createdAt: -1 })
+    .sort({ createdAt: -1 })
     .populate(POPULATE)
     .lean();
   res.json(tickets);
@@ -467,6 +582,9 @@ export {
   getConfig,
   updateConfig,
   getReferentiel,
+  getContrats,
+  renouvelerContrat,
+  updateContrat,
   listerTicketsPresta,
   getTicketPresta,
   planifierTicketPresta,

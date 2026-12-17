@@ -100,6 +100,13 @@ const ticketInfodisSchema = new mongoose.Schema(
 
     // ── Clôture (créateur ou admin) : saisir le temps ARCHIVE le ticket ───
     tempsMinutes: { type: Number, default: null },
+    // Contrat d'heures débité par cette intervention (posé à la clôture =
+    // le contrat ACTIF du moment). Null = clôturé avant tout contrat.
+    contrat: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ContratInfodis",
+      default: null,
+    },
     cloturePar: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     clotureLe: { type: Date, default: null },
 

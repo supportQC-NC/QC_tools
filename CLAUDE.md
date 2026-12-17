@@ -994,7 +994,8 @@ en caisse).
 `infobulles_admin` (organisation du menu), `smtp_admin`, `ticket_infodis`
 (tickets d'intervention au prestataire réseau Infodis : création + email en
 mode test par défaut, date confirmée par le prestataire, saisie du temps =
-archivage ; `ticket_infodis_presta` est l'accès du COMPTE INFODIS seul —
+archivage, qui DÉBITE le contrat d'heures actif — tranches de 50 h
+renouvelables, `ContratInfodisModel`, compteur réservé aux demandeurs ; `ticket_infodis_presta` est l'accès du COMPTE INFODIS seul —
 écran `/prestataire/tickets`, routes `/api/tickets-infodis/presta/*`, aucune
 autre donnée ; ⚠️ aucun scoping société sur ces routes, exception assumée).
 

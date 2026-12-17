@@ -2,17 +2,24 @@
 //
 // TICKETS INFODIS — demandes d'intervention au prestataire réseau du groupe.
 //
-// Un seul écran : liste (en cours / archivés), création (panneau repliable),
-// détail en place (commentaires, date d'intervention, clôture par saisie du
-// temps — qui ARCHIVE le ticket), et paramètres (admin : adresses Infodis,
-// mode test, catégories).
+// Un seul écran : indicateurs (à planifier / planifiés / retards / temps du
+// mois), liste filtrable (recherche, société, priorité, archivés), création
+// (panneau dédié), détail en place (frise du cycle de vie, commentaires, date
+// d'intervention, clôture par saisie du temps — qui ARCHIVE le ticket), et
+// paramètres (admin : adresses Infodis, mode test, catégories).
 //
 // Droits : module ticket_infodis — read = consulter, write = créer/commenter/
 // planifier/clôturer (clôture et annulation réservées au CRÉATEUR du ticket
 // ou à un admin, contrôle côté serveur), delete = supprimer un ticket clos.
 // ⚠️ Pas de filtre société sur la lecture : le réseau est commun au groupe.
 
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useSelector } from "react-redux";
 import {
   useGetTicketsInfodisQuery,
@@ -26,6 +33,9 @@ import {
   useDeleteTicketInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
+  useGetContratsInfodisQuery,
+  useRenouvelerContratInfodisMutation,
+  useUpdateContratInfodisMutation,
 } from "../../slices/ticketsInfodisApiSlice";
 import { hasModuleAccess } from "../../config/adminModules";
 import { TICKETS_INFODIS_URL } from "../../constants";
@@ -51,7 +61,7 @@ export const BandeauFeedback = ({ feedback, onFerme }) =>
   ) : null;
 
 export const LIBELLE_STATUT = {
-  nouveau: "Nouveau",
+  nouveau: "À planifier",
   planifie: "Planifié",
   archive: "Archivé",
   annule: "Annulé",
@@ -77,6 +87,27 @@ export const fmtTemps = (minutes) => {
   return h ? `${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}` : `${m} min`;
 };
 
+// « il y a 2 h », « hier », sinon la date courte — pour la colonne Créé.
+const fmtRelatif = (iso) => {
+  if (!iso) return "—";
+  const diff = Date.now() - new Date(iso).getTime();
+  const min = Math.round(diff / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const j = Math.round(h / 24);
+  if (j === 1) return "hier";
+  if (j < 7) return `il y a ${j} j`;
+  return new Date(iso).toLocaleDateString("fr-FR", { dateStyle: "short" });
+};
+
+// Un ticket planifié dont la date est passée sans clôture mérite l'attention.
+export const estEnRetard = (t) =>
+  t.statut === "planifie" &&
+  t.dateIntervention &&
+  new Date(t.dateIntervention).getTime() < Date.now();
+
 // datetime-local attend "AAAA-MM-JJThh:mm" en HEURE LOCALE.
 const versDatetimeLocal = (iso) => {
   if (!iso) return "";
@@ -85,6 +116,81 @@ const versDatetimeLocal = (iso) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(
     d.getHours(),
   )}:${p(d.getMinutes())}`;
+};
+
+// ── Petites briques visuelles ────────────────────────────────────────────────
+
+export const PastillePriorite = ({ priorite }) => (
+  <span className={`tki-prio tki-prio-${priorite}`}>
+    <span className="tki-prio-point" />
+    {LIBELLE_PRIORITE[priorite] || priorite}
+  </span>
+);
+
+export const PillStatut = ({ ticket }) => (
+  <span className={`tki-badge tki-statut-${ticket.statut}`}>
+    {estEnRetard(ticket) ? "⚠ En retard" : LIBELLE_STATUT[ticket.statut]}
+  </span>
+);
+
+// Frise du cycle de vie : Créé → Envoyé → Planifié → Clôturé (ou Annulé).
+const CycleVie = ({ ticket }) => {
+  if (ticket.statut === "annule") {
+    return (
+      <div className="tki-frise tki-frise-annule">
+        ✕ Ticket annulé par {ticket.annulePar?.name || "?"} le{" "}
+        {fmtDateHeure(ticket.annuleLe)}
+      </div>
+    );
+  }
+  const etapes = [
+    {
+      titre: "Créé",
+      fait: true,
+      detail: `${ticket.createur?.name || "?"} · ${fmtDateHeure(ticket.createdAt)}`,
+    },
+    {
+      titre: ticket.emailCreation?.testMode ? "Envoyé (test)" : "Envoyé",
+      fait: !!ticket.emailCreation?.envoyeLe,
+      erreur: !!ticket.emailCreation?.erreur,
+      detail: ticket.emailCreation?.erreur
+        ? ticket.emailCreation.erreur
+        : ticket.emailCreation?.envoyeLe
+          ? fmtDateHeure(ticket.emailCreation.envoyeLe)
+          : "email non parti",
+    },
+    {
+      titre: "Planifié",
+      fait: !!ticket.dateIntervention,
+      detail: ticket.dateIntervention
+        ? `${fmtDateHeure(ticket.dateIntervention)}${
+            ticket.planifiePar?.name ? ` · par ${ticket.planifiePar.name}` : ""
+          }`
+        : "en attente d'Infodis",
+    },
+    {
+      titre: "Clôturé",
+      fait: ticket.statut === "archive",
+      detail:
+        ticket.statut === "archive"
+          ? `${fmtTemps(ticket.tempsMinutes)} · ${ticket.cloturePar?.name || "?"}`
+          : "temps à saisir après intervention",
+    },
+  ];
+  return (
+    <div className="tki-frise">
+      {etapes.map((e, i) => (
+        <div
+          key={e.titre}
+          className={`tki-etape ${e.fait ? "faite" : ""} ${e.erreur ? "erreur" : ""}`}
+        >
+          <span className="tki-etape-rond">{e.erreur ? "!" : e.fait ? "✓" : i + 1}</span>
+          <span className="tki-etape-titre">{e.titre}</span>
+          <span className="tki-etape-detail">{e.detail}</span>
+        </div>
+      ))}
+    </div>
+  );
 };
 
 // ── Fil de commentaires (partagé avec l'écran prestataire) ──────────────────
@@ -98,7 +204,12 @@ export const FilCommentaires = ({ ticket, onEnvoyer, envoiEnCours }) => {
   };
   return (
     <div className="tki-commentaires">
-      <h4>Échanges</h4>
+      <h4>
+        Échanges avec Infodis
+        {(ticket.commentaires || []).length > 0 && (
+          <span className="tki-compteur">{ticket.commentaires.length}</span>
+        )}
+      </h4>
       {(ticket.commentaires || []).length === 0 && (
         <p className="tki-vide">Aucun échange sur ce ticket.</p>
       )}
@@ -121,7 +232,10 @@ export const FilCommentaires = ({ ticket, onEnvoyer, envoiEnCours }) => {
             rows={2}
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
-            placeholder="Écrire un message…"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) envoyer();
+            }}
+            placeholder="Écrire un message… (Ctrl+Entrée pour envoyer)"
           />
           <button
             className="tki-btn"
@@ -136,27 +250,239 @@ export const FilCommentaires = ({ ticket, onEnvoyer, envoiEnCours }) => {
   );
 };
 
-// ── Pièces jointes ───────────────────────────────────────────────────────────
-export const PiecesJointes = ({ ticket, urlBase }) =>
-  (ticket.piecesJointes || []).length ? (
+// ── Pièces jointes : vignettes pour les images, lien pour les PDF ───────────
+export const PiecesJointes = ({ ticket, urlBase }) => {
+  const pjs = ticket.piecesJointes || [];
+  if (!pjs.length) return null;
+  return (
     <div className="tki-pjs">
-      {ticket.piecesJointes.map((pj) => (
-        <a
-          key={pj._id}
-          href={`${urlBase}/${ticket._id}/documents/${pj._id}`}
-          target="_blank"
-          rel="noreferrer"
-          className="tki-pj"
-          title={pj.fileName}
-        >
-          {pj.mimeType?.startsWith("image/") ? "🖼️" : "📕"} {pj.fileName}
-        </a>
-      ))}
+      {pjs.map((pj) => {
+        const url = `${urlBase}/${ticket._id}/documents/${pj._id}`;
+        const estImage = pj.mimeType?.startsWith("image/");
+        return (
+          <a
+            key={pj._id}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className={estImage ? "tki-pj-vignette" : "tki-pj"}
+            title={pj.fileName}
+          >
+            {estImage ? (
+              <img src={url} alt={pj.fileName} loading="lazy" />
+            ) : (
+              <>📕 {pj.fileName}</>
+            )}
+          </a>
+        );
+      })}
     </div>
-  ) : null;
+  );
+};
+
+// ── Contrat d'heures Infodis ─────────────────────────────────────────────────
+// Les interventions sont vendues par tranches de 50 h renouvelables : la jauge
+// montre la consommation de la tranche courante (tickets clôturés + ajustement
+// manuel), l'historique dit en combien de temps chaque tranche a été mangée.
+// Visible uniquement des utilisateurs qui peuvent DEMANDER un ticket (write).
+const fmtDateCourt = (iso) =>
+  iso ? new Date(iso).toLocaleDateString("fr-FR", { dateStyle: "short" }) : "—";
+
+const fmtDureeEntre = (debut, fin) => {
+  const jours = Math.max(
+    1,
+    Math.round((new Date(fin) - new Date(debut)) / 86400000),
+  );
+  if (jours < 60) return `${jours} j`;
+  return `${(jours / 30.44).toFixed(1).replace(".", ",")} mois`;
+};
+
+const JaugeContrat = ({ estAdmin }) => {
+  const signaler = useFeedback();
+  const { data, isLoading } = useGetContratsInfodisQuery();
+  const [renouveler, { isLoading: renouvEnCours }] =
+    useRenouvelerContratInfodisMutation();
+  const [histOuvert, setHistOuvert] = useState(false);
+  const [confirmeRenouv, setConfirmeRenouv] = useState(false);
+
+  if (isLoading || !data) return null;
+
+  const actif = (data.contrats || []).find((c) => c.actif) || null;
+  const clos = (data.contrats || []).filter((c) => !c.actif);
+  const horsContrat = data.horsContrat || { minutes: 0, nbTickets: 0 };
+
+  const lancerRenouvellement = async () => {
+    try {
+      await renouveler({}).unwrap();
+      setConfirmeRenouv(false);
+      signaler({ tone: "ok", texte: "Nouvelle tranche d'heures ouverte" });
+    } catch (err) {
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Renouvellement impossible",
+      });
+    }
+  };
+
+  // Aucun contrat ouvert : inviter l'admin à ouvrir la première tranche.
+  if (!actif) {
+    return (
+      <div className="tki-contrat">
+        <div className="tki-contrat-tete">
+          <h3>Contrat d'heures Infodis</h3>
+        </div>
+        <p className="tki-vide">
+          Aucune tranche d'heures ouverte.
+          {horsContrat.minutes > 0 &&
+            ` ${fmtTemps(horsContrat.minutes)} d'interventions clôturées ne sont rattachées à aucun contrat — elles seront reprises dans la première tranche.`}
+        </p>
+        {estAdmin &&
+          (confirmeRenouv ? (
+            <span className="tki-confirmation">
+              Ouvrir une tranche de 50 h ?
+              <button
+                className="tki-btn tki-btn-principal"
+                onClick={lancerRenouvellement}
+                disabled={renouvEnCours}
+              >
+                Oui, ouvrir
+              </button>
+              <button
+                className="tki-btn tki-btn-discret"
+                onClick={() => setConfirmeRenouv(false)}
+              >
+                Non
+              </button>
+            </span>
+          ) : (
+            <button
+              className="tki-btn tki-btn-principal"
+              onClick={() => setConfirmeRenouv(true)}
+            >
+              Ouvrir la première tranche (50 h)
+            </button>
+          ))}
+      </div>
+    );
+  }
+
+  const totalMinutes = (actif.heuresTotal || 50) * 60;
+  const conso = actif.consommeMinutes || 0;
+  const pct = totalMinutes ? Math.round((conso / totalMinutes) * 100) : 0;
+  const reste = totalMinutes - conso;
+  const niveau = pct >= 100 ? "deborde" : pct >= 80 ? "alerte" : "ok";
+
+  return (
+    <div className="tki-contrat">
+      <div className="tki-contrat-tete">
+        <h3>
+          Contrat d'heures Infodis
+          <span className="tki-contrat-ouvert">
+            tranche de {actif.heuresTotal} h ouverte le{" "}
+            {fmtDateCourt(actif.debutLe)} ({fmtDureeEntre(actif.debutLe, new Date())})
+          </span>
+        </h3>
+        {estAdmin &&
+          (confirmeRenouv ? (
+            <span className="tki-confirmation">
+              Clore cette tranche et en ouvrir une neuve de 50 h ?
+              <button
+                className="tki-btn tki-btn-principal"
+                onClick={lancerRenouvellement}
+                disabled={renouvEnCours}
+              >
+                Oui, renouveler
+              </button>
+              <button
+                className="tki-btn tki-btn-discret"
+                onClick={() => setConfirmeRenouv(false)}
+              >
+                Non
+              </button>
+            </span>
+          ) : (
+            <button
+              className="tki-btn"
+              onClick={() => setConfirmeRenouv(true)}
+              title="Clore la tranche courante et en ouvrir une neuve"
+            >
+              Renouveler…
+            </button>
+          ))}
+      </div>
+
+      <div className="tki-jauge">
+        <div
+          className={`tki-jauge-barre tki-jauge-${niveau}`}
+          style={{ width: `${Math.min(100, pct)}%` }}
+        />
+      </div>
+      <div className="tki-jauge-legende">
+        <span>
+          <strong>{fmtTemps(conso)}</strong> consommées sur {actif.heuresTotal}{" "}
+          h ({pct} %) · {actif.nbTickets} intervention(s)
+          {actif.ajustementMinutes
+            ? ` · ajustement ${actif.ajustementMinutes > 0 ? "+" : "−"}${fmtTemps(Math.abs(actif.ajustementMinutes))}`
+            : ""}
+        </span>
+        <span className={reste < 0 ? "tki-jauge-depassement" : ""}>
+          {reste >= 0
+            ? `reste ${fmtTemps(reste)}`
+            : `dépassement de ${fmtTemps(-reste)} — tranche à renouveler`}
+        </span>
+      </div>
+      {horsContrat.minutes > 0 && (
+        <p className="tki-contrat-hors">
+          ⚠ {fmtTemps(horsContrat.minutes)} ({horsContrat.nbTickets} ticket(s))
+          clôturés hors contrat — non comptés dans la jauge.
+        </p>
+      )}
+
+      {clos.length > 0 && (
+        <>
+          <button
+            className="tki-lien-contrat"
+            onClick={() => setHistOuvert(!histOuvert)}
+          >
+            {histOuvert ? "▲ Masquer" : "▼ Historique"} des tranches épuisées (
+            {clos.length})
+          </button>
+          {histOuvert && (
+            <table className="tki-contrat-historique">
+              <thead>
+                <tr>
+                  <th>Tranche</th>
+                  <th>Période</th>
+                  <th>Consommé</th>
+                  <th>Interventions</th>
+                  <th>Épuisée en</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...clos].reverse().map((c) => (
+                  <tr key={c._id}>
+                    <td>
+                      {c.heuresTotal} h{c.note ? ` — ${c.note}` : ""}
+                    </td>
+                    <td>
+                      {fmtDateCourt(c.debutLe)} → {fmtDateCourt(c.clotureLe)}
+                    </td>
+                    <td>{fmtTemps(c.consommeMinutes)}</td>
+                    <td>{c.nbTickets}</td>
+                    <td>{fmtDureeEntre(c.debutLe, c.clotureLe)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
 
 // ── Formulaire de création ───────────────────────────────────────────────────
-const FormulaireCreation = ({ referentiel, onCree }) => {
+const FormulaireCreation = ({ referentiel, onCree, onAnnule }) => {
   const signaler = useFeedback();
   const [creer, { isLoading }] = useCreateTicketInfodisMutation();
   const [form, setForm] = useState({
@@ -168,13 +494,25 @@ const FormulaireCreation = ({ referentiel, onCree }) => {
     demandeur: "",
   });
   const [fichiers, setFichiers] = useState([]);
+  const [survole, setSurvole] = useState(false);
 
   const maj = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
 
+  const ajouterFichiers = (liste) =>
+    setFichiers((courants) =>
+      [...courants, ...liste]
+        .filter(
+          (f) => /^image\//.test(f.type) || f.type === "application/pdf",
+        )
+        .slice(0, 8),
+    );
+
   const soumettre = async (e) => {
     e.preventDefault();
-    if (!form.entrepriseId) return signaler({ tone: "err", texte: "Choisir la société concernée" });
-    if (!form.titre.trim()) return signaler({ tone: "err", texte: "Titre requis" });
+    if (!form.entrepriseId)
+      return signaler({ tone: "err", texte: "Choisir la société concernée" });
+    if (!form.titre.trim())
+      return signaler({ tone: "err", texte: "Titre requis" });
     const fd = new FormData();
     Object.entries(form).forEach(([k, v]) => fd.append(k, v));
     fichiers.forEach((f) => fd.append("fichiers", f));
@@ -188,29 +526,46 @@ const FormulaireCreation = ({ referentiel, onCree }) => {
               ticket.emailCreation?.testMode ? " (MODE TEST)" : ""
             }`,
       });
-      setForm({
-        entrepriseId: "",
-        titre: "",
-        description: "",
-        priorite: "normale",
-        categorie: "",
-        demandeur: "",
-      });
-      setFichiers([]);
       onCree?.(ticket);
     } catch (err) {
-      signaler({ tone: "err", texte: err?.data?.message || "Création impossible" });
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Création impossible",
+      });
     }
   };
 
   return (
     <form className="tki-form" onSubmit={soumettre}>
+      <div className="tki-form-tete">
+        <h3>Nouveau ticket</h3>
+        <button
+          type="button"
+          className="tki-btn tki-btn-discret"
+          onClick={onAnnule}
+        >
+          ✕
+        </button>
+      </div>
+
       {referentiel?.testMode && (
         <p className="tki-bandeau-test">
-          MODE TEST actif : l'email ne partira pas chez Infodis (redirigé vers
-          les adresses de test — à désactiver dans Paramètres).
+          🧪 MODE TEST actif — l'email ne partira pas chez Infodis (redirigé
+          vers les adresses de test, à désactiver dans Paramètres).
         </p>
       )}
+
+      <label>
+        Titre *
+        <input
+          type="text"
+          autoFocus
+          value={form.titre}
+          onChange={maj("titre")}
+          placeholder="Ex. : l'imprimante du comptoir n'imprime plus"
+        />
+      </label>
+
       <div className="tki-form-grille">
         <label>
           Société concernée *
@@ -219,16 +574,6 @@ const FormulaireCreation = ({ referentiel, onCree }) => {
             {(referentiel?.entreprises || []).map((e) => (
               <option key={e._id} value={e._id}>
                 {e.trigramme} — {e.nomComplet}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Priorité
-          <select value={form.priorite} onChange={maj("priorite")}>
-            {Object.entries(LIBELLE_PRIORITE).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
               </option>
             ))}
           </select>
@@ -245,24 +590,34 @@ const FormulaireCreation = ({ referentiel, onCree }) => {
           </select>
         </label>
         <label>
-          Demandeur (qui a signalé le problème)
+          Demandeur
           <input
             type="text"
             value={form.demandeur}
             onChange={maj("demandeur")}
-            placeholder="Nom de la personne — pas forcément un compte"
+            placeholder="Qui a signalé le problème ?"
           />
         </label>
       </div>
-      <label>
-        Titre *
-        <input
-          type="text"
-          value={form.titre}
-          onChange={maj("titre")}
-          placeholder="Ex. : l'imprimante du comptoir n'imprime plus"
-        />
-      </label>
+
+      <div className="tki-champ">
+        <span className="tki-champ-titre">Priorité</span>
+        <div className="tki-segmente">
+          {Object.entries(LIBELLE_PRIORITE).map(([k, v]) => (
+            <button
+              key={k}
+              type="button"
+              className={`tki-segment tki-segment-${k} ${
+                form.priorite === k ? "actif" : ""
+              }`}
+              onClick={() => setForm({ ...form, priorite: k })}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <label>
         Description
         <textarea
@@ -272,18 +627,70 @@ const FormulaireCreation = ({ referentiel, onCree }) => {
           placeholder="Détail du problème, poste concerné, depuis quand…"
         />
       </label>
-      <label>
-        Pièces jointes (photos / captures / PDF — 8 max)
-        <input
-          type="file"
-          multiple
-          accept="image/*,application/pdf"
-          onChange={(e) => setFichiers([...e.target.files].slice(0, 8))}
-        />
-      </label>
-      <button className="tki-btn tki-btn-principal" disabled={isLoading}>
-        {isLoading ? "Envoi…" : "Créer le ticket et prévenir Infodis"}
-      </button>
+
+      <div
+        className={`tki-zone-depot ${survole ? "survole" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setSurvole(true);
+        }}
+        onDragLeave={() => setSurvole(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setSurvole(false);
+          ajouterFichiers([...e.dataTransfer.files]);
+        }}
+      >
+        <label className="tki-zone-depot-label">
+          📎 Glisser des photos / captures / PDF ici, ou{" "}
+          <span className="tki-lien">parcourir</span> (8 max)
+          <input
+            type="file"
+            multiple
+            accept="image/*,application/pdf"
+            onChange={(e) => {
+              ajouterFichiers([...e.target.files]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {fichiers.length > 0 && (
+          <div className="tki-depot-liste">
+            {fichiers.map((f, i) => (
+              <span key={`${f.name}-${i}`} className="tki-depot-fichier">
+                {f.type.startsWith("image/") ? (
+                  <img src={URL.createObjectURL(f)} alt={f.name} />
+                ) : (
+                  <span className="tki-depot-pdf">📕</span>
+                )}
+                <span className="tki-depot-nom">{f.name}</span>
+                <button
+                  type="button"
+                  title="Retirer"
+                  onClick={() =>
+                    setFichiers(fichiers.filter((_, j) => j !== i))
+                  }
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="tki-form-pied">
+        <button
+          type="button"
+          className="tki-btn tki-btn-discret"
+          onClick={onAnnule}
+        >
+          Annuler
+        </button>
+        <button className="tki-btn tki-btn-principal" disabled={isLoading}>
+          {isLoading ? "Envoi…" : "Créer le ticket et prévenir Infodis"}
+        </button>
+      </div>
     </form>
   );
 };
@@ -303,10 +710,18 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
   const [date, setDate] = useState("");
   const [heures, setHeures] = useState("");
   const [minutes, setMinutes] = useState("");
-  const [confirmeAnnulation, setConfirmeAnnulation] = useState(false);
-  const [confirmeSuppression, setConfirmeSuppression] = useState(false);
+  const [confirme, setConfirme] = useState(null); // "annulation" | "suppression"
 
-  if (isLoading || !ticket) return <div className="tki-detail">Chargement…</div>;
+  // Repartir propre quand on change de ticket.
+  useEffect(() => {
+    setDate("");
+    setHeures("");
+    setMinutes("");
+    setConfirme(null);
+  }, [id]);
+
+  if (isLoading || !ticket)
+    return <div className="tki-detail">Chargement…</div>;
 
   const vivant = ["nouveau", "planifie"].includes(ticket.statut);
   const estAdmin = userInfo?.role === "admin";
@@ -315,95 +730,56 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
   const peutCloturer = peutEcrire && vivant && (estCreateur || estAdmin);
 
   const validerDate = async () => {
-    if (!date) return signaler({ tone: "err", texte: "Choisir une date" });
+    const valeur = date || versDatetimeLocal(ticket.dateIntervention);
+    if (!valeur) return signaler({ tone: "err", texte: "Choisir une date" });
     try {
-      await planifier({ id, dateIntervention: date }).unwrap();
+      await planifier({ id, dateIntervention: valeur }).unwrap();
       signaler({ tone: "ok", texte: "Date d'intervention enregistrée" });
     } catch (err) {
-      signaler({ tone: "err", texte: err?.data?.message || "Enregistrement impossible" });
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Enregistrement impossible",
+      });
     }
   };
 
   const validerCloture = async () => {
     const total = (Number(heures) || 0) * 60 + (Number(minutes) || 0);
-    if (total <= 0) return signaler({ tone: "err", texte: "Saisir le temps d'intervention" });
+    if (total <= 0)
+      return signaler({ tone: "err", texte: "Saisir le temps d'intervention" });
     try {
       await cloturer({ id, tempsMinutes: total }).unwrap();
       signaler({ tone: "ok", texte: "Ticket clôturé et archivé" });
     } catch (err) {
-      signaler({ tone: "err", texte: err?.data?.message || "Clôture impossible" });
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Clôture impossible",
+      });
     }
   };
 
   return (
     <div className="tki-detail">
       <div className="tki-detail-tete">
-        <h3>
-          <span className="tki-numero">{ticket.numero}</span> {ticket.titre}
-        </h3>
+        <div>
+          <div className="tki-detail-numero">
+            <span className="tki-numero">{ticket.numero}</span>
+            <PillStatut ticket={ticket} />
+            <PastillePriorite priorite={ticket.priorite} />
+          </div>
+          <h3>{ticket.titre}</h3>
+          <div className="tki-detail-sous">
+            {ticket.entreprise?.trigramme} — {ticket.entreprise?.nomComplet}
+            {ticket.categorie ? ` · ${ticket.categorie}` : ""}
+            {ticket.demandeur ? ` · demandé par ${ticket.demandeur}` : ""}
+          </div>
+        </div>
         <button className="tki-btn tki-btn-discret" onClick={onFerme}>
-          Fermer ✕
+          ✕
         </button>
       </div>
 
-      <div className="tki-badges">
-        <span className={`tki-badge tki-statut-${ticket.statut}`}>
-          {LIBELLE_STATUT[ticket.statut]}
-        </span>
-        <span className={`tki-badge tki-priorite-${ticket.priorite}`}>
-          {LIBELLE_PRIORITE[ticket.priorite]}
-        </span>
-        {ticket.categorie && <span className="tki-badge">{ticket.categorie}</span>}
-        <span className="tki-badge">
-          {ticket.entreprise?.trigramme} — {ticket.entreprise?.nomComplet}
-        </span>
-      </div>
-
-      <dl className="tki-infos">
-        <div>
-          <dt>Créé par</dt>
-          <dd>
-            {ticket.createur?.name || "?"} le {fmtDateHeure(ticket.createdAt)}
-          </dd>
-        </div>
-        <div>
-          <dt>Demandeur</dt>
-          <dd>{ticket.demandeur || "—"}</dd>
-        </div>
-        <div>
-          <dt>Intervention prévue</dt>
-          <dd>
-            {ticket.dateIntervention
-              ? `${fmtDateHeure(ticket.dateIntervention)}${
-                  ticket.planifiePar?.name
-                    ? ` (confirmée par ${ticket.planifiePar.name})`
-                    : ""
-                }`
-              : "en attente de confirmation Infodis"}
-          </dd>
-        </div>
-        {ticket.statut === "archive" && (
-          <div>
-            <dt>Temps d'intervention</dt>
-            <dd>
-              {fmtTemps(ticket.tempsMinutes)} — clôturé par{" "}
-              {ticket.cloturePar?.name || "?"} le {fmtDateHeure(ticket.clotureLe)}
-            </dd>
-          </div>
-        )}
-        {ticket.emailCreation?.erreur && (
-          <div>
-            <dt>⚠️ Email Infodis</dt>
-            <dd className="tki-erreur">{ticket.emailCreation.erreur}</dd>
-          </div>
-        )}
-        {ticket.emailCreation?.envoyeLe && ticket.emailCreation?.testMode && (
-          <div>
-            <dt>Email</dt>
-            <dd>envoyé en MODE TEST ({ticket.emailCreation.destinataires.join(", ")})</dd>
-          </div>
-        )}
-      </dl>
+      <CycleVie ticket={ticket} />
 
       {ticket.description && (
         <p className="tki-description">{ticket.description}</p>
@@ -415,7 +791,8 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
         <div className="tki-actions">
           <div className="tki-action">
             <label>
-              Date d'intervention (si confirmée par téléphone)
+              Date d'intervention{" "}
+              <small>(si Infodis confirme par téléphone)</small>
               <input
                 type="datetime-local"
                 value={date || versDatetimeLocal(ticket.dateIntervention)}
@@ -423,19 +800,19 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
               />
             </label>
             <button className="tki-btn" onClick={validerDate}>
-              Enregistrer la date
+              Enregistrer
             </button>
           </div>
 
           {peutCloturer && (
-            <div className="tki-action">
+            <div className="tki-action tki-action-cloture">
               <label>
-                Temps d'intervention
+                Intervention terminée — temps passé
                 <span className="tki-temps-saisie">
                   <input
                     type="number"
                     min="0"
-                    placeholder="h"
+                    placeholder="0"
                     value={heures}
                     onChange={(e) => setHeures(e.target.value)}
                   />
@@ -444,7 +821,7 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
                     type="number"
                     min="0"
                     max="59"
-                    placeholder="min"
+                    placeholder="00"
                     value={minutes}
                     onChange={(e) => setMinutes(e.target.value)}
                   />
@@ -460,77 +837,86 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
               </button>
             </div>
           )}
-
-          {peutCloturer &&
-            (confirmeAnnulation ? (
-              <div className="tki-action tki-confirmation">
-                Annuler définitivement ce ticket ?
-                <button
-                  className="tki-btn tki-btn-danger"
-                  onClick={async () => {
-                    try {
-                      await annuler(id).unwrap();
-                      signaler({ tone: "ok", texte: "Ticket annulé" });
-                      onFerme();
-                    } catch (err) {
-                      signaler({ tone: "err", texte: err?.data?.message || "Annulation impossible" });
-                    }
-                  }}
-                >
-                  Oui, annuler
-                </button>
-                <button
-                  className="tki-btn tki-btn-discret"
-                  onClick={() => setConfirmeAnnulation(false)}
-                >
-                  Non
-                </button>
-              </div>
-            ) : (
-              <button
-                className="tki-btn tki-btn-discret"
-                onClick={() => setConfirmeAnnulation(true)}
-              >
-                Annuler le ticket…
-              </button>
-            ))}
         </div>
       )}
 
-      {peutSupprimer &&
-        !vivant &&
-        (confirmeSuppression ? (
-          <div className="tki-action tki-confirmation">
-            Supprimer ce ticket et ses pièces jointes ?
+      {/* Actions dangereuses, discrètes en bas de panneau */}
+      <div className="tki-zone-danger">
+        {peutCloturer &&
+          (confirme === "annulation" ? (
+            <span className="tki-confirmation">
+              Annuler définitivement ce ticket ?
+              <button
+                className="tki-btn tki-btn-danger"
+                onClick={async () => {
+                  try {
+                    await annuler(id).unwrap();
+                    signaler({ tone: "ok", texte: "Ticket annulé" });
+                    onFerme();
+                  } catch (err) {
+                    signaler({
+                      tone: "err",
+                      texte: err?.data?.message || "Annulation impossible",
+                    });
+                  }
+                }}
+              >
+                Oui, annuler
+              </button>
+              <button
+                className="tki-btn tki-btn-discret"
+                onClick={() => setConfirme(null)}
+              >
+                Non
+              </button>
+            </span>
+          ) : (
             <button
-              className="tki-btn tki-btn-danger"
-              onClick={async () => {
-                try {
-                  await supprimer(id).unwrap();
-                  signaler({ tone: "ok", texte: "Ticket supprimé" });
-                  onFerme();
-                } catch (err) {
-                  signaler({ tone: "err", texte: err?.data?.message || "Suppression impossible" });
-                }
-              }}
+              className="tki-lien-danger"
+              onClick={() => setConfirme("annulation")}
             >
-              Oui, supprimer
+              Annuler le ticket…
             </button>
+          ))}
+
+        {peutSupprimer &&
+          !vivant &&
+          (confirme === "suppression" ? (
+            <span className="tki-confirmation">
+              Supprimer ce ticket et ses pièces jointes ?
+              <button
+                className="tki-btn tki-btn-danger"
+                onClick={async () => {
+                  try {
+                    await supprimer(id).unwrap();
+                    signaler({ tone: "ok", texte: "Ticket supprimé" });
+                    onFerme();
+                  } catch (err) {
+                    signaler({
+                      tone: "err",
+                      texte: err?.data?.message || "Suppression impossible",
+                    });
+                  }
+                }}
+              >
+                Oui, supprimer
+              </button>
+              <button
+                className="tki-btn tki-btn-discret"
+                onClick={() => setConfirme(null)}
+              >
+                Non
+              </button>
+            </span>
+          ) : (
             <button
-              className="tki-btn tki-btn-discret"
-              onClick={() => setConfirmeSuppression(false)}
+              className="tki-lien-danger"
+              onClick={() => setConfirme("suppression")}
             >
-              Non
+              Supprimer le ticket…
             </button>
-          </div>
-        ) : (
-          <button
-            className="tki-btn tki-btn-discret"
-            onClick={() => setConfirmeSuppression(true)}
-          >
-            Supprimer le ticket…
-          </button>
-        ))}
+          ))}
+      </div>
 
       <FilCommentaires
         ticket={ticket}
@@ -541,12 +927,99 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
                 try {
                   await commenter({ id, texte }).unwrap();
                 } catch (err) {
-                  signaler({ tone: "err", texte: err?.data?.message || "Envoi impossible" });
+                  signaler({
+                    tone: "err",
+                    texte: err?.data?.message || "Envoi impossible",
+                  });
                 }
               }
             : null
         }
       />
+    </div>
+  );
+};
+
+// ── Contrat actif : corrections admin (heures de la tranche, ajustement
+//    manuel pour coller au relevé Infodis, note) ──────────────────────────────
+const EditionContrat = () => {
+  const signaler = useFeedback();
+  const { data } = useGetContratsInfodisQuery();
+  const [sauver, { isLoading }] = useUpdateContratInfodisMutation();
+  const [form, setForm] = useState(null);
+
+  const actif = (data?.contrats || []).find((c) => c.actif) || null;
+  if (!actif) return null;
+
+  const etat = form || {
+    heuresTotal: String(actif.heuresTotal ?? 50),
+    ajustementMinutes: String(actif.ajustementMinutes ?? 0),
+    note: actif.note || "",
+  };
+  const maj = (champ, valeur) => setForm({ ...etat, [champ]: valeur });
+
+  const enregistrer = async () => {
+    try {
+      await sauver({
+        id: actif._id,
+        heuresTotal: Number(etat.heuresTotal),
+        ajustementMinutes: Number(etat.ajustementMinutes) || 0,
+        note: etat.note,
+      }).unwrap();
+      signaler({ tone: "ok", texte: "Contrat mis à jour" });
+      setForm(null);
+    } catch (err) {
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Enregistrement impossible",
+      });
+    }
+  };
+
+  return (
+    <div className="tki-parametres">
+      <h3 style={{ margin: 0 }}>Tranche d'heures en cours</h3>
+      <p className="tki-vide" style={{ margin: 0 }}>
+        Ouverte le {fmtDateCourt(actif.debutLe)} —{" "}
+        {fmtTemps(actif.consommeMinutes)} déjà consommées (
+        {actif.nbTickets} intervention(s)). L'ajustement sert à coller au
+        relevé d'Infodis quand des heures sont consommées hors tickets
+        (assistance téléphonique…) : en minutes, négatif accepté.
+      </p>
+      <div className="tki-form-grille">
+        <label>
+          Heures de la tranche
+          <input
+            type="number"
+            min="1"
+            value={etat.heuresTotal}
+            onChange={(e) => maj("heuresTotal", e.target.value)}
+          />
+        </label>
+        <label>
+          Ajustement manuel (minutes, + ou −)
+          <input
+            type="number"
+            value={etat.ajustementMinutes}
+            onChange={(e) => maj("ajustementMinutes", e.target.value)}
+          />
+        </label>
+        <label>
+          Note (n° de commande, référence contrat…)
+          <input
+            type="text"
+            value={etat.note}
+            onChange={(e) => maj("note", e.target.value)}
+          />
+        </label>
+      </div>
+      <button
+        className="tki-btn tki-btn-principal"
+        onClick={enregistrer}
+        disabled={isLoading || !form}
+      >
+        Enregistrer le contrat
+      </button>
     </div>
   );
 };
@@ -579,7 +1052,10 @@ const Parametres = () => {
       signaler({ tone: "ok", texte: "Paramètres enregistrés" });
       setForm(null);
     } catch (err) {
-      signaler({ tone: "err", texte: err?.data?.message || "Enregistrement impossible" });
+      signaler({
+        tone: "err",
+        texte: err?.data?.message || "Enregistrement impossible",
+      });
     }
   };
 
@@ -587,14 +1063,19 @@ const Parametres = () => {
 
   return (
     <div className="tki-parametres">
-      <label className="tki-switch">
+      <label className={`tki-switch ${etat.testMode ? "tki-switch-test" : ""}`}>
         <input
           type="checkbox"
           checked={etat.testMode}
           onChange={(e) => maj("testMode", e.target.checked)}
         />
-        <strong>Mode test</strong> — les emails sont redirigés vers les adresses
-        de test au lieu d'Infodis
+        <span>
+          <strong>Mode test</strong> — les emails sont redirigés vers les
+          adresses de test au lieu d'Infodis.{" "}
+          {etat.testMode
+            ? "Actif : rien ne part chez Infodis."
+            : "⚠️ Désactivé : les tickets partent réellement chez Infodis."}
+        </span>
       </label>
       <div className="tki-form-grille">
         <label>
@@ -603,7 +1084,7 @@ const Parametres = () => {
             rows={3}
             value={etat.emailsInfodis}
             onChange={(e) => maj("emailsInfodis", e.target.value)}
-            placeholder="support@infodis.nc"
+            placeholder="infodis@canl.nc"
           />
         </label>
         <label>
@@ -641,142 +1122,295 @@ const AdminTicketsInfodisScreen = () => {
   const peutSupprimer = hasModuleAccess(userInfo, MODULE, "delete");
   const estAdmin = userInfo?.role === "admin";
 
-  const [onglet, setOnglet] = useState("encours"); // encours | archives | nouveau | parametres
+  const [vue, setVue] = useState("encours"); // encours | archives | parametres
+  const [creationOuverte, setCreationOuverte] = useState(false);
   const [ticketOuvert, setTicketOuvert] = useState(null);
   const [feedback, setFeedback] = useState(null); // { tone: "ok"|"err", texte }
 
-  const { data: referentiel } = useGetTicketsInfodisReferentielQuery();
-  const { data: tickets = [], isLoading } = useGetTicketsInfodisQuery(
-    onglet === "archives" ? { archives: "1" } : {},
-  );
+  // Filtres de liste.
+  const [recherche, setRecherche] = useState("");
+  const [filtreSociete, setFiltreSociete] = useState("");
+  const [filtrePriorite, setFiltrePriorite] = useState("");
 
-  const visibles = useMemo(
-    () =>
-      onglet === "archives"
-        ? tickets.filter((t) => ["archive", "annule"].includes(t.statut))
-        : tickets,
-    [tickets, onglet],
-  );
+  const { data: referentiel } = useGetTicketsInfodisReferentielQuery();
+  // On charge TOUT (vivants + clos) une fois : les indicateurs ont besoin des
+  // deux, et 500 tickets max tiennent sans peine côté client.
+  const { data: tickets = [], isLoading } = useGetTicketsInfodisQuery({
+    archives: "1",
+  });
+
+  const indicateurs = useMemo(() => {
+    const vivants = tickets.filter((t) =>
+      ["nouveau", "planifie"].includes(t.statut),
+    );
+    const debutMois = new Date();
+    debutMois.setDate(1);
+    debutMois.setHours(0, 0, 0, 0);
+    const cloturesMois = tickets.filter(
+      (t) => t.statut === "archive" && new Date(t.clotureLe) >= debutMois,
+    );
+    return {
+      aPlanifier: vivants.filter((t) => t.statut === "nouveau").length,
+      planifies: vivants.filter((t) => t.statut === "planifie").length,
+      urgents: vivants.filter((t) => t.priorite === "urgente").length,
+      retards: vivants.filter(estEnRetard).length,
+      cloturesMois: cloturesMois.length,
+      tempsMois: cloturesMois.reduce((s, t) => s + (t.tempsMinutes || 0), 0),
+    };
+  }, [tickets]);
+
+  const visibles = useMemo(() => {
+    const vivant = (t) => ["nouveau", "planifie"].includes(t.statut);
+    let liste = tickets.filter((t) =>
+      vue === "archives" ? !vivant(t) : vivant(t),
+    );
+    if (filtreSociete)
+      liste = liste.filter((t) => t.entreprise?._id === filtreSociete);
+    if (filtrePriorite)
+      liste = liste.filter((t) => t.priorite === filtrePriorite);
+    const q = recherche.trim().toLowerCase();
+    if (q)
+      liste = liste.filter((t) =>
+        [t.numero, t.titre, t.demandeur, t.categorie, t.createur?.name]
+          .filter(Boolean)
+          .some((v) => v.toLowerCase().includes(q)),
+      );
+    // Urgences d'abord sur la vue en cours, puis les plus récents.
+    const poids = { urgente: 0, normale: 1, basse: 2 };
+    return [...liste].sort((a, b) =>
+      vue === "encours" && poids[a.priorite] !== poids[b.priorite]
+        ? poids[a.priorite] - poids[b.priorite]
+        : new Date(b.createdAt) - new Date(a.createdAt),
+    );
+  }, [tickets, vue, filtreSociete, filtrePriorite, recherche]);
 
   return (
     <FeedbackContext.Provider value={setFeedback}>
-    <div className="tki-screen">
-      <h1>Tickets Infodis</h1>
-      <BandeauFeedback feedback={feedback} onFerme={() => setFeedback(null)} />
-      <p className="tki-sous-titre">
-        Demandes d'intervention au prestataire réseau — un email part chez
-        Infodis à la création, la date est confirmée dans l'outil, et la saisie
-        du temps d'intervention archive le ticket.
-      </p>
-
-      <div className="tki-onglets">
-        <button
-          className={onglet === "encours" ? "actif" : ""}
-          onClick={() => setOnglet("encours")}
-        >
-          En cours
-        </button>
-        <button
-          className={onglet === "archives" ? "actif" : ""}
-          onClick={() => setOnglet("archives")}
-        >
-          Archivés
-        </button>
-        {peutEcrire && (
-          <button
-            className={onglet === "nouveau" ? "actif" : ""}
-            onClick={() => setOnglet("nouveau")}
-          >
-            + Nouveau ticket
-          </button>
-        )}
-        {estAdmin && (
-          <button
-            className={onglet === "parametres" ? "actif" : ""}
-            onClick={() => setOnglet("parametres")}
-          >
-            Paramètres
-          </button>
-        )}
-      </div>
-
-      {onglet === "nouveau" && (
-        <FormulaireCreation
-          referentiel={referentiel}
-          onCree={(t) => {
-            setOnglet("encours");
-            setTicketOuvert(t._id);
-          }}
-        />
-      )}
-
-      {onglet === "parametres" && <Parametres />}
-
-      {(onglet === "encours" || onglet === "archives") && (
-        <div className="tki-liste-et-detail">
-          <table className="tki-table">
-            <thead>
-              <tr>
-                <th>N°</th>
-                <th>Titre</th>
-                <th>Société</th>
-                <th>Priorité</th>
-                <th>Statut</th>
-                <th>Intervention</th>
-                <th>Créé</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading && (
-                <tr>
-                  <td colSpan={7}>Chargement…</td>
-                </tr>
-              )}
-              {!isLoading && visibles.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="tki-vide">
-                    Aucun ticket.
-                  </td>
-                </tr>
-              )}
-              {visibles.map((t) => (
-                <tr
-                  key={t._id}
-                  className={ticketOuvert === t._id ? "tki-ligne-active" : ""}
-                  onClick={() => setTicketOuvert(t._id)}
-                >
-                  <td className="tki-numero">{t.numero}</td>
-                  <td>{t.titre}</td>
-                  <td>{t.entreprise?.trigramme}</td>
-                  <td>
-                    <span className={`tki-badge tki-priorite-${t.priorite}`}>
-                      {LIBELLE_PRIORITE[t.priorite]}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`tki-badge tki-statut-${t.statut}`}>
-                      {LIBELLE_STATUT[t.statut]}
-                    </span>
-                  </td>
-                  <td>{fmtDateHeure(t.dateIntervention)}</td>
-                  <td>{fmtDateHeure(t.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {ticketOuvert && (
-            <DetailTicket
-              id={ticketOuvert}
-              userInfo={userInfo}
-              peutEcrire={peutEcrire}
-              peutSupprimer={peutSupprimer}
-              onFerme={() => setTicketOuvert(null)}
-            />
+      <div className="tki-screen">
+        <div className="tki-entete">
+          <div>
+            <h1>Tickets Infodis</h1>
+            <p className="tki-sous-titre">
+              Demandes d'intervention au prestataire réseau — un email part à
+              la création, la date est confirmée dans l'outil, la saisie du
+              temps archive le ticket.
+            </p>
+          </div>
+          {peutEcrire && (
+            <button
+              className="tki-btn tki-btn-principal tki-btn-nouveau"
+              onClick={() => setCreationOuverte(true)}
+            >
+              + Nouveau ticket
+            </button>
           )}
         </div>
-      )}
-    </div>
+
+        <BandeauFeedback
+          feedback={feedback}
+          onFerme={() => setFeedback(null)}
+        />
+
+        {/* Indicateurs */}
+        <div className="tki-kpis">
+          <div className="tki-kpi">
+            <span className="tki-kpi-valeur">{indicateurs.aPlanifier}</span>
+            <span className="tki-kpi-libelle">à planifier</span>
+          </div>
+          <div className="tki-kpi">
+            <span className="tki-kpi-valeur">{indicateurs.planifies}</span>
+            <span className="tki-kpi-libelle">planifiés</span>
+          </div>
+          <div className={`tki-kpi ${indicateurs.urgents ? "tki-kpi-alerte" : ""}`}>
+            <span className="tki-kpi-valeur">{indicateurs.urgents}</span>
+            <span className="tki-kpi-libelle">urgents en cours</span>
+          </div>
+          <div className={`tki-kpi ${indicateurs.retards ? "tki-kpi-alerte" : ""}`}>
+            <span className="tki-kpi-valeur">{indicateurs.retards}</span>
+            <span className="tki-kpi-libelle">en retard</span>
+          </div>
+          <div className="tki-kpi">
+            <span className="tki-kpi-valeur">{indicateurs.cloturesMois}</span>
+            <span className="tki-kpi-libelle">clôturés ce mois</span>
+          </div>
+          <div className="tki-kpi">
+            <span className="tki-kpi-valeur">
+              {fmtTemps(indicateurs.tempsMois)}
+            </span>
+            <span className="tki-kpi-libelle">d'intervention ce mois</span>
+          </div>
+        </div>
+
+        {peutEcrire && vue !== "parametres" && (
+          <JaugeContrat estAdmin={estAdmin} />
+        )}
+
+        {creationOuverte && (
+          <FormulaireCreation
+            referentiel={referentiel}
+            onAnnule={() => setCreationOuverte(false)}
+            onCree={(t) => {
+              setCreationOuverte(false);
+              setVue("encours");
+              setTicketOuvert(t._id);
+            }}
+          />
+        )}
+
+        {/* Barre d'outils */}
+        <div className="tki-outils">
+          <div className="tki-onglets">
+            <button
+              className={vue === "encours" ? "actif" : ""}
+              onClick={() => setVue("encours")}
+            >
+              En cours
+            </button>
+            <button
+              className={vue === "archives" ? "actif" : ""}
+              onClick={() => setVue("archives")}
+            >
+              Archivés
+            </button>
+            {estAdmin && (
+              <button
+                className={vue === "parametres" ? "actif" : ""}
+                onClick={() => setVue("parametres")}
+              >
+                ⚙ Paramètres
+              </button>
+            )}
+          </div>
+          {vue !== "parametres" && (
+            <div className="tki-filtres">
+              <input
+                type="search"
+                value={recherche}
+                onChange={(e) => setRecherche(e.target.value)}
+                placeholder="🔍 N°, titre, demandeur…"
+              />
+              <select
+                value={filtreSociete}
+                onChange={(e) => setFiltreSociete(e.target.value)}
+              >
+                <option value="">Toutes sociétés</option>
+                {(referentiel?.entreprises || []).map((e) => (
+                  <option key={e._id} value={e._id}>
+                    {e.trigramme}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filtrePriorite}
+                onChange={(e) => setFiltrePriorite(e.target.value)}
+              >
+                <option value="">Toutes priorités</option>
+                {Object.entries(LIBELLE_PRIORITE).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {vue === "parametres" ? (
+          <>
+            <EditionContrat />
+            <Parametres />
+          </>
+        ) : (
+          <div
+            className={`tki-liste-et-detail ${ticketOuvert ? "avec-detail" : ""}`}
+          >
+            <table className="tki-table">
+              <thead>
+                <tr>
+                  <th>N°</th>
+                  <th>Titre</th>
+                  <th>Société</th>
+                  <th>Priorité</th>
+                  <th>Statut</th>
+                  <th>Intervention</th>
+                  <th>Créé</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading && (
+                  <tr>
+                    <td colSpan={7}>Chargement…</td>
+                  </tr>
+                )}
+                {!isLoading && visibles.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="tki-table-vide">
+                      {vue === "archives"
+                        ? "Aucun ticket archivé."
+                        : tickets.length === 0
+                          ? "Aucun ticket pour l'instant — « + Nouveau ticket » pour créer le premier."
+                          : "Aucun ticket ne correspond aux filtres."}
+                    </td>
+                  </tr>
+                )}
+                {visibles.map((t) => (
+                  <tr
+                    key={t._id}
+                    className={`${ticketOuvert === t._id ? "tki-ligne-active" : ""} ${
+                      estEnRetard(t) ? "tki-ligne-retard" : ""
+                    }`}
+                    onClick={() =>
+                      setTicketOuvert(ticketOuvert === t._id ? null : t._id)
+                    }
+                  >
+                    <td className="tki-numero">{t.numero}</td>
+                    <td className="tki-cell-titre">
+                      {t.titre}
+                      <span className="tki-cell-indices">
+                        {t.piecesJointes?.length > 0 && (
+                          <span title={`${t.piecesJointes.length} pièce(s) jointe(s)`}>
+                            📎{t.piecesJointes.length}
+                          </span>
+                        )}
+                        {t.commentaires?.length > 0 && (
+                          <span title={`${t.commentaires.length} échange(s)`}>
+                            💬{t.commentaires.length}
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td>{t.entreprise?.trigramme}</td>
+                    <td>
+                      <PastillePriorite priorite={t.priorite} />
+                    </td>
+                    <td>
+                      <PillStatut ticket={t} />
+                    </td>
+                    <td>
+                      {vue === "archives" && t.statut === "archive"
+                        ? fmtTemps(t.tempsMinutes)
+                        : fmtDateHeure(t.dateIntervention)}
+                    </td>
+                    <td title={fmtDateHeure(t.createdAt)}>
+                      {fmtRelatif(t.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {ticketOuvert && (
+              <DetailTicket
+                id={ticketOuvert}
+                userInfo={userInfo}
+                peutEcrire={peutEcrire}
+                peutSupprimer={peutSupprimer}
+                onFerme={() => setTicketOuvert(null)}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </FeedbackContext.Provider>
   );
 };
