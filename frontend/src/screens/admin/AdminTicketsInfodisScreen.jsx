@@ -20,7 +20,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import {
   useGetTicketsInfodisQuery,
   useGetTicketInfodisQuery,
@@ -36,7 +36,11 @@ import {
   useGetContratsInfodisQuery,
   useRenouvelerContratInfodisMutation,
   useUpdateContratInfodisMutation,
+  useAddDocumentsTicketInfodisMutation,
 } from "../../slices/ticketsInfodisApiSlice";
+import { apiSlice } from "../../slices/apiSlice";
+import { getSocket } from "../../socketClient";
+import TicketsInfodisStats from "./TicketsInfodisStats";
 import { hasModuleAccess } from "../../config/adminModules";
 import { TICKETS_INFODIS_URL } from "../../constants";
 import "./AdminTicketsInfodisScreen.css";
@@ -47,8 +51,15 @@ const MODULE = "ticket_infodis";
 // d'inventaire). Le contexte évite de faire descendre setFeedback partout.
 export const FeedbackContext = createContext(() => {});
 export const useFeedback = () => useContext(FeedbackContext);
-export const BandeauFeedback = ({ feedback, onFerme }) =>
-  feedback ? (
+export const BandeauFeedback = ({ feedback, onFerme }) => {
+  // Disparition automatique : 6 s suffisent à lire, un clic ferme avant.
+  useEffect(() => {
+    if (!feedback) return undefined;
+    const t = setTimeout(onFerme, 6000);
+    return () => clearTimeout(t);
+  }, [feedback, onFerme]);
+  if (!feedback) return null;
+  return (
     <div
       className={`tki-feedback ${
         feedback.tone === "err" ? "tki-feedback-err" : "tki-feedback-ok"
@@ -58,7 +69,8 @@ export const BandeauFeedback = ({ feedback, onFerme }) =>
     >
       {feedback.texte}
     </div>
-  ) : null;
+  );
+};
 
 export const LIBELLE_STATUT = {
   nouveau: "À planifier",
@@ -437,6 +449,15 @@ const JaugeContrat = ({ estAdmin }) => {
           clôturés hors contrat — non comptés dans la jauge.
         </p>
       )}
+      <button
+        className="tki-lien-contrat"
+        title="Relevé Excel des interventions de la tranche en cours — à comparer à la facture Infodis"
+        onClick={() =>
+          window.open(`/api/tickets-infodis/export?contratId=${actif._id}`)
+        }
+      >
+        ⬇ Relevé Excel de la tranche
+      </button>
 
       {clos.length > 0 && (
         <>
@@ -701,6 +722,8 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
   const { data: ticket, isLoading } = useGetTicketInfodisQuery(id);
   const [commenter, { isLoading: envoiCommentaire }] =
     useCommenterTicketInfodisMutation();
+  const [ajouterDocs, { isLoading: ajoutPjEnCours }] =
+    useAddDocumentsTicketInfodisMutation();
   const [planifier] = usePlanifierTicketInfodisMutation();
   const [cloturer, { isLoading: clotureEnCours }] =
     useCloturerTicketInfodisMutation();
@@ -786,6 +809,43 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
       )}
 
       <PiecesJointes ticket={ticket} urlBase={TICKETS_INFODIS_URL} />
+
+      {peutEcrire && vivant && (
+        <label className="tki-ajout-pj">
+          {ajoutPjEnCours ? "Envoi…" : "📎 Ajouter une pièce jointe"}
+          <input
+            type="file"
+            multiple
+            accept="image/*,application/pdf"
+            onChange={async (e) => {
+              const fichiers = [...e.target.files];
+              e.target.value = "";
+              if (!fichiers.length) return;
+              const fd = new FormData();
+              fichiers.forEach((f) => fd.append("fichiers", f));
+              try {
+                await ajouterDocs({ id, formData: fd }).unwrap();
+                signaler({ tone: "ok", texte: "Pièce(s) jointe(s) ajoutée(s)" });
+              } catch (err) {
+                signaler({
+                  tone: "err",
+                  texte: err?.data?.message || "Ajout impossible",
+                });
+              }
+            }}
+          />
+        </label>
+      )}
+
+      {(ticket.relances || []).length > 0 && (
+        <p className="tki-relances">
+          🔁 Relancé {ticket.relances.length} fois — dernière le{" "}
+          {fmtDateHeure(ticket.relances[ticket.relances.length - 1].envoyeLe)}
+          {ticket.relances[ticket.relances.length - 1].testMode
+            ? " (mode test)"
+            : ""}
+        </p>
+      )}
 
       {peutEcrire && vivant && (
         <div className="tki-actions">
@@ -1036,6 +1096,8 @@ const Parametres = () => {
     testEmails: (config?.testEmails || []).join("\n"),
     testMode: config?.testMode !== false,
     categories: (config?.categories || []).join("\n"),
+    alerteContratEmails: (config?.alerteContratEmails || []).join("\n"),
+    relanceJours: String(config?.relanceJours ?? 3),
   };
 
   const maj = (champ, valeur) => setForm({ ...etat, [champ]: valeur });
@@ -1048,6 +1110,8 @@ const Parametres = () => {
         testEmails: enLignes(etat.testEmails),
         testMode: etat.testMode,
         categories: enLignes(etat.categories),
+        alerteContratEmails: enLignes(etat.alerteContratEmails),
+        relanceJours: Number(etat.relanceJours) || 0,
       }).unwrap();
       signaler({ tone: "ok", texte: "Paramètres enregistrés" });
       setForm(null);
@@ -1104,6 +1168,26 @@ const Parametres = () => {
           onChange={(e) => maj("categories", e.target.value)}
         />
       </label>
+      <div className="tki-form-grille">
+        <label>
+          Relance automatique d'Infodis après N jours sans date (0 = coupée)
+          <input
+            type="number"
+            min="0"
+            value={etat.relanceJours}
+            onChange={(e) => maj("relanceJours", e.target.value)}
+          />
+        </label>
+        <label>
+          Alertes contrat 80 % / 100 % — destinataires internes (une adresse
+          par ligne, repli : adresses de test)
+          <textarea
+            rows={3}
+            value={etat.alerteContratEmails}
+            onChange={(e) => maj("alerteContratEmails", e.target.value)}
+          />
+        </label>
+      </div>
       <button
         className="tki-btn tki-btn-principal"
         onClick={enregistrer}
@@ -1117,6 +1201,7 @@ const Parametres = () => {
 
 // ── Écran ────────────────────────────────────────────────────────────────────
 const AdminTicketsInfodisScreen = () => {
+  const dispatch = useDispatch();
   const { userInfo } = useSelector((state) => state.auth);
   const peutEcrire = hasModuleAccess(userInfo, MODULE, "write");
   const peutSupprimer = hasModuleAccess(userInfo, MODULE, "delete");
@@ -1131,6 +1216,43 @@ const AdminTicketsInfodisScreen = () => {
   const [recherche, setRecherche] = useState("");
   const [filtreSociete, setFiltreSociete] = useState("");
   const [filtrePriorite, setFiltrePriorite] = useState("");
+
+  // TEMPS RÉEL : toute mutation (création, date, commentaire, clôture…) émet
+  // « ticketInfodis:refresh » — on invalide le cache RTK, les écrans ouverts
+  // se rafraîchissent sans F5. « ticketInfodis:notif » (ciblé créateur) donne
+  // en plus un bandeau quand Infodis planifie ou répond.
+  useEffect(() => {
+    const socket = getSocket();
+    const surRefresh = () =>
+      dispatch(
+        apiSlice.util.invalidateTags(["TicketInfodis", "TicketInfodisContrat"]),
+      );
+    const surNotif = (p) =>
+      setFeedback({
+        tone: "ok",
+        texte:
+          p?.type === "commentaire-presta"
+            ? `Infodis a répondu sur le ticket ${p.numero}`
+            : `Intervention planifiée sur le ticket ${p?.numero || ""}`,
+      });
+    socket.on("ticketInfodis:refresh", surRefresh);
+    socket.on("ticketInfodis:notif", surNotif);
+    return () => {
+      socket.off("ticketInfodis:refresh", surRefresh);
+      socket.off("ticketInfodis:notif", surNotif);
+    };
+  }, [dispatch]);
+
+  // Échap ferme le détail ou le formulaire — navigation clavier naturelle.
+  useEffect(() => {
+    const surTouche = (e) => {
+      if (e.key !== "Escape") return;
+      setTicketOuvert(null);
+      setCreationOuverte(false);
+    };
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, []);
 
   const { data: referentiel } = useGetTicketsInfodisReferentielQuery();
   // On charge TOUT (vivants + clos) une fois : les indicateurs ont besoin des
@@ -1241,7 +1363,7 @@ const AdminTicketsInfodisScreen = () => {
           </div>
         </div>
 
-        {peutEcrire && vue !== "parametres" && (
+        {peutEcrire && (vue === "encours" || vue === "archives") && (
           <JaugeContrat estAdmin={estAdmin} />
         )}
 
@@ -1265,12 +1387,24 @@ const AdminTicketsInfodisScreen = () => {
               onClick={() => setVue("encours")}
             >
               En cours
+              <span className="tki-onglet-compte">
+                {indicateurs.aPlanifier + indicateurs.planifies}
+              </span>
             </button>
             <button
               className={vue === "archives" ? "actif" : ""}
               onClick={() => setVue("archives")}
             >
               Archivés
+              <span className="tki-onglet-compte">
+                {tickets.filter((t) => !["nouveau", "planifie"].includes(t.statut)).length}
+              </span>
+            </button>
+            <button
+              className={vue === "stats" ? "actif" : ""}
+              onClick={() => setVue("stats")}
+            >
+              📊 Statistiques
             </button>
             {estAdmin && (
               <button
@@ -1281,7 +1415,7 @@ const AdminTicketsInfodisScreen = () => {
               </button>
             )}
           </div>
-          {vue !== "parametres" && (
+          {vue !== "parametres" && vue !== "stats" && (
             <div className="tki-filtres">
               <input
                 type="search"
@@ -1311,16 +1445,25 @@ const AdminTicketsInfodisScreen = () => {
                   </option>
                 ))}
               </select>
+              <button
+                className="tki-btn"
+                title="Relevé Excel de tous les tickets (le proxy relaie la navigation)"
+                onClick={() => window.open(`${TICKETS_INFODIS_URL}/export`)}
+              >
+                ⬇ Excel
+              </button>
             </div>
           )}
         </div>
+
+        {vue === "stats" && <TicketsInfodisStats />}
 
         {vue === "parametres" ? (
           <>
             <EditionContrat />
             <Parametres />
           </>
-        ) : (
+        ) : vue === "stats" ? null : (
           <div
             className={`tki-liste-et-detail ${ticketOuvert ? "avec-detail" : ""}`}
           >

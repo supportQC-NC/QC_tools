@@ -31,6 +31,17 @@ const ticketInfodisConfigSchema = new mongoose.Schema(
     testEmails: { type: [String], default: [] },
     // Catégories de panne proposées à la création (éditables par l'admin).
     categories: { type: [String], default: CATEGORIES_DEFAUT },
+    // Destinataires INTERNES des alertes de consommation du contrat (80 % /
+    // 100 %) — repli : les adresses de test puis support@. Ces alertes ne
+    // passent PAS par le mode test : elles ne partent jamais chez Infodis.
+    // Défaut : n.leroux (demande client du 18/12/2026), modifiable à l'écran.
+    alerteContratEmails: {
+      type: [String],
+      default: ["n.leroux@quincaillerie.nc"],
+    },
+    // Relance automatique des tickets restés « à planifier » : nombre de
+    // jours sans confirmation avant renvoi de l'email à Infodis (0 = coupé).
+    relanceJours: { type: Number, default: 3 },
   },
   { timestamps: true },
 );

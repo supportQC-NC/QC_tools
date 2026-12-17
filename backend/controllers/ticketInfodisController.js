@@ -24,9 +24,13 @@ import {
   openDownloadStream,
 } from "../utils/gridfsBucket.js";
 import { TICKETS_INFODIS_BUCKET } from "../config/ticketsInfodis.js";
+import ExcelJS from "exceljs";
+import { envoyerClasseur } from "../utils/envoyerClasseur.js";
 import {
   envoyerTicketAInfodis,
   notifierPlanification,
+  notifierCommentairePresta,
+  envoyerAlerteContrat,
 } from "../services/ticketInfodisEmailService.js";
 
 const POPULATE = [
@@ -44,6 +48,21 @@ const decodeNom = (nom) => {
     return Buffer.from(nom, "latin1").toString("utf8");
   } catch {
     return nom;
+  }
+};
+
+// Temps réel : un événement GLOBAL rafraîchit les écrans ouverts (volumes
+// faibles, pas de salon dédié), un événement CIBLÉ `user:<id>` alimente le
+// créateur du ticket (date confirmée, réponse d'Infodis).
+const emettreMaj = (req, ticket, type) => {
+  const io = req.app.get("io");
+  if (!io) return;
+  io.emit("ticketInfodis:refresh", { ticketId: String(ticket._id), type });
+  if (["planification", "commentaire-presta"].includes(type)) {
+    io.to(`user:${String(ticket.createur?._id || ticket.createur)}`).emit(
+      "ticketInfodis:notif",
+      { ticketId: String(ticket._id), numero: ticket.numero, type },
+    );
   }
 };
 
@@ -127,6 +146,7 @@ const creerTicket = asyncHandler(async (req, res) => {
   const config = await getTicketInfodisConfig();
   ticket.emailCreation = await envoyerTicketAInfodis(ticket, entreprise, config);
   await ticket.save();
+  emettreMaj(req, ticket, "creation");
 
   res.status(201).json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 });
@@ -166,6 +186,7 @@ const commenterTicket = asyncHandler(async (req, res) => {
     texte,
   });
   await ticket.save();
+  emettreMaj(req, ticket, "commentaire");
   res.status(201).json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 });
 
@@ -179,11 +200,12 @@ const planifierTicketInterne = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Ticket introuvable");
   }
-  await appliquerPlanification(ticket, req.body.dateIntervention, req.user, res);
+  await appliquerPlanification(req, ticket, req.body.dateIntervention, res);
 });
 
 // Cœur partagé interne/presta de la confirmation de date.
-const appliquerPlanification = async (ticket, dateBrute, user, res) => {
+const appliquerPlanification = async (req, ticket, dateBrute, res) => {
+  const user = req.user;
   if (!["nouveau", "planifie"].includes(ticket.statut)) {
     res.status(409);
     throw new Error("Ticket clôturé : date non modifiable");
@@ -207,6 +229,7 @@ const appliquerPlanification = async (ticket, dateBrute, user, res) => {
     ]);
     await notifierPlanification(ticket, entreprise, createur);
   }
+  emettreMaj(req, ticket, "planification");
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 };
 
@@ -240,9 +263,46 @@ const cloturerTicket = asyncHandler(async (req, res) => {
   // toujours (l'historique des tranches de 50 h reste exact même après
   // renouvellement). Clôturé sans contrat ouvert -> comptabilisé « hors
   // contrat », rattrapable à la création du premier contrat.
-  const contratActif = await ContratInfodis.findOne({ actif: true }).select("_id");
+  const contratActif = await ContratInfodis.findOne({ actif: true });
   if (contratActif) ticket.contrat = contratActif._id;
   await ticket.save();
+  emettreMaj(req, ticket, "cloture");
+
+  // ALERTE DE CONSOMMATION : si cette clôture fait franchir 80 % ou 100 % de
+  // la tranche, prévenir les admins — UNE alerte par seuil et par tranche
+  // (drapeaux alerte80Le / alerte100Le sur le contrat). Best-effort.
+  if (contratActif) {
+    try {
+      const [agg] = await TicketInfodis.aggregate([
+        {
+          $match: {
+            statut: "archive",
+            contrat: contratActif._id,
+            tempsMinutes: { $gt: 0 },
+          },
+        },
+        { $group: { _id: null, minutes: { $sum: "$tempsMinutes" } } },
+      ]);
+      const conso = (agg?.minutes || 0) + (contratActif.ajustementMinutes || 0);
+      const total = (contratActif.heuresTotal || 50) * 60;
+      const pct = total ? (conso / total) * 100 : 0;
+      const config = await getTicketInfodisConfig();
+      if (pct >= 100 && !contratActif.alerte100Le) {
+        if (await envoyerAlerteContrat(contratActif, conso, 100, config)) {
+          contratActif.alerte100Le = new Date();
+          await contratActif.save();
+        }
+      } else if (pct >= 80 && !contratActif.alerte80Le) {
+        if (await envoyerAlerteContrat(contratActif, conso, 80, config)) {
+          contratActif.alerte80Le = new Date();
+          await contratActif.save();
+        }
+      }
+    } catch (e) {
+      console.warn(`[ticketInfodis] alerte contrat non évaluée : ${e.message}`);
+    }
+  }
+
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 });
 
@@ -373,6 +433,7 @@ const annulerTicket = asyncHandler(async (req, res) => {
   ticket.annulePar = req.user._id;
   ticket.annuleLe = new Date();
   await ticket.save();
+  emettreMaj(req, ticket, "annulation");
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 });
 
@@ -394,6 +455,71 @@ const supprimerTicket = asyncHandler(async (req, res) => {
   }
   await TicketInfodis.deleteOne({ _id: ticket._id });
   res.json({ message: "Ticket supprimé" });
+});
+
+// Ajout de pièces jointes APRÈS création (une photo demandée en cours
+// d'échange, le rapport d'intervention d'Infodis…) — tickets vivants
+// uniquement : un ticket archivé est un dossier clos.
+const ajouterPiecesJointes = async (req, res, ticket, parPrestataire) => {
+  if (!["nouveau", "planifie"].includes(ticket.statut)) {
+    res.status(409);
+    throw new Error("Ticket clôturé : pièces jointes figées");
+  }
+  const files = req.files || [];
+  if (!files.length) {
+    res.status(400);
+    throw new Error("Aucun fichier fourni");
+  }
+  if ((ticket.piecesJointes || []).length + files.length > 16) {
+    res.status(400);
+    throw new Error("Trop de pièces jointes sur ce ticket (16 max)");
+  }
+  for (const f of files) {
+    const fileName = decodeNom(f.originalname);
+    const fileId = await uploadBufferToGridFS(
+      f.buffer,
+      fileName,
+      f.mimetype || "application/octet-stream",
+      TICKETS_INFODIS_BUCKET,
+    );
+    ticket.piecesJointes.push({
+      fileId,
+      fileName,
+      mimeType: f.mimetype || "application/octet-stream",
+      size: f.size || f.buffer.length || 0,
+      uploadedBy: req.user._id,
+    });
+  }
+  await ticket.save();
+  emettreMaj(req, ticket, parPrestataire ? "pj-presta" : "pj");
+  res.status(201).json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
+};
+
+// @desc    Ajouter des pièces jointes à un ticket vivant (côté interne)
+// @route   POST /api/tickets-infodis/:id/documents   (multipart fichiers[])
+// @access  module ticket_infodis (write)
+const ajouterDocuments = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findById(req.params.id);
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  await ajouterPiecesJointes(req, res, ticket, false);
+});
+
+// @desc    Ajouter des pièces jointes (côté Infodis, tickets vivants)
+// @route   POST /api/tickets-infodis/presta/:id/documents
+// @access  module ticket_infodis_presta (write)
+const ajouterDocumentsPresta = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findOne({
+    _id: req.params.id,
+    ...FILTRE_PRESTA,
+  });
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  await ajouterPiecesJointes(req, res, ticket, true);
 });
 
 // ── Pièces jointes ───────────────────────────────────────────────────────────
@@ -450,6 +576,13 @@ const updateConfig = asyncHandler(async (req, res) => {
     cfg.testEmails = nettoieEmails(req.body.testEmails);
   }
   if (req.body.testMode !== undefined) cfg.testMode = !!req.body.testMode;
+  if (req.body.alerteContratEmails !== undefined) {
+    cfg.alerteContratEmails = nettoieEmails(req.body.alerteContratEmails);
+  }
+  if (req.body.relanceJours !== undefined) {
+    const j = Number(req.body.relanceJours);
+    cfg.relanceJours = Number.isFinite(j) && j >= 0 ? Math.round(j) : 3;
+  }
   if (req.body.categories !== undefined) {
     cfg.categories = (Array.isArray(req.body.categories) ? req.body.categories : [])
       .map((c) => String(c).trim())
@@ -471,6 +604,180 @@ const getReferentiel = asyncHandler(async (_req, res) => {
     categories: cfg.categories,
     testMode: cfg.testMode,
     entreprises,
+  });
+});
+
+// ── Export Excel (relevé des interventions) ──────────────────────────────────
+
+const LIBELLE_STATUT_EXPORT = {
+  nouveau: "À planifier",
+  planifie: "Planifié",
+  archive: "Archivé",
+  annule: "Annulé",
+};
+
+// @desc    Relevé Excel des tickets — tout l'historique, ou une seule tranche
+//          (?contratId=) pour vérifier la facture d'Infodis.
+// @route   GET /api/tickets-infodis/export[?contratId=]
+// @access  module ticket_infodis (read)
+const exporterTickets = asyncHandler(async (req, res) => {
+  const filtre = {};
+  let suffixe = "complet";
+  if (req.query.contratId) {
+    filtre.contrat = req.query.contratId;
+    filtre.statut = "archive";
+    suffixe = "contrat";
+  }
+  const tickets = await TicketInfodis.find(filtre)
+    .sort({ createdAt: 1 })
+    .populate(POPULATE)
+    .lean();
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Tickets Infodis");
+  ws.columns = [
+    { header: "N°", key: "numero", width: 14 },
+    { header: "Statut", key: "statut", width: 12 },
+    { header: "Priorité", key: "priorite", width: 10 },
+    { header: "Société", key: "societe", width: 10 },
+    { header: "Catégorie", key: "categorie", width: 16 },
+    { header: "Titre", key: "titre", width: 42 },
+    { header: "Demandeur", key: "demandeur", width: 18 },
+    { header: "Créé par", key: "createur", width: 18 },
+    { header: "Créé le", key: "creeLe", width: 17 },
+    { header: "Planifié le", key: "planifieLe", width: 17 },
+    { header: "Intervention", key: "intervention", width: 17 },
+    { header: "Clôturé le", key: "clotureLe", width: 17 },
+    { header: "Temps (min)", key: "tempsMin", width: 12 },
+    { header: "Temps (h)", key: "tempsH", width: 10 },
+    { header: "Relances", key: "relances", width: 9 },
+  ];
+  ws.getRow(1).font = { bold: true };
+
+  const d = (v) => (v ? new Date(v) : "");
+  for (const t of tickets) {
+    ws.addRow({
+      numero: t.numero,
+      statut: LIBELLE_STATUT_EXPORT[t.statut] || t.statut,
+      priorite: t.priorite,
+      societe: t.entreprise?.trigramme || "",
+      categorie: t.categorie || "",
+      titre: t.titre,
+      demandeur: t.demandeur || "",
+      createur: t.createur?.name || "",
+      creeLe: d(t.createdAt),
+      planifieLe: d(t.planifieLe),
+      intervention: d(t.dateIntervention),
+      clotureLe: d(t.clotureLe),
+      tempsMin: t.tempsMinutes ?? "",
+      tempsH: t.tempsMinutes ? Math.round((t.tempsMinutes / 60) * 100) / 100 : "",
+      relances: (t.relances || []).length || "",
+    });
+  }
+  // Format date lisible sur les 4 colonnes de dates.
+  for (const col of ["creeLe", "planifieLe", "intervention", "clotureLe"]) {
+    ws.getColumn(col).numFmt = "dd/mm/yyyy hh:mm";
+  }
+  // Ligne de total du temps — c'est elle qu'on compare à la facture.
+  const totalMin = tickets.reduce((n, t) => n + (t.tempsMinutes || 0), 0);
+  const ligneTotal = ws.addRow({
+    titre: "TOTAL",
+    tempsMin: totalMin,
+    tempsH: Math.round((totalMin / 60) * 100) / 100,
+  });
+  ligneTotal.font = { bold: true };
+  ws.autoFilter = { from: "A1", to: `O1` };
+  ws.views = [{ state: "frozen", ySplit: 1 }];
+
+  const horodatage = new Date().toISOString().slice(0, 10);
+  await envoyerClasseur(
+    req,
+    res,
+    wb,
+    `tickets_infodis_${suffixe}_${horodatage}.xlsx`,
+  );
+});
+
+// ── Statistiques de qualité de service ───────────────────────────────────────
+
+// @desc    Délais moyens, répartition par catégorie / société / mois —
+//          les chiffres qui permettent de discuter avec Infodis.
+// @route   GET /api/tickets-infodis/stats
+// @access  module ticket_infodis (read)
+const getStats = asyncHandler(async (_req, res) => {
+  const tickets = await TicketInfodis.find({ statut: { $ne: "annule" } })
+    .select(
+      "statut priorite categorie tempsMinutes createdAt planifieLe clotureLe entreprise relances",
+    )
+    .populate({ path: "entreprise", select: "trigramme" })
+    .lean();
+
+  const moyenne = (valeurs) =>
+    valeurs.length
+      ? valeurs.reduce((a, b) => a + b, 0) / valeurs.length
+      : null;
+  const heures = (ms) => (ms === null ? null : Math.round((ms / 3600000) * 10) / 10);
+
+  const delaisPlanif = tickets
+    .filter((t) => t.planifieLe)
+    .map((t) => new Date(t.planifieLe) - new Date(t.createdAt));
+  const delaisCloture = tickets
+    .filter((t) => t.clotureLe && t.planifieLe)
+    .map((t) => new Date(t.clotureLe) - new Date(t.planifieLe));
+  const delaisTotal = tickets
+    .filter((t) => t.clotureLe)
+    .map((t) => new Date(t.clotureLe) - new Date(t.createdAt));
+
+  const grouper = (cle) => {
+    const map = new Map();
+    for (const t of tickets) {
+      const k = cle(t) || "—";
+      const e = map.get(k) || { nb: 0, minutes: 0 };
+      e.nb += 1;
+      e.minutes += t.tempsMinutes || 0;
+      map.set(k, e);
+    }
+    return [...map.entries()]
+      .map(([libelle, v]) => ({ libelle, ...v }))
+      .sort((a, b) => b.nb - a.nb);
+  };
+
+  // 12 derniers mois (créations + temps clôturé dans le mois de clôture).
+  const parMois = [];
+  const maintenant = new Date();
+  for (let i = 11; i >= 0; i--) {
+    const debut = new Date(maintenant.getFullYear(), maintenant.getMonth() - i, 1);
+    const fin = new Date(maintenant.getFullYear(), maintenant.getMonth() - i + 1, 1);
+    parMois.push({
+      mois: debut.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" }),
+      nb: tickets.filter(
+        (t) => new Date(t.createdAt) >= debut && new Date(t.createdAt) < fin,
+      ).length,
+      minutes: tickets
+        .filter(
+          (t) =>
+            t.clotureLe && new Date(t.clotureLe) >= debut && new Date(t.clotureLe) < fin,
+        )
+        .reduce((n, t) => n + (t.tempsMinutes || 0), 0),
+    });
+  }
+
+  res.json({
+    totaux: {
+      tickets: tickets.length,
+      clotures: tickets.filter((t) => t.statut === "archive").length,
+      minutes: tickets.reduce((n, t) => n + (t.tempsMinutes || 0), 0),
+      relances: tickets.reduce((n, t) => n + (t.relances || []).length, 0),
+      urgents: tickets.filter((t) => t.priorite === "urgente").length,
+    },
+    delaisHeures: {
+      creationPlanification: heures(moyenne(delaisPlanif)),
+      planificationCloture: heures(moyenne(delaisCloture)),
+      creationCloture: heures(moyenne(delaisTotal)),
+    },
+    parCategorie: grouper((t) => t.categorie),
+    parSociete: grouper((t) => t.entreprise?.trigramme),
+    parMois,
   });
 });
 
@@ -522,7 +829,7 @@ const planifierTicketPresta = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Ticket introuvable");
   }
-  await appliquerPlanification(ticket, req.body.dateIntervention, req.user, res);
+  await appliquerPlanification(req, ticket, req.body.dateIntervention, res);
 });
 
 // @desc    Commenter (côté Infodis)
@@ -549,6 +856,16 @@ const commenterTicketPresta = asyncHandler(async (req, res) => {
     texte,
   });
   await ticket.save();
+
+  // La réponse d'Infodis ne doit pas se perdre : email au créateur + signal
+  // temps réel (le volume reste faible, pas de risque de spam).
+  const [createur, entreprise] = await Promise.all([
+    User.findById(ticket.createur).select("name email").lean(),
+    Entreprise.findById(ticket.entreprise).select("trigramme nomComplet").lean(),
+  ]);
+  await notifierCommentairePresta(ticket, entreprise, createur, texte);
+  emettreMaj(req, ticket, "commentaire-presta");
+
   res
     .status(201)
     .json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
@@ -585,6 +902,10 @@ export {
   getContrats,
   renouvelerContrat,
   updateContrat,
+  exporterTickets,
+  getStats,
+  ajouterDocuments,
+  ajouterDocumentsPresta,
   listerTicketsPresta,
   getTicketPresta,
   planifierTicketPresta,

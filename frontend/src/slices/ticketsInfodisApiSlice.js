@@ -106,6 +106,34 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
       invalidatesTags: ["TicketInfodisConfig"],
     }),
 
+    // ─── Statistiques & pièces jointes ────────────────────────────────────
+    getTicketsInfodisStats: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/stats` }),
+      providesTags: ["TicketInfodis"],
+    }),
+
+    addDocumentsTicketInfodis: builder.mutation({
+      // body = FormData (fichiers[])
+      query: ({ id, formData }) => ({
+        url: `${TICKETS_INFODIS_URL}/${id}/documents`,
+        method: "POST",
+        body: formData,
+      }),
+      invalidatesTags: (r, e, { id }) => [
+        "TicketInfodis",
+        { type: "TicketInfodis", id },
+      ],
+    }),
+
+    addDocumentsTicketPresta: builder.mutation({
+      query: ({ id, formData }) => ({
+        url: `${TICKETS_INFODIS_URL}/presta/${id}/documents`,
+        method: "POST",
+        body: formData,
+      }),
+      invalidatesTags: ["TicketInfodis"],
+    }),
+
     // ─── Contrat d'heures (tranches de 50 h renouvelables) ───────────────
     getContratsInfodis: builder.query({
       query: () => ({ url: `${TICKETS_INFODIS_URL}/contrats` }),
@@ -168,6 +196,9 @@ export const {
   useDeleteTicketInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
+  useGetTicketsInfodisStatsQuery,
+  useAddDocumentsTicketInfodisMutation,
+  useAddDocumentsTicketPrestaMutation,
   useGetContratsInfodisQuery,
   useRenouvelerContratInfodisMutation,
   useUpdateContratInfodisMutation,

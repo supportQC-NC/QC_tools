@@ -2,7 +2,11 @@
 //
 // Emails du module Tickets Infodis :
 //   - à la CRÉATION d'un ticket -> Infodis (avec les pièces jointes) ;
-//   - à la PLANIFICATION (date confirmée) -> le créateur du ticket.
+//   - à la PLANIFICATION (date confirmée) -> le créateur du ticket ;
+//   - au COMMENTAIRE d'Infodis -> le créateur du ticket ;
+//   - en RELANCE automatique (ticket resté « à planifier ») -> Infodis ;
+//   - en ALERTE de consommation du contrat (80 % / 100 %) -> les admins
+//     internes (JAMAIS Infodis, et hors mode test : destinataires internes).
 //
 // ⚠️ MODE TEST (TicketInfodisConfig.testMode, ACTIF par défaut) : l'email de
 // création est redirigé vers les adresses de test au lieu d'Infodis, avec un
@@ -80,20 +84,24 @@ const corpsHtmlTicket = (ticket, entreprise) => `
     </p>
   </div>`;
 
+/** Destinataires effectifs d'un envoi « vers Infodis » (mode test compris). */
+export const destinatairesInfodis = (config) => {
+  const testMode = config?.testMode !== false; // défaut sûr : test
+  const reels = (config?.emailsInfodis || []).filter(Boolean);
+  const tests = (config?.testEmails || []).filter(Boolean);
+  return {
+    testMode,
+    destinataires: testMode ? (tests.length ? tests : TEST_EMAILS_DEFAUT) : reels,
+  };
+};
+
 /**
  * Envoie le ticket à Infodis (ou aux adresses de test). Renvoie la trace à
  * stocker dans `ticket.emailCreation` — l'échec d'envoi NE bloque PAS la
  * création du ticket, il est tracé et signalé à l'écran.
  */
 export const envoyerTicketAInfodis = async (ticket, entreprise, config) => {
-  const testMode = config?.testMode !== false; // défaut sûr : test
-  const reels = (config?.emailsInfodis || []).filter(Boolean);
-  const tests = (config?.testEmails || []).filter(Boolean);
-  const destinataires = testMode
-    ? tests.length
-      ? tests
-      : TEST_EMAILS_DEFAUT
-    : reels;
+  const { testMode, destinataires } = destinatairesInfodis(config);
 
   const trace = {
     envoyeLe: null,
@@ -165,6 +173,128 @@ export const notifierPlanification = async (ticket, entreprise, createur) => {
   } catch (e) {
     console.warn(
       `[ticketInfodis] notification planification ${ticket.numero} non envoyée : ${e.message}`,
+    );
+  }
+};
+
+/**
+ * RELANCE d'un ticket resté « à planifier » : même corps que la création,
+ * objet préfixé « Relance n°X ». Renvoie la trace à pousser dans
+ * `ticket.relances` (le scheduler décide du rythme, pas ce service).
+ */
+export const envoyerRelanceAInfodis = async (
+  ticket,
+  entreprise,
+  config,
+  numeroRelance,
+) => {
+  const { testMode, destinataires } = destinatairesInfodis(config);
+  const trace = { envoyeLe: null, destinataires, testMode, erreur: "" };
+  if (!destinataires.length) {
+    trace.erreur = "Aucune adresse Infodis configurée";
+    return trace;
+  }
+  try {
+    await sendEmail({
+      email: destinataires,
+      subject: `${testMode ? "[TEST] " : ""}[${ticket.numero}] Relance n°${numeroRelance} — ${ticket.titre}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:640px">
+          <p style="background:#fff3cd;border-radius:6px;padding:8px 12px">
+            <strong>Relance n°${numeroRelance}</strong> — ce ticket attend une
+            date d'intervention depuis le ${fmtDate(ticket.createdAt)}.
+          </p>
+          ${corpsHtmlTicket(ticket, entreprise)}
+        </div>`,
+      module: "ticket_infodis",
+    });
+    trace.envoyeLe = new Date();
+  } catch (e) {
+    trace.erreur = e.message || "Échec d'envoi";
+  }
+  return trace;
+};
+
+/**
+ * ALERTE INTERNE de consommation du contrat (seuil 80 ou 100 %). Destinataires
+ * = config.alerteContratEmails, repli adresses de test puis support@. Ne passe
+ * pas par le mode test : c'est un courriel interne, jamais envoyé à Infodis.
+ * Best-effort : un échec est journalisé, l'appelant n'est pas bloqué.
+ */
+export const envoyerAlerteContrat = async (contrat, consommeMinutes, seuil, config) => {
+  const destinataires = (config?.alerteContratEmails || []).filter(Boolean);
+  const repli = (config?.testEmails || []).filter(Boolean);
+  const cibles = destinataires.length
+    ? destinataires
+    : repli.length
+      ? repli
+      : TEST_EMAILS_DEFAUT;
+
+  const totalMinutes = (contrat.heuresTotal || 50) * 60;
+  const fmtH = (m) => {
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return h ? `${h} h${r ? ` ${String(r).padStart(2, "0")}` : ""}` : `${r} min`;
+  };
+
+  try {
+    await sendEmail({
+      email: cibles,
+      subject:
+        seuil >= 100
+          ? `⚠️ Contrat Infodis ÉPUISÉ — ${fmtH(consommeMinutes)} consommées sur ${contrat.heuresTotal} h`
+          : `Contrat Infodis à ${seuil} % — ${fmtH(consommeMinutes)} consommées sur ${contrat.heuresTotal} h`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:640px">
+          <h2 style="margin:0 0 8px">${
+            seuil >= 100
+              ? "La tranche d'heures Infodis est épuisée"
+              : `La tranche d'heures Infodis atteint ${seuil} %`
+          }</h2>
+          <p>
+            Tranche de <strong>${contrat.heuresTotal} h</strong> ouverte le
+            ${fmtDate(contrat.debutLe)} :
+            <strong>${fmtH(consommeMinutes)}</strong> consommées
+            (${Math.round((consommeMinutes / totalMinutes) * 100)} %).
+          </p>
+          <p>${
+            seuil >= 100
+              ? "Prévoir le renouvellement auprès d'Infodis, puis « Renouveler » sur l'écran Tickets Infodis."
+              : "Anticiper la commande de la prochaine tranche auprès d'Infodis."
+          }</p>
+          <p style="color:#999;font-size:12px">Email automatique de l'outil interne — alerte envoyée une seule fois par seuil et par tranche.</p>
+        </div>`,
+      module: "ticket_infodis",
+    });
+    return true;
+  } catch (e) {
+    console.warn(`[ticketInfodis] alerte contrat ${seuil}% non envoyée : ${e.message}`);
+    return false;
+  }
+};
+
+/**
+ * COMMENTAIRE d'Infodis -> email au créateur du ticket (il n'a aucune raison
+ * de garder l'écran ouvert ; la réponse ne doit pas se perdre). Best-effort.
+ */
+export const notifierCommentairePresta = async (ticket, entreprise, createur, texte) => {
+  if (!createur?.email) return;
+  try {
+    await sendEmail({
+      email: createur.email,
+      subject: `[${ticket.numero}] Réponse d'Infodis — ${ticket.titre}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:640px">
+          <p>Infodis a répondu sur le ticket <strong>${echappe(ticket.numero)} —
+          ${echappe(ticket.titre)}</strong> (${echappe(entreprise?.trigramme || "")}) :</p>
+          <blockquote style="border-left:3px solid #4f8cff;margin:8px 0;padding:6px 12px;white-space:pre-wrap">${echappe(texte)}</blockquote>
+          <p style="color:#999;font-size:12px">Répondre depuis l'écran Tickets Infodis de l'outil — pas à cet email.</p>
+        </div>`,
+      module: "ticket_infodis",
+    });
+  } catch (e) {
+    console.warn(
+      `[ticketInfodis] notification commentaire ${ticket.numero} non envoyée : ${e.message}`,
     );
   }
 };

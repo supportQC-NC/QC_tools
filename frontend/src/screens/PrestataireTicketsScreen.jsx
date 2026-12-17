@@ -11,6 +11,7 @@ import {
   useGetTicketsPrestaQuery,
   usePlanifierTicketPrestaMutation,
   useCommenterTicketPrestaMutation,
+  useAddDocumentsTicketPrestaMutation,
 } from "../slices/ticketsInfodisApiSlice";
 import {
   FilCommentaires,
@@ -34,6 +35,8 @@ const CarteTicket = ({ ticket }) => {
     usePlanifierTicketPrestaMutation();
   const [commenter, { isLoading: envoiCommentaire }] =
     useCommenterTicketPrestaMutation();
+  const [ajouterDocs, { isLoading: ajoutPjEnCours }] =
+    useAddDocumentsTicketPrestaMutation();
   const [date, setDate] = useState("");
   const [ouvert, setOuvert] = useState(false);
 
@@ -121,6 +124,30 @@ const CarteTicket = ({ ticket }) => {
             <p className="tki-description">{ticket.description}</p>
           )}
           <PiecesJointes ticket={ticket} urlBase={URL_PRESTA} />
+          <label className="tki-ajout-pj">
+            {ajoutPjEnCours ? "Envoi…" : "📎 Joindre un document (rapport, photo…)"}
+            <input
+              type="file"
+              multiple
+              accept="image/*,application/pdf"
+              onChange={async (e) => {
+                const fichiers = [...e.target.files];
+                e.target.value = "";
+                if (!fichiers.length) return;
+                const fd = new FormData();
+                fichiers.forEach((f) => fd.append("fichiers", f));
+                try {
+                  await ajouterDocs({ id: ticket._id, formData: fd }).unwrap();
+                  signaler({ tone: "ok", texte: "Document(s) ajouté(s)" });
+                } catch (err) {
+                  signaler({
+                    tone: "err",
+                    texte: err?.data?.message || "Ajout impossible",
+                  });
+                }
+              }}
+            />
+          </label>
           <FilCommentaires
             ticket={ticket}
             envoiEnCours={envoiCommentaire}

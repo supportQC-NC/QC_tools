@@ -26,6 +26,10 @@ const contratInfodisSchema = new mongoose.Schema(
     actif: { type: Boolean, default: true },
     ajustementMinutes: { type: Number, default: 0 },
     note: { type: String, default: "" },
+    // Alertes de consommation déjà parties (80 % / 100 %) : posées à l'envoi,
+    // jamais remises à zéro — une alerte par seuil et par tranche.
+    alerte80Le: { type: Date, default: null },
+    alerte100Le: { type: Date, default: null },
   },
   { timestamps: true },
 );

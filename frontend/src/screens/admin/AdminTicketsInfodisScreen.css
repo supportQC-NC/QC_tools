@@ -857,3 +857,124 @@
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid var(--admin-border, #3a3f47);
 }
+
+/* ── Lot pro : compteurs d'onglets, PJ, relances, statistiques ───────────── */
+.tki-onglet-compte {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  padding: 0.05rem 0.45rem;
+  margin-left: 0.4rem;
+}
+.tki-ajout-pj {
+  display: inline-block;
+  border: 1px dashed var(--admin-border, #3a3f47);
+  border-radius: 8px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.84rem;
+  color: var(--admin-text-soft, #9aa0a6);
+  cursor: pointer;
+  margin: 0.2rem 0 0.4rem;
+}
+.tki-ajout-pj:hover {
+  border-color: var(--admin-accent, #4f8cff);
+  color: inherit;
+}
+.tki-ajout-pj input[type="file"] {
+  display: none;
+}
+.tki-relances {
+  color: #ffce8a;
+  font-size: 0.84rem;
+  margin: 0.3rem 0;
+}
+
+/* Statistiques */
+.tki-stats {
+  display: grid;
+  gap: 1rem;
+}
+.tki-stats-bloc {
+  background: var(--admin-card, #23262d);
+  border: 1px solid var(--admin-border, #3a3f47);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+}
+.tki-stats-bloc h4 {
+  margin: 0 0 0.6rem;
+}
+.tki-stats-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+.tki-stats-ligne {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) 1fr minmax(110px, auto);
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 0.86rem;
+  margin-bottom: 0.35rem;
+}
+.tki-stats-libelle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tki-stats-barre-fond {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 999px;
+  height: 10px;
+  overflow: hidden;
+}
+.tki-stats-barre {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3a6fd8, #4f8cff);
+}
+.tki-stats-valeur {
+  color: var(--admin-text-soft, #9aa0a6);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Histogramme 12 mois */
+.tki-stats-mois {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.4rem;
+  align-items: end;
+  height: 150px;
+}
+.tki-stats-colonne {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  height: 100%;
+  min-width: 0;
+}
+.tki-stats-colonne-nb {
+  font-size: 0.72rem;
+  color: var(--admin-text-soft, #9aa0a6);
+}
+.tki-stats-colonne-barre {
+  width: 70%;
+  min-height: 2px;
+  align-self: end;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #4f8cff, #3a6fd8);
+}
+.tki-stats-colonne-mois {
+  font-size: 0.68rem;
+  color: var(--admin-text-soft, #9aa0a6);
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .tki-stats-mois {
+    height: 110px;
+  }
+  .tki-stats-colonne-mois {
+    transform: rotate(-45deg);
+  }
+}

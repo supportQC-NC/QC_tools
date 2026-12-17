@@ -18,6 +18,10 @@ import {
   getContrats,
   renouvelerContrat,
   updateContrat,
+  exporterTickets,
+  getStats,
+  ajouterDocuments,
+  ajouterDocumentsPresta,
   listerTickets,
   creerTicket,
   getTicket,
@@ -67,6 +71,7 @@ router.get(
   ...prestaRead,
   telechargerPieceJointePresta,
 );
+router.post("/presta/:id/documents", ...prestaWrite, uploadPj, ajouterDocumentsPresta);
 
 // ── Contrat d'heures (tranches de 50 h renouvelables) ───────────────────────
 // Le compteur est réservé aux utilisateurs qui peuvent DEMANDER un ticket
@@ -74,6 +79,11 @@ router.get(
 router.get("/contrats", ...write, getContrats);
 router.post("/contrats", protect, admin, renouvelerContrat);
 router.put("/contrats/:id", protect, admin, updateContrat);
+
+// ── Export Excel et statistiques (lecteurs du module) ───────────────────────
+// ⚠️ Déclarées AVANT /:id : « export » et « stats » ne sont pas des ObjectId.
+router.get("/export", ...read, exporterTickets);
+router.get("/stats", ...read, getStats);
 
 // ── Configuration (admin) et référentiel du formulaire ──────────────────────
 router.get("/config", protect, admin, getConfig);
@@ -90,5 +100,6 @@ router.patch("/:id/cloture", ...write, cloturerTicket);
 router.patch("/:id/annuler", ...write, annulerTicket);
 router.delete("/:id", ...del, supprimerTicket);
 router.get("/:id/documents/:docId", ...read, telechargerPieceJointe);
+router.post("/:id/documents", ...write, uploadPj, ajouterDocuments);
 
 export default router;

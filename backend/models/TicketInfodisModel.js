@@ -117,6 +117,23 @@ const ticketInfodisSchema = new mongoose.Schema(
     piecesJointes: { type: [pieceJointeSchema], default: [] },
     commentaires: { type: [commentaireSchema], default: [] },
 
+    // Relances automatiques du scheduler (ticket resté « à planifier ») —
+    // trace opposable : combien de fois Infodis a été relancé, et quand.
+    relances: {
+      type: [
+        new mongoose.Schema(
+          {
+            envoyeLe: { type: Date, default: Date.now },
+            destinataires: { type: [String], default: [] },
+            testMode: { type: Boolean, default: false },
+            erreur: { type: String, default: "" },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
     // Trace de l'email de création envoyé à Infodis (diagnostic).
     emailCreation: {
       envoyeLe: { type: Date, default: null },
