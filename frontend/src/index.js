@@ -76,6 +76,12 @@ const AdminMailingScreen = chargerEcran(() => import("./screens/admin/AdminMaili
 const AssistantIAScreen = chargerEcran(() => import("./screens/user/AssistantIAScreen"));
 const VeilleScreen = chargerEcran(() => import("./screens/user/VeilleScreen"));
 const MediathequeScreen = chargerEcran(() => import("./screens/user/MediathequeScreen"));
+const AdminTicketsInfodisScreen = chargerEcran(
+  () => import("./screens/admin/AdminTicketsInfodisScreen"),
+);
+const PrestataireTicketsScreen = chargerEcran(
+  () => import("./screens/PrestataireTicketsScreen"),
+);
 const AdminRecapZonesScreen = chargerEcran(() => import("./screens/admin/AdminRecapZonesScreen"));
 const AdminSuiviInventaireScreen = chargerEcran(() => import("./screens/admin/AdminSuiviInventaireScreen"));
 const AdminSuiviBipageScreen = chargerEcran(() => import("./screens/admin/AdminSuiviBipageScreen"));
@@ -271,6 +277,21 @@ const router = createBrowserRouter(
       {/* Communication · Médiathèque (images/HTML pour signatures mail) */}
       <Route element={<ModuleRoute module="mediatheque" />}>
         <Route path="/mediatheque" element={<MediathequeScreen />} />
+      </Route>
+
+      {/* Tickets Infodis — interventions du prestataire réseau */}
+      <Route element={<ModuleRoute module="ticket_infodis" />}>
+        <Route
+          path="/admin/tickets-infodis"
+          element={<AdminTicketsInfodisScreen />}
+        />
+      </Route>
+      {/* Vue PRESTATAIRE : réservée au compte Infodis */}
+      <Route element={<ModuleRoute module="ticket_infodis_presta" />}>
+        <Route
+          path="/prestataire/tickets"
+          element={<PrestataireTicketsScreen />}
+        />
       </Route>
 
       {/* Gestion · Changement de prix de vente -> module "changement_prix" */}

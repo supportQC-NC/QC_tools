@@ -54,6 +54,13 @@ export const PERMISSION_MODULES = [
   { key: "assistant_ia", label: "Assistant IA", group: "gestion" },
   { key: "veille", label: "Veille", group: "gestion" },
   { key: "mediatheque", label: "Médiathèque (signatures)", group: "gestion" },
+  { key: "ticket_infodis", label: "Tickets Infodis", group: "gestion" },
+  // Accès PRESTATAIRE : à n'accorder qu'au compte Infodis.
+  {
+    key: "ticket_infodis_presta",
+    label: "Tickets Infodis — accès prestataire",
+    group: "gestion",
+  },
   { key: "client", label: "Clients", group: "donnees" },
   { key: "commandes", label: "Commandes", group: "donnees" },
   { key: "facture", label: "Factures", group: "donnees" },
@@ -105,6 +112,8 @@ export const PERMISSION_MODULE_BY_KEY = PERMISSION_MODULES.reduce((acc, m) => {
 
 // Chemin d'écran admin -> clé de permission qui le protège (préfixe).
 export const PATH_MODULE_MAP = [
+  { path: "/admin/tickets-infodis", key: "ticket_infodis" },
+  { path: "/prestataire/tickets", key: "ticket_infodis_presta" },
   // Administration
   { path: "/admin/users", key: "users_admin" },
   // Badges : même module que la gestion des utilisateurs.

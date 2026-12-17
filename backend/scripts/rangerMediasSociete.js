@@ -81,6 +81,14 @@ const SOCIETES = {
   QC: { source: path.join(RACINE_RCOMMUN, "photos"), dossierDbf: "qc" },
   LD: { source: path.join(RACINE_RCOMMUN, "photo_LD"), dossierDbf: "ld" },
   SIT: { source: "\\\\192.168.1.252\\photos", dossierDbf: "sitec" },
+  // Ajoutées le 18/12/2026 pour servir de DONNEUSES à completerPhotosParGencod.js
+  // (petits volumes : 199 et 5 fichiers mesurés sur le Rcommun).
+  AVB: { source: path.join(RACINE_RCOMMUN, "photo_avb"), dossierDbf: "avbimport" },
+  AW: { source: path.join(RACINE_RCOMMUN, "photos_aw"), dossierDbf: "allwoods" },
+  // HD = WELDOM (ex Home Dépôt) : 9 607 fichiers dans `photo_HD`. À ranger
+  // AVANT completerPhotosParGencod.js, sinon elle recevra des photos qu'elle
+  // possède déjà sous son propre nommage.
+  HD: { source: path.join(RACINE_RCOMMUN, "photo_HD"), dossierDbf: "homedepot" },
 };
 
 const CIBLE_PAR_DEFAUT = "\\\\192.168.0.250\\qctool";

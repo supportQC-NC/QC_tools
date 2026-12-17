@@ -53,6 +53,14 @@ export const PERMISSION_MODULES = [
   { key: "assistant_ia", label: "Assistant IA", group: "gestion" },
   { key: "veille", label: "Veille", group: "gestion" },
   { key: "mediatheque", label: "Médiathèque (signatures)", group: "gestion" },
+  { key: "ticket_infodis", label: "Tickets Infodis", group: "gestion" },
+  // Accès PRESTATAIRE : à n'accorder qu'au compte Infodis (il ne voit que ses
+  // tickets en cours, confirme les dates et commente — rien d'autre).
+  {
+    key: "ticket_infodis_presta",
+    label: "Tickets Infodis — accès prestataire",
+    group: "gestion",
+  },
   // ── Données (écrans admin) ────────────────────────────────────────────────
   { key: "client", label: "Clients", group: "donnees" },
   { key: "commandes", label: "Commandes", group: "donnees" },

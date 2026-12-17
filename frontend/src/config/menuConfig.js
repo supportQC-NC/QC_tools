@@ -33,6 +33,7 @@ import {
   HiCalendar,
   HiCog,
   HiPhotograph,
+  HiSupport,
   HiPresentationChartBar,
   HiArchive,
   HiLocationMarker,
@@ -446,6 +447,20 @@ export const moduleMenuStructure = [
         label: "Médiathèque",
         path: "/mediatheque",
         icon: HiPhotograph,
+      },
+      {
+        moduleKey: "ticket_infodis",
+        label: "Tickets Infodis",
+        path: "/admin/tickets-infodis",
+        icon: HiSupport,
+      },
+      // Vue PRESTATAIRE (compte Infodis uniquement) : visible dans sa sidebar
+      // parce que son module est accordé — invisible pour tous les autres.
+      {
+        moduleKey: "ticket_infodis_presta",
+        label: "Mes interventions",
+        path: "/prestataire/tickets",
+        icon: HiSupport,
       },
     ],
   },

@@ -166,6 +166,18 @@ const permissionSchema = new mongoose.Schema(
         write: { type: Boolean, default: false },
         delete: { type: Boolean, default: false },
       },
+      // Tickets Infodis (demandes d'intervention au prestataire réseau)
+      ticket_infodis: {
+        read: { type: Boolean, default: false },
+        write: { type: Boolean, default: false },
+        delete: { type: Boolean, default: false },
+      },
+      // Tickets Infodis — ACCÈS PRESTATAIRE (uniquement le compte Infodis)
+      ticket_infodis_presta: {
+        read: { type: Boolean, default: false },
+        write: { type: Boolean, default: false },
+        delete: { type: Boolean, default: false },
+      },
       // ══════════ DONNÉES (écrans admin) ══════════
       // Clients
       client: {

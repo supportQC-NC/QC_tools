@@ -134,6 +134,9 @@ export const apiSlice = createApi({
     "DocumentsFtp",
     // ========== TAGS PROFILS TYPES (pré-remplissage utilisateur) ==========
     "ProfilUtilisateur",
+    // ========== TAGS TICKETS INFODIS (interventions prestataire réseau) ==========
+    "TicketInfodis",
+    "TicketInfodisConfig",
   ],
   endpoints: (builder) => ({}),
 });
