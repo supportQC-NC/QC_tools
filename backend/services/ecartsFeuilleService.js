@@ -89,6 +89,11 @@ export const calculerEcartsFeuille = async (entreprise, session, options = {}) =
   } = options;
   const toutLeStock = perimetre === "stock";
   const nonBipes = perimetre === "nonbipes";
+  // « BIPÉS SEULS » (17/12/2026, demande client) : l'inverse exact de
+  // « non bipés ». N'a de sens qu'en LISTE DE NART — hors liste, l'univers
+  // « comptés » ne contient déjà que des articles bipés, les deux périmètres
+  // y sont donc équivalents (et l'écran ne propose pas l'option).
+  const bipesSeuls = perimetre === "bipes";
   const parListeNart = Array.isArray(narts);
   const nartsSaisis = parListeNart ? narts : [];
 
@@ -418,6 +423,16 @@ export const calculerEcartsFeuille = async (entreprise, session, options = {}) =
     );
   }
 
+  // « BIPÉS SEULS » : l'inverse du retrait fait par « non bipés » ci-dessus —
+  // on ne garde de l'univers que les articles qui portent AU MOINS UNE ligne
+  // de bipage. Le test est `compte.has`, pas une quantité non nulle : un
+  // article compté à 0 a bien été bipé (l'agent a validé zéro), et le faire
+  // disparaître ici reviendrait à le ranger parmi les non bipés.
+  if (bipesSeuls) {
+    for (const cle of [...univers.keys()])
+      if (!compte.has(cle)) univers.delete(cle);
+  }
+
   const rows = [];
   for (const row of univers.values()) {
     // Article de la liste d'exclusion : JAMAIS sur la feuille (12/12/2026),
@@ -448,8 +463,20 @@ export const calculerEcartsFeuille = async (entreprise, session, options = {}) =
     // centaines d'articles bipés disparaissent de la feuille tout en figurant
     // au Détail des bipages (constaté client, 12/12/2026). À seuil 0 c'est donc
     // l'écart de quantité qui décide ; au-dessus, la valeur comme avant.
+    // ⚠️ « LISTE DE NART » À SEUIL 0 : AUCUN retrait (17/12/2026, demande
+    // client). L'utilisateur a DÉSIGNÉ ses références une par une ; un écart
+    // nul n'est pas une raison de les faire disparaître — c'est au contraire
+    // l'information qu'il vient chercher (« ces 25 articles, où en est-on ? »).
+    // Constaté sur sa liste : 22 NART sur 25 étaient comptés PILE à leur
+    // stock, la feuille n'en sortait que 3 et paraissait vide de la moitié de
+    // la saisie. Un seuil EXPLICITE (> 0) reste respecté dans ce mode : c'est
+    // alors une demande claire de filtrage sur la valeur.
     const sousSeuil =
-      seuil === 0 ? diff === 0 : Math.abs(diffval) <= seuil;
+      seuil === 0
+        ? parListeNart
+          ? false
+          : diff === 0
+        : Math.abs(diffval) <= seuil;
     // Un article CORRIGÉ (correction non purgée) reste affiché même quand son
     // écart repasse sous le seuil — c'est tout l'intérêt de la correction : on
     // doit voir que l'écart a été traité, pas le voir disparaître (demande

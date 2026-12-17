@@ -1385,12 +1385,19 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
  *            · "nonbipes" — UNIQUEMENT les articles à stock jamais comptés.
  *
  *          En `groupBy=narts` la LISTE SAISIE est l'univers, et le périmètre la
- *          FILTRE (17/12/2026, demande client — il était ignoré) : "comptes"
- *          sort toute la liste (comptés ou non), "nonbipes" ne garde que les
- *          NART de la liste que personne n'a comptés. "stock" y est sans effet
- *          (la liste force déjà les non comptés sur la feuille) : l'écran ne
- *          propose plus l'option dans ce mode, le serveur la traite comme
- *          "comptes".
+ *          FILTRE (17/12/2026, demande client — il était ignoré) :
+ *            · "comptes"  — TOUTE la liste, bipés et non bipés ;
+ *            · "bipes"    — seulement les NART de la liste qui ont été comptés ;
+ *            · "nonbipes" — seulement ceux que personne n'a comptés.
+ *          "stock" y est sans effet (la liste force déjà les non comptés sur
+ *          la feuille) : l'écran ne propose pas l'option dans ce mode, le
+ *          serveur la traite comme "comptes".
+ *
+ *          ⚠️ Et dans ce mode, à SEUIL 0, plus aucune ligne n'est retirée pour
+ *          écart nul : l'utilisateur a désigné ses références, les voir toutes
+ *          est l'objet de la feuille (sur la liste du client du 17/12/2026,
+ *          22 NART sur 25 étaient comptés pile à leur stock et disparaissaient).
+ *          Un seuil explicite (> 0) reste appliqué.
  *
  *          Les filtres zone / emplacement / recherche de l'écran s'appliquent.
  * @route   GET /api/bipages/:entrepriseId/ecarts?groupBy=&seuil=&format=&perimetre=&zone=&type=
@@ -1459,6 +1466,11 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // périmètre « comptés » dans l'univers « stock complet ». Chaque article
   // sort avec qté 0 et tout son stock en écart.
   const nonBipes = req.query.perimetre === "nonbipes";
+  // Périmètre « BIPÉS SEULS » (17/12/2026, demande client) : l'inverse exact
+  // de « non bipés ». Il n'a de sens qu'en « Liste de NART » — hors liste,
+  // l'univers « comptés » ne contient déjà que des articles bipés. Le service
+  // le traite donc comme « comptés » dans ce cas, sans rien changer.
+  const bipesSeuls = req.query.perimetre === "bipes";
   // FILTRES PAR FICHE ARTICLE Stock XL (13/12/2026, demande client — « les
   // écarts uniquement de ce groupe / de ce gisement ») : la feuille ne garde
   // que les articles dont la fiche ERP porte CE groupe (article.GROUPE) et/ou
@@ -1494,7 +1506,13 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
     session,
     {
       filtreLignes: buildFilter(session, req.query),
-      perimetre: nonBipes ? "nonbipes" : toutLeStock ? "stock" : "comptes",
+      perimetre: nonBipes
+        ? "nonbipes"
+        : bipesSeuls
+          ? "bipes"
+          : toutLeStock
+            ? "stock"
+            : "comptes",
       seuil,
       narts: parListeNart ? nartsSaisis : null,
       groupeFiltre,
@@ -1515,7 +1533,13 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       stockFige: fige
         ? { actif: true, at: session.stockFige?.at || null }
         : { actif: false },
-      perimetre: nonBipes ? "nonbipes" : toutLeStock ? "stock" : "comptes",
+      perimetre: nonBipes
+        ? "nonbipes"
+        : bipesSeuls
+          ? "bipes"
+          : toutLeStock
+            ? "stock"
+            : "comptes",
       seuil,
       exclusionsActives,
       ...synthetiserEcarts(rowsFiltres),
@@ -1630,7 +1654,7 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
   // deux feuilles de la même liste n'ont sinon rien qui les distingue.
   const perimetreLabel = parListeNart
     ? `liste saisie (${nartsSaisis.length} NART)${
-        nonBipes ? ", non bipés seuls" : ""
+        nonBipes ? ", non bipés seuls" : bipesSeuls ? ", bipés seuls" : ""
       }`
     : nonBipes
       ? "articles NON bipés"

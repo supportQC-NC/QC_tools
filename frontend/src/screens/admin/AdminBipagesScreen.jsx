@@ -1631,7 +1631,9 @@ const AdminBipagesScreen = () => {
     groupBy === "narts"
       ? perimetre === "nonbipes"
         ? "non bipés de la liste"
-        : null
+        : perimetre === "bipes"
+          ? "bipés de la liste"
+          : null
       : perimetre === "stock"
         ? "stock complet"
         : perimetre === "nonbipes"
@@ -1751,11 +1753,15 @@ const AdminBipagesScreen = () => {
                 onChange={(e) => {
                   const suivant = e.target.value;
                   setGroupBy(suivant);
-                  // « Stock complet » n'existe pas en Liste de NART (il y
-                  // donnerait le même document que « Toute la liste ») :
-                  // sans ce recalage le <select> resterait sur une valeur
-                  // sans option, donc vide à l'écran.
+                  // Les deux listes d'options ne sont pas les mêmes :
+                  // « Stock complet » n'existe qu'HORS liste de NART (il y
+                  // donnerait le même document que « Toute la liste »), et
+                  // « Bipés seuls » QU'EN liste (hors liste, « Articles
+                  // comptés » le fait déjà). Sans ce recalage le <select>
+                  // resterait sur une valeur sans option, donc vide à l'écran.
                   if (suivant === "narts" && perimetre === "stock")
+                    setPerimetre("comptes");
+                  if (suivant !== "narts" && perimetre === "bipes")
                     setPerimetre("comptes");
                 }}
               >
@@ -2014,12 +2020,15 @@ const AdminBipagesScreen = () => {
                       </p>
                       <p>
                         <b>En « Liste de NART »</b> — la liste saisie reste
-                        l'univers de la feuille, et le périmètre la filtre :
-                        « Toute la liste » sort les NART saisis, comptés ou
-                        non ; « Non bipés de la liste » ne garde que ceux que
-                        personne n'a comptés. (« Stock complet » n'y figure
-                        pas : la liste force déjà les articles non comptés sur
-                        la feuille, il donnerait le même document.)
+                        l'univers de la feuille, et le périmètre la filtre en
+                        trois : <b>Toute la liste</b> (les NART saisis, comptés
+                        ou non), <b>Bipés seuls</b> (ceux qui ont été comptés)
+                        et <b>Non bipés seuls</b> (ceux que personne n'a
+                        comptés). Dans ce mode, un NART saisi apparaît{" "}
+                        <b>même si son écart est nul</b> : vous l'avez désigné,
+                        la feuille le montre. (« Stock complet » n'y figure pas :
+                        la liste force déjà les articles non comptés sur la
+                        feuille, il donnerait le même document.)
                       </p>
                       <p className="ecarts-aide-regle">
                         <b>Pendant l'inventaire</b>, gardez « Articles comptés » :
@@ -2039,28 +2048,35 @@ const AdminBipagesScreen = () => {
                 onChange={(e) => setPerimetre(e.target.value)}
                 title={
                   groupBy === "narts"
-                    ? "En « Liste de NART » le périmètre FILTRE la liste saisie : toute la liste, ou seulement les NART de la liste que personne n'a comptés."
+                    ? "En « Liste de NART » le périmètre FILTRE la liste saisie : toute la liste, seulement les NART comptés, ou seulement ceux que personne n'a comptés."
                     : undefined
                 }
               >
                 {/* LISTE DE NART (17/12/2026, demande client — le sélecteur
                     était verrouillé) : la liste saisie reste l'univers de la
-                    feuille, le périmètre la FILTRE. « Stock complet » n'y a
-                    pas de sens (la liste force déjà les articles non comptés
-                    sur la feuille, il donnerait mot pour mot le même
-                    document) : l'option disparaît plutôt que de ne rien
-                    faire. Restent les deux questions réelles — toute la
-                    liste, ou seulement ce qu'elle contient de non compté. */}
+                    feuille, le périmètre la FILTRE en TROIS choix — toute la
+                    liste, les bipés seuls, les non bipés seuls.
+                    « Stock complet » n'y a pas de sens (la liste force déjà
+                    les articles non comptés sur la feuille, il donnerait mot
+                    pour mot le même document) : l'option disparaît plutôt que
+                    de ne rien faire. */}
                 <option value="comptes">
-                  {groupBy === "narts" ? "Toute la liste" : "Articles comptés"}
+                  {groupBy === "narts"
+                    ? "Toute la liste (bipés + non bipés)"
+                    : "Articles comptés"}
                 </option>
+                {groupBy === "narts" && (
+                  <option value="bipes">Bipés de la liste seuls</option>
+                )}
                 {groupBy !== "narts" && (
                   <option value="stock">Stock complet</option>
                 )}
                 {/* NON BIPÉS (13/12/2026, demande client) : le complément
                     exact — uniquement les articles à stock jamais comptés. */}
                 <option value="nonbipes">
-                  {groupBy === "narts" ? "Non bipés de la liste" : "Non bipés"}
+                  {groupBy === "narts"
+                    ? "Non bipés de la liste seuls"
+                    : "Non bipés"}
                 </option>
               </select>
             </label>
