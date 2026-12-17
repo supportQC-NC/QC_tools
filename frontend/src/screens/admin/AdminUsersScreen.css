@@ -24,6 +24,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* Deux selects + recherche + 3 boutons : on laisse la barre passer à la
+     ligne plutôt que d'écraser le champ de recherche. */
+  flex-wrap: wrap;
 }
 
 /* Stats */
@@ -87,6 +90,12 @@
   padding: 8px 0;
   max-width: 220px;
   cursor: pointer;
+}
+
+/* Filtre « connexion » : même habillage que le filtre société (classe
+   partagée), libellés plus courts donc select plus étroit. */
+.connexion-filter select {
+  max-width: 190px;
 }
 
 /* Search */

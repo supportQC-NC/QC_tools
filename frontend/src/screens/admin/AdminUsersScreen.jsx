@@ -12,6 +12,7 @@ import {
   HiRefresh,
   HiDownload,
   HiOfficeBuilding,
+  HiLogin,
 } from "react-icons/hi";
 import * as XLSX from "xlsx";
 import {
@@ -28,6 +29,18 @@ const ROLE_FILTERS = [
   { key: "responsable", label: "Responsables" },
   { key: "user", label: "Utilisateurs" },
 ];
+
+// Filtre « connexion » : repose sur User.lastLogin, posé à CHAQUE connexion
+// réussie (mot de passe ET badge). `null` = le compte n'est jamais entré sur la
+// plateforme — c'est exactement ce qu'on cherche à isoler (comptes créés puis
+// jamais utilisés).
+const CONNEXION_FILTERS = [
+  { key: "toutes", label: "Toutes les connexions" },
+  { key: "jamais", label: "Jamais connectés" },
+  { key: "deja", label: "Déjà connectés" },
+];
+
+const jamaisConnecte = (user) => !user.lastLogin;
 
 // Sociétés d'un compte : null = accès à TOUTES (allEntreprises, ou admin
 // hérité sans document Permission — même règle que getAccessibleEntreprises),
@@ -49,6 +62,7 @@ const AdminUsers = () => {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("tous");
   const [entrepriseFilter, setEntrepriseFilter] = useState("toutes");
+  const [connexionFilter, setConnexionFilter] = useState("toutes");
 
   // Un responsable ne supprime pas de compte (réservé aux admins côté API).
   const { userInfo } = useSelector((state) => state.auth);
@@ -61,7 +75,7 @@ const AdminUsers = () => {
   const [toggleActive, { isLoading: isToggling }] =
     useToggleUserActiveMutation();
 
-  // Filtrer les utilisateurs (recherche texte + rôle + société)
+  // Filtrer les utilisateurs (recherche texte + rôle + société + connexion)
   const filteredUsers = users?.filter((user) => {
     const searchLower = search.toLowerCase();
     const matchSearch =
@@ -71,8 +85,23 @@ const AdminUsers = () => {
     const matchRole = roleFilter === "tous" || user.role === roleFilter;
     const matchEntreprise =
       entrepriseFilter === "toutes" || accedeEntreprise(user, entrepriseFilter);
-    return matchSearch && matchRole && matchEntreprise;
+    const matchConnexion =
+      connexionFilter === "toutes" ||
+      (connexionFilter === "jamais"
+        ? jamaisConnecte(user)
+        : !jamaisConnecte(user));
+    return matchSearch && matchRole && matchEntreprise && matchConnexion;
   });
+
+  // Compteurs affichés dans le select : sur la liste COMPLÈTE du périmètre,
+  // comme les compteurs de rôle — ils servent à repérer le lot à traiter.
+  const connexionCount = (key) => {
+    if (!users) return 0;
+    if (key === "toutes") return users.length;
+    return users.filter((u) =>
+      key === "jamais" ? jamaisConnecte(u) : !jamaisConnecte(u),
+    ).length;
+  };
 
   const roleCount = (key) =>
     key === "tous"
@@ -137,8 +166,17 @@ const AdminUsers = () => {
     );
     const ent = entreprises?.find((e) => e._id === entrepriseFilter);
     const suffixe = ent ? `_${ent.trigramme || ent.nomDossierDBF}` : "";
+    const suffixeConnexion =
+      connexionFilter === "jamais"
+        ? "_jamais-connectes"
+        : connexionFilter === "deja"
+          ? "_deja-connectes"
+          : "";
     const stamp = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `utilisateurs${suffixe}_${stamp}.xlsx`);
+    XLSX.writeFile(
+      wb,
+      `utilisateurs${suffixe}${suffixeConnexion}_${stamp}.xlsx`,
+    );
   };
 
   if (isLoading) {
@@ -166,6 +204,22 @@ const AdminUsers = () => {
                   {ent.trigramme
                     ? `${ent.trigramme} — ${ent.nomComplet || ent.nomDossierDBF}`
                     : ent.nomComplet || ent.nomDossierDBF}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div
+            className="entreprise-filter connexion-filter"
+            title="Filtrer sur la première connexion"
+          >
+            <HiLogin />
+            <select
+              value={connexionFilter}
+              onChange={(e) => setConnexionFilter(e.target.value)}
+            >
+              {CONNEXION_FILTERS.map((f) => (
+                <option key={f.key} value={f.key}>
+                  {`${f.label} (${connexionCount(f.key)})`}
                 </option>
               ))}
             </select>
