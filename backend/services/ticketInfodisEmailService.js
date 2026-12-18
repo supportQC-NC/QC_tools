@@ -161,20 +161,32 @@ export const envoyerTicketAInfodis = async (ticket, entreprise, config) => {
  * Prévient le créateur que la date d'intervention est confirmée.
  * Best-effort : un échec est journalisé, jamais remonté à Infodis.
  */
-export const notifierPlanification = async (ticket, entreprise, createur) => {
+export const notifierPlanification = async (
+  ticket,
+  entreprise,
+  createur,
+  ancienneDate = null,
+) => {
   if (!createur?.email) return;
   try {
     await sendEmail({
       email: createur.email,
-      subject: `[${ticket.numero}] Intervention planifiée le ${fmtDate(
-        ticket.dateIntervention,
-      )}`,
+      subject: ancienneDate
+        ? `[${ticket.numero}] Intervention REPLANIFIÉE au ${fmtDate(ticket.dateIntervention)}`
+        : `[${ticket.numero}] Intervention planifiée le ${fmtDate(ticket.dateIntervention)}`,
       html: `
         <div style="font-family:Arial,sans-serif">
           <p>La date d'intervention du ticket <strong>${echappe(
             ticket.numero,
           )} — ${echappe(ticket.titre)}</strong>
-          (${echappe(entreprise?.trigramme || "")}) est confirmée :</p>
+          (${echappe(entreprise?.trigramme || "")}) ${
+            ancienneDate ? "a été MODIFIÉE :" : "est confirmée :"
+          }</p>
+          ${
+            ancienneDate
+              ? `<p style="color:#999;text-decoration:line-through;margin:0">${fmtDate(ancienneDate)}</p>`
+              : ""
+          }
           <p style="font-size:16px"><strong>${fmtDate(ticket.dateIntervention)}</strong></p>
           ${lienTicket(ticket)}
           <p style="color:#999;font-size:12px">Email automatique de l'outil interne.</p>

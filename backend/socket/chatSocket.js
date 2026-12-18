@@ -4,6 +4,8 @@
 // JWT `token` (même origine que le REST). Salons : global / team:<id> / task:<id>.
 
 import jwt from "jsonwebtoken";
+import { getPermissionLean } from "../services/permissionCacheService.js";
+import { estPermissionPrestataire } from "../middleware/prestataireAccess.js";
 import User from "../models/UserModel.js";
 import Message from "../models/MessageModel.js";
 import RoomRead from "../models/RoomReadModel.js";
@@ -54,6 +56,15 @@ const authenticateSocket = async (socket, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.userId).select("-password");
     if (!user) return next(new Error("Utilisateur introuvable"));
+    // Le compte PRESTATAIRE (Infodis) n'a rien à faire dans le temps réel du
+    // chat : ni salons, ni présence, ni annuaire. Son écran se rafraîchit par
+    // interrogation périodique, il ne perd rien.
+    if (user.role !== "admin") {
+      const permission = await getPermissionLean(user._id);
+      if (estPermissionPrestataire(permission)) {
+        return next(new Error("Compte prestataire : accès refusé"));
+      }
+    }
     socket.user = user;
     next();
   } catch {

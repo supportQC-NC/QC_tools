@@ -1606,6 +1606,12 @@ const ecrireSommaire = (doc, sommaire, pages) => {
 const piedsDePage = (doc, total) => {
   for (let i = 1; i < total; i += 1) {
     doc.switchToPage(i);
+    // ⚠️ PIEGE pdfkit : ecrire SOUS la marge basse (y = 801 > limite 790)
+    // declenche un addPage SILENCIEUX — chaque pied de page ajoutait DEUX
+    // pages blanches en fin de document (constate le 18/12/2026 : 32 pages
+    // vides sur le guide Tickets). On neutralise la marge le temps d'ecrire.
+    const margeBasse = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
     const y = A4.h - 40;
     doc
       .save()
@@ -1625,6 +1631,7 @@ const piedsDePage = (doc, total) => {
       align: "right",
       lineBreak: false,
     });
+    doc.page.margins.bottom = margeBasse;
   }
 };
 

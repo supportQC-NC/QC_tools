@@ -1,5 +1,10 @@
 // backend/middleware/authMiddleware.js
 import jwt from "jsonwebtoken";
+import { getPermissionLean } from "../services/permissionCacheService.js";
+import {
+  estPermissionPrestataire,
+  urlAutoriseePrestataire,
+} from "./prestataireAccess.js";
 import asyncHandler from "./asyncHandler.js";
 import User from "../models/UserModel.js";
 import { masqueUtilisateur } from "../services/dbfChampsService.js";
@@ -47,6 +52,20 @@ const protect = asyncHandler(async (req, res, next) => {
   // l'enveloppe res.json (middleware/masquerChampsDbf.js).
   // null = aucune restriction, coût nul.
   req.masqueDbf = await masqueUtilisateur(req.user);
+
+  // CLOISONNEMENT PRESTATAIRE (compte Infodis) : un compte dont le seul
+  // module est ticket_infodis_presta est enfermé dans sa liste blanche d'URL
+  // — espace d'équipe, tâches, menu perso, chat… répondent 403. Posé ICI car
+  // c'est le seul point traversé par toutes les routes authentifiées ; la
+  // permission vient du cache 60 s, le coût est négligeable.
+  if (req.user.role !== "admin") {
+    const permission = await getPermissionLean(req.user._id);
+    req.estPrestataire = estPermissionPrestataire(permission);
+    if (req.estPrestataire && !urlAutoriseePrestataire(req)) {
+      res.status(403);
+      throw new Error("Compte prestataire : accès limité aux tickets");
+    }
+  }
 
   next();
 });

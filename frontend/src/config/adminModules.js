@@ -222,6 +222,26 @@ export function hasModuleAccess(userInfo, moduleKey, action = "read") {
 }
 
 // ===========================================================================
+// COMPTE PRESTATAIRE (Infodis) — même critère que le serveur
+// (backend/middleware/prestataireAccess.js) : non-admin, pas allModules, et
+// le SEUL module accordé est ticket_infodis_presta. Miroir de CONFORT : le
+// vrai verrou est côté serveur (403 hors liste blanche) — ici on redirige
+// les écrans (PrivateRoute) pour ne pas afficher des pages mortes.
+export function estComptePrestataire(userInfo) {
+  if (!userInfo || userInfo.role === "admin") return false;
+  const perm = userInfo.permissions;
+  if (!perm || perm.allModules) return false;
+  let aLeModulePresta = false;
+  for (const [cle, droits] of Object.entries(perm.modules || {})) {
+    const accorde = droits && (droits.read || droits.write || droits.delete);
+    if (!accorde) continue;
+    if (cle === "ticket_infodis_presta") aLeModulePresta = true;
+    else return false;
+  }
+  return aLeModulePresta;
+}
+
+// ===========================================================================
 // PROFIL COMMERCIAL — espace dédié /commercial/*
 // ===========================================================================
 // Le profil est porté par Permission.commercial ({ actif, codes:[{entreprise, code}] })

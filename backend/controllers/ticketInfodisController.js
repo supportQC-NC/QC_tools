@@ -221,6 +221,13 @@ const appliquerPlanification = async (req, ticket, dateBrute, res) => {
     res.status(400);
     throw new Error("Date d'intervention invalide");
   }
+  // Un REPORT (date déjà posée, différente) se signale comme tel au créateur
+  // — « replanifiée du X au Y » dit plus que « confirmée » (demande client).
+  const ancienneDate =
+    ticket.dateIntervention &&
+    new Date(ticket.dateIntervention).getTime() !== date.getTime()
+      ? ticket.dateIntervention
+      : null;
   ticket.dateIntervention = date;
   ticket.statut = "planifie";
   ticket.planifiePar = user._id;
@@ -233,7 +240,7 @@ const appliquerPlanification = async (req, ticket, dateBrute, res) => {
       User.findById(ticket.createur).select("prenom nom email").lean(),
       Entreprise.findById(ticket.entreprise).select("trigramme nomComplet").lean(),
     ]);
-    await notifierPlanification(ticket, entreprise, createur);
+    await notifierPlanification(ticket, entreprise, createur, ancienneDate);
   }
   emettreMaj(req, ticket, "planification");
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
