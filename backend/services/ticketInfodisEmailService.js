@@ -38,6 +38,16 @@ const fmtDate = (d) =>
       })
     : "";
 
+// Lien direct vers le ticket dans l'outil (FRONTEND_URL en prod ; sans elle,
+// pas de lien plutôt qu'un lien cassé). L'écran ouvre le ticket du paramètre
+// ?ticket=<id> à l'arrivée.
+const lienTicket = (ticket) => {
+  const racine = String(process.env.FRONTEND_URL || "").replace(/\/$/, "");
+  if (!racine) return "";
+  const url = `${racine}/admin/tickets-infodis?ticket=${ticket._id}`;
+  return `<p style="margin:14px 0"><a href="${url}" style="background:#4f8cff;color:#fff;text-decoration:none;padding:9px 16px;border-radius:6px;display:inline-block">Ouvrir le ticket et répondre</a></p>`;
+};
+
 const echappe = (s) =>
   String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -166,6 +176,7 @@ export const notifierPlanification = async (ticket, entreprise, createur) => {
           )} — ${echappe(ticket.titre)}</strong>
           (${echappe(entreprise?.trigramme || "")}) est confirmée :</p>
           <p style="font-size:16px"><strong>${fmtDate(ticket.dateIntervention)}</strong></p>
+          ${lienTicket(ticket)}
           <p style="color:#999;font-size:12px">Email automatique de l'outil interne.</p>
         </div>`,
       module: "ticket_infodis",
@@ -288,7 +299,8 @@ export const notifierCommentairePresta = async (ticket, entreprise, createur, te
           <p>Infodis a répondu sur le ticket <strong>${echappe(ticket.numero)} —
           ${echappe(ticket.titre)}</strong> (${echappe(entreprise?.trigramme || "")}) :</p>
           <blockquote style="border-left:3px solid #4f8cff;margin:8px 0;padding:6px 12px;white-space:pre-wrap">${echappe(texte)}</blockquote>
-          <p style="color:#999;font-size:12px">Répondre depuis l'écran Tickets Infodis de l'outil — pas à cet email.</p>
+          ${lienTicket(ticket)}
+          <p style="color:#999;font-size:12px">Répondre depuis le fil du ticket (bouton ci-dessus) — pas à cet email : la réponse doit rester tracée sur le ticket.</p>
         </div>`,
       module: "ticket_infodis",
     });
@@ -296,5 +308,99 @@ export const notifierCommentairePresta = async (ticket, entreprise, createur, te
     console.warn(
       `[ticketInfodis] notification commentaire ${ticket.numero} non envoyée : ${e.message}`,
     );
+  }
+};
+
+/**
+ * RÉCAP HEBDOMADAIRE (lundi matin) : l'email de pilotage du contrat — tickets
+ * en cours / en retard, activité de la semaine écoulée, jauge et projection
+ * d'épuisement. Destinataires = config.recapHebdoEmails (liste vide = coupé).
+ * Courriel interne : jamais redirigé par le mode test.
+ */
+export const envoyerRecapHebdo = async (donnees, config) => {
+  const destinataires = (config?.recapHebdoEmails || []).filter(Boolean);
+  if (!destinataires.length) return false;
+
+  const fmtH = (m) => {
+    const h = Math.floor((m || 0) / 60);
+    const r = (m || 0) % 60;
+    return h ? `${h} h${r ? ` ${String(r).padStart(2, "0")}` : ""}` : `${r} min`;
+  };
+  const ligneTicket = (t) => `
+    <tr>
+      <td style="padding:4px 8px;font-family:monospace">${echappe(t.numero)}</td>
+      <td style="padding:4px 8px">${echappe(t.entreprise?.trigramme || "")}</td>
+      <td style="padding:4px 8px">${echappe(t.titre)}</td>
+      <td style="padding:4px 8px">${
+        t.dateIntervention
+          ? new Date(t.dateIntervention).toLocaleDateString("fr-FR")
+          : "à planifier"
+      }</td>
+    </tr>`;
+
+  const { vivants, enRetard, semaine, contrat } = donnees;
+
+  let blocContrat = "<p>Aucune tranche d'heures ouverte.</p>";
+  if (contrat) {
+    const pct = Math.round((contrat.consommeMinutes / (contrat.heuresTotal * 60)) * 100);
+    blocContrat = `
+      <p>
+        Tranche de <strong>${contrat.heuresTotal} h</strong> :
+        <strong>${fmtH(contrat.consommeMinutes)}</strong> consommées (${pct} %) —
+        reste ${fmtH(Math.max(0, contrat.heuresTotal * 60 - contrat.consommeMinutes))}.
+        ${
+          contrat.epuisementEstime
+            ? `Au rythme actuel, épuisée vers le <strong>${new Date(
+                contrat.epuisementEstime,
+              ).toLocaleDateString("fr-FR")}</strong>.`
+            : ""
+        }
+      </p>`;
+  }
+
+  try {
+    await sendEmail({
+      email: destinataires,
+      subject: `Tickets Infodis — récap hebdo : ${vivants.length} en cours${
+        enRetard.length ? `, ${enRetard.length} EN RETARD` : ""
+      }`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:680px">
+          <h2 style="margin:0 0 10px">Tickets Infodis — semaine du ${new Date().toLocaleDateString("fr-FR")}</h2>
+          <h3 style="margin:14px 0 4px">Contrat d'heures</h3>
+          ${blocContrat}
+          <h3 style="margin:14px 0 4px">Semaine écoulée</h3>
+          <p>
+            ${semaine.crees} ticket(s) créé(s) · ${semaine.clotures} clôturé(s)
+            (${fmtH(semaine.minutesCloturees)}) · ${semaine.relances} relance(s) envoyée(s) à Infodis.
+          </p>
+          ${
+            enRetard.length
+              ? `<h3 style="margin:14px 0 4px;color:#b33">⚠ En retard (date d'intervention dépassée)</h3>
+                 <table style="border-collapse:collapse;font-size:13px">${enRetard.map(ligneTicket).join("")}</table>`
+              : ""
+          }
+          <h3 style="margin:14px 0 4px">En cours (${vivants.length})</h3>
+          ${
+            vivants.length
+              ? `<table style="border-collapse:collapse;font-size:13px">${vivants
+                  .slice(0, 30)
+                  .map(ligneTicket)
+                  .join("")}</table>${
+                  vivants.length > 30 ? `<p>… et ${vivants.length - 30} autre(s).</p>` : ""
+                }`
+              : "<p>Aucun ticket en cours. 🎉</p>"
+          }
+          <p style="color:#999;font-size:12px;margin-top:16px">
+            Récapitulatif automatique du lundi — réglable sur l'écran Tickets
+            Infodis ▸ Paramètres.
+          </p>
+        </div>`,
+      module: "ticket_infodis",
+    });
+    return true;
+  } catch (e) {
+    console.warn(`[ticketInfodis] récap hebdo non envoyé : ${e.message}`);
+    return false;
   }
 };

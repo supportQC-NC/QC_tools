@@ -46,7 +46,25 @@ const ticketInfodisConfigSchema = new mongoose.Schema(
     },
     // Relance automatique des tickets restés « à planifier » : nombre de
     // jours sans confirmation avant renvoi de l'email à Infodis (0 = coupé).
+    // ⚠️ Champ HISTORIQUE, conservé comme repli : la cadence se règle
+    // désormais PAR PRIORITÉ (un urgent sans date se relance à 24 h, une
+    // demande basse peut attendre la semaine).
     relanceJours: { type: Number, default: 3 },
+    relanceJoursParPriorite: {
+      urgente: { type: Number, default: 1 },
+      normale: { type: Number, default: 3 },
+      basse: { type: Number, default: 7 },
+    },
+    // Récapitulatif HEBDOMADAIRE (lundi matin) : tickets en cours / en
+    // retard, activité de la semaine, état de la jauge contrat. Liste vide =
+    // coupé. Défaut : n.leroux + support (demande client du 18/12/2026).
+    recapHebdoEmails: {
+      type: [String],
+      default: ["n.leroux@quincaillerie.nc", "support@quincaillerie.nc"],
+    },
+    // Dernier récap parti — le scheduler s'en sert pour n'envoyer qu'une fois
+    // par semaine même s'il redémarre un lundi.
+    recapHebdoDernierLe: { type: Date, default: null },
   },
   { timestamps: true },
 );

@@ -590,6 +590,21 @@ const updateConfig = asyncHandler(async (req, res) => {
     const j = Number(req.body.relanceJours);
     cfg.relanceJours = Number.isFinite(j) && j >= 0 ? Math.round(j) : 3;
   }
+  if (req.body.relanceJoursParPriorite !== undefined) {
+    const entree = req.body.relanceJoursParPriorite || {};
+    const borne = (v, defaut) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : defaut;
+    };
+    cfg.relanceJoursParPriorite = {
+      urgente: borne(entree.urgente, 1),
+      normale: borne(entree.normale, 3),
+      basse: borne(entree.basse, 7),
+    };
+  }
+  if (req.body.recapHebdoEmails !== undefined) {
+    cfg.recapHebdoEmails = nettoieEmails(req.body.recapHebdoEmails);
+  }
   if (req.body.categories !== undefined) {
     cfg.categories = (Array.isArray(req.body.categories) ? req.body.categories : [])
       .map((c) => String(c).trim())

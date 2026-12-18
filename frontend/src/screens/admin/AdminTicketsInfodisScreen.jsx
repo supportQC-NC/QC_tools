@@ -391,6 +391,19 @@ const JaugeContrat = ({ estAdmin }) => {
   const reste = totalMinutes - conso;
   const niveau = pct >= 100 ? "deborde" : pct >= 80 ? "alerte" : "ok";
 
+  // Projection : consommation moyenne / jour depuis l'ouverture -> date
+  // estimée d'épuisement. Purement indicative, affichée dès qu'un rythme
+  // existe (au moins une clôture).
+  const joursOuverts = Math.max(
+    1,
+    (Date.now() - new Date(actif.debutLe)) / 86400000,
+  );
+  const rythme = conso / joursOuverts;
+  const epuisementEstime =
+    rythme > 0 && reste > 0
+      ? new Date(Date.now() + (reste / rythme) * 86400000)
+      : null;
+
   return (
     <div className="tki-contrat">
       <div className="tki-contrat-tete">
@@ -446,7 +459,11 @@ const JaugeContrat = ({ estAdmin }) => {
         </span>
         <span className={reste < 0 ? "tki-jauge-depassement" : ""}>
           {reste >= 0
-            ? `reste ${fmtTemps(reste)}`
+            ? `reste ${fmtTemps(reste)}${
+                epuisementEstime
+                  ? ` · épuisée vers le ${fmtDateCourt(epuisementEstime)} au rythme actuel`
+                  : ""
+              }`
             : `dépassement de ${fmtTemps(-reste)} — tranche à renouveler`}
         </span>
       </div>
@@ -510,7 +527,7 @@ const JaugeContrat = ({ estAdmin }) => {
 };
 
 // ── Formulaire de création ───────────────────────────────────────────────────
-const FormulaireCreation = ({ referentiel, onCree, onAnnule }) => {
+const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
   const signaler = useFeedback();
   const [creer, { isLoading }] = useCreateTicketInfodisMutation();
   const [form, setForm] = useState({
@@ -534,6 +551,18 @@ const FormulaireCreation = ({ referentiel, onCree, onAnnule }) => {
         )
         .slice(0, 8),
     );
+
+  // Doublons probables : tickets VIVANTS de la même société (et de la même
+  // catégorie quand elle est choisie). Deux signalements de la même panne
+  // d'imprimante sont le scénario le plus courant — chaque doublon clôturé
+  // consomme le contrat d'heures pour rien.
+  const doublons = (tickets || []).filter(
+    (t) =>
+      ["nouveau", "planifie"].includes(t.statut) &&
+      form.entrepriseId &&
+      t.entreprise?._id === form.entrepriseId &&
+      (!form.categorie || (t.categorie || "") === form.categorie),
+  );
 
   const soumettre = async (e) => {
     e.preventDefault();
@@ -627,6 +656,29 @@ const FormulaireCreation = ({ referentiel, onCree, onAnnule }) => {
           />
         </label>
       </div>
+
+      {doublons.length > 0 && (
+        <div className="tki-doublons">
+          <strong>
+            ⚠ {doublons.length} ticket(s) déjà en cours pour cette société
+            {form.categorie ? " et cette catégorie" : ""} :
+          </strong>
+          <ul>
+            {doublons.slice(0, 4).map((t) => (
+              <li key={t._id}>
+                <span className="tki-numero">{t.numero}</span> {t.titre} —{" "}
+                {LIBELLE_STATUT[t.statut]}
+                {t.dateIntervention
+                  ? ` (intervention le ${fmtDateHeure(t.dateIntervention)})`
+                  : ""}
+              </li>
+            ))}
+            {doublons.length > 4 && <li>… et {doublons.length - 4} autre(s)</li>}
+          </ul>
+          Si c'est la même panne, mieux vaut commenter le ticket existant que
+          d'en créer un second.
+        </div>
+      )}
 
       <div className="tki-champ">
         <span className="tki-champ-titre">Priorité</span>
@@ -1128,7 +1180,12 @@ const Parametres = () => {
     categories: (config?.categories || []).join("\n"),
     intervenants: (config?.intervenants || []).join("\n"),
     alerteContratEmails: (config?.alerteContratEmails || []).join("\n"),
-    relanceJours: String(config?.relanceJours ?? 3),
+    relanceUrgente: String(config?.relanceJoursParPriorite?.urgente ?? 1),
+    relanceNormale: String(
+      config?.relanceJoursParPriorite?.normale ?? config?.relanceJours ?? 3,
+    ),
+    relanceBasse: String(config?.relanceJoursParPriorite?.basse ?? 7),
+    recapHebdoEmails: (config?.recapHebdoEmails || []).join("\n"),
   };
 
   const maj = (champ, valeur) => setForm({ ...etat, [champ]: valeur });
@@ -1143,7 +1200,12 @@ const Parametres = () => {
         categories: enLignes(etat.categories),
         intervenants: enLignes(etat.intervenants),
         alerteContratEmails: enLignes(etat.alerteContratEmails),
-        relanceJours: Number(etat.relanceJours) || 0,
+        relanceJoursParPriorite: {
+          urgente: Number(etat.relanceUrgente) || 0,
+          normale: Number(etat.relanceNormale) || 0,
+          basse: Number(etat.relanceBasse) || 0,
+        },
+        recapHebdoEmails: enLignes(etat.recapHebdoEmails),
       }).unwrap();
       signaler({ tone: "ok", texte: "Paramètres enregistrés" });
       setForm(null);
@@ -1210,16 +1272,42 @@ const Parametres = () => {
           />
         </label>
       </div>
+      <div className="tki-champ">
+        <span className="tki-champ-titre">
+          Relance automatique d'Infodis — jours sans date confirmée avant
+          relance, PAR PRIORITÉ (0 = coupée)
+        </span>
+        <div className="tki-relance-grille">
+          <label>
+            Urgente
+            <input
+              type="number"
+              min="0"
+              value={etat.relanceUrgente}
+              onChange={(e) => maj("relanceUrgente", e.target.value)}
+            />
+          </label>
+          <label>
+            Normale
+            <input
+              type="number"
+              min="0"
+              value={etat.relanceNormale}
+              onChange={(e) => maj("relanceNormale", e.target.value)}
+            />
+          </label>
+          <label>
+            Basse
+            <input
+              type="number"
+              min="0"
+              value={etat.relanceBasse}
+              onChange={(e) => maj("relanceBasse", e.target.value)}
+            />
+          </label>
+        </div>
+      </div>
       <div className="tki-form-grille">
-        <label>
-          Relance automatique d'Infodis après N jours sans date (0 = coupée)
-          <input
-            type="number"
-            min="0"
-            value={etat.relanceJours}
-            onChange={(e) => maj("relanceJours", e.target.value)}
-          />
-        </label>
         <label>
           Alertes contrat 80 % / 100 % — destinataires internes (une adresse
           par ligne, repli : adresses de test)
@@ -1227,6 +1315,15 @@ const Parametres = () => {
             rows={3}
             value={etat.alerteContratEmails}
             onChange={(e) => maj("alerteContratEmails", e.target.value)}
+          />
+        </label>
+        <label>
+          Récap hebdomadaire du lundi — destinataires (une adresse par ligne,
+          vide = coupé)
+          <textarea
+            rows={3}
+            value={etat.recapHebdoEmails}
+            onChange={(e) => maj("recapHebdoEmails", e.target.value)}
           />
         </label>
       </div>
@@ -1258,6 +1355,16 @@ const AdminTicketsInfodisScreen = () => {
   const [recherche, setRecherche] = useState("");
   const [filtreSociete, setFiltreSociete] = useState("");
   const [filtrePriorite, setFiltrePriorite] = useState("");
+
+  // Lien profond depuis les emails (« Ouvrir le ticket et répondre ») :
+  // ?ticket=<id> ouvre le détail à l'arrivée, puis l'URL est nettoyée pour
+  // qu'un rechargement ne force pas la réouverture.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("ticket");
+    if (!id) return;
+    setTicketOuvert(id);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   // TEMPS RÉEL : toute mutation (création, date, commentaire, clôture…) émet
   // « ticketInfodis:refresh » — on invalide le cache RTK, les écrans ouverts
@@ -1439,6 +1546,7 @@ const AdminTicketsInfodisScreen = () => {
             >
               <FormulaireCreation
                 referentiel={referentiel}
+                tickets={tickets}
                 onAnnule={() => setCreationOuverte(false)}
                 onCree={(t) => {
                   setCreationOuverte(false);
