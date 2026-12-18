@@ -1,59 +1,193 @@
 /* src/screens/admin/AdminTicketsInfodisScreen.css
    Tickets Infodis — écran interne + écran prestataire (préfixe tki- partagé).
-   Variables --admin-* définies globalement dans index.css. */
+
+   DESIGN SYSTEM du module (passe ui-ux-pro-max du 18/12/2026) :
+   - surfaces slate sombres, tokens locaux --tki-* (repli sur --admin-*) ;
+   - UNE action primaire par écran, en vert (#22c55e) — tout le reste est
+     neutre ; le rouge est réservé au destructif et aux alertes ;
+   - états en pastilles translucides (fond alpha ~14 % + texte clair + liseré) ;
+   - chiffres en tabular-nums (aucun saut de layout), micro-labels en
+     capitales espacées ;
+   - transitions 150-200 ms, focus visibles, prefers-reduced-motion respecté ;
+   - icônes SVG react-icons (jamais d'emoji) ;
+   - jauge du contrat en ANNEAU SVG (demande client du 18/12). */
 
 .tki-screen {
-  padding: 1.2rem 1.5rem;
-  color: var(--admin-text, #e8e8e8);
+  /* ── Tokens du module ─────────────────────────────────────────────────── */
+  --tki-fond: var(--admin-bg, #0f172a);
+  --tki-carte: var(--admin-card, #1b2334);
+  --tki-carte-2: #222c42; /* surface posée sur une carte */
+  --tki-bord: var(--admin-border, #334155);
+  --tki-bord-fort: #475569;
+  --tki-texte: var(--admin-text, #f1f5f9);
+  --tki-texte-2: var(--admin-text-soft, #94a3b8);
+  --tki-action: #22c55e; /* CTA — vert statut, texte sombre */
+  --tki-action-texte: #06240f;
+  --tki-lien: #7aa7ff;
+  --tki-info: #4f8cff;
+  --tki-ambre: #e8b931;
+  --tki-rouge: #ef4444;
+  --tki-vert: #34d27b;
+  --tki-focus: #93c5fd;
+  --tki-rayon: 10px;
+  --tki-rayon-s: 7px;
+  --tki-ombre: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.18);
+
+  padding: 1.1rem 1.4rem 2rem;
+  color: var(--tki-texte);
   max-width: 1500px;
+  font-variant-numeric: tabular-nums;
 }
+
+/* Focus clavier : visible partout dans le module, jamais supprimé. */
+.tki-screen :is(button, a, input, select, textarea, tr[tabindex]):focus-visible {
+  outline: 2px solid var(--tki-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Icônes react-icons : calées sur le texte, taille contrôlée. */
+.tki-screen svg:not(.tki-anneau) {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.18em;
+  flex-shrink: 0;
+}
+
+/* ── En-tête d'écran ─────────────────────────────────────────────────────── */
 .tki-entete {
   display: flex;
   justify-content: space-between;
-  align-items: start;
+  align-items: flex-start;
   gap: 1rem;
   flex-wrap: wrap;
 }
 .tki-screen h1 {
-  margin: 0 0 0.2rem;
+  margin: 0 0 0.15rem;
+  font-size: 1.45rem;
+  letter-spacing: -0.01em;
 }
 .tki-sous-titre {
-  color: var(--admin-text-soft, #9aa0a6);
+  color: var(--tki-texte-2);
   margin: 0 0 1rem;
-  max-width: 70ch;
+  max-width: 72ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 .tki-btn-nouveau {
-  font-size: 1rem;
-  padding: 0.6rem 1.2rem;
+  font-size: 0.95rem;
+  padding: 0.6rem 1.15rem;
   white-space: nowrap;
 }
 
-/* ── Indicateurs ─────────────────────────────────────────────────────────── */
+/* ── Boutons ─────────────────────────────────────────────────────────────── */
+.tki-btn {
+  background: var(--tki-carte-2);
+  color: var(--tki-texte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+.tki-btn:hover:not(:disabled) {
+  border-color: var(--tki-bord-fort);
+  background: #2a3650;
+}
+.tki-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.tki-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* UNE action primaire par écran : le vert est réservé au geste principal. */
+.tki-btn-principal {
+  background: var(--tki-action);
+  border-color: var(--tki-action);
+  color: var(--tki-action-texte);
+  font-weight: 600;
+}
+.tki-btn-principal:hover:not(:disabled) {
+  background: #35d86d;
+  border-color: #35d86d;
+}
+.tki-btn-danger {
+  background: transparent;
+  border-color: var(--tki-rouge);
+  color: #ffb4b4;
+}
+.tki-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.14);
+}
+.tki-btn-discret {
+  background: transparent;
+  border-color: transparent;
+  color: var(--tki-texte-2);
+}
+.tki-btn-discret:hover:not(:disabled) {
+  color: var(--tki-texte);
+  background: rgba(148, 163, 184, 0.1);
+  border-color: transparent;
+}
+.tki-lien {
+  color: var(--tki-lien);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tki-lien-danger {
+  background: none;
+  border: none;
+  color: #d08c8c;
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tki-lien-danger:hover {
+  color: #ffb4b4;
+}
+
+/* ── Indicateurs (KPI) ───────────────────────────────────────────────────── */
 .tki-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 0.6rem;
-  margin: 0 0 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 0.55rem;
+  margin: 0 0 0.9rem;
 }
 .tki-kpi {
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
-  padding: 0.6rem 0.8rem;
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
+  padding: 0.6rem 0.75rem 0.55rem;
   display: grid;
-  gap: 0.1rem;
-}
-.tki-kpi-valeur {
-  font-size: 1.45rem;
-  font-weight: 700;
-  line-height: 1.1;
+  gap: 0.15rem;
 }
 .tki-kpi-libelle {
-  font-size: 0.78rem;
-  color: var(--admin-text-soft, #9aa0a6);
+  order: -1;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--tki-texte-2);
+}
+.tki-kpi-valeur {
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
 }
 .tki-kpi-alerte {
-  border-color: #a33;
+  border-color: rgba(239, 68, 68, 0.55);
+  box-shadow: inset 3px 0 0 var(--tki-rouge);
 }
 .tki-kpi-alerte .tki-kpi-valeur {
   color: #ff9c9c;
@@ -69,248 +203,277 @@
   margin-bottom: 0.8rem;
 }
 .tki-onglets {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
+  display: inline-flex;
+  gap: 0;
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
+  padding: 3px;
 }
 .tki-onglets button {
-  background: var(--admin-card, #23262d);
-  color: inherit;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
-  padding: 0.45rem 0.9rem;
+  background: transparent;
+  color: var(--tki-texte-2);
+  border: none;
+  border-radius: 5px;
+  padding: 0.42rem 0.85rem;
   cursor: pointer;
+  font-size: 0.86rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.tki-onglets button:hover {
+  color: var(--tki-texte);
 }
 .tki-onglets button.actif {
-  background: var(--admin-accent, #4f8cff);
-  border-color: var(--admin-accent, #4f8cff);
-  color: #fff;
+  background: var(--tki-carte-2);
+  color: var(--tki-texte);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.tki-onglet-compte {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  padding: 0.05rem 0.45rem;
+}
+.tki-onglets button.actif .tki-onglet-compte {
+  background: rgba(79, 140, 255, 0.25);
+  color: #cfe2ff;
 }
 .tki-filtres {
   display: flex;
   gap: 0.4rem;
   flex-wrap: wrap;
 }
-.tki-filtres input[type="search"] {
-  min-width: 220px;
-}
 .tki-filtres input,
 .tki-filtres select {
-  background: var(--admin-card, #23262d);
-  color: inherit;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
+  background: var(--tki-carte);
+  color: var(--tki-texte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
+  padding: 0.42rem 0.65rem;
+  font-size: 0.86rem;
+  transition: border-color 0.15s ease;
+}
+.tki-filtres input[type="search"] {
+  min-width: 230px;
+}
+.tki-filtres :is(input, select):hover {
+  border-color: var(--tki-bord-fort);
 }
 
-/* ── Boutons ─────────────────────────────────────────────────────────────── */
-.tki-btn {
-  background: var(--admin-card, #23262d);
-  color: inherit;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
-  padding: 0.45rem 0.9rem;
-  cursor: pointer;
-}
-.tki-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.tki-btn-principal {
-  background: var(--admin-accent, #4f8cff);
-  border-color: var(--admin-accent, #4f8cff);
-  color: #fff;
-}
-.tki-btn-principal:not(:disabled):hover {
-  filter: brightness(1.12);
-}
-.tki-btn-danger {
-  background: #b33;
-  border-color: #b33;
-  color: #fff;
-}
-.tki-btn-discret {
-  background: transparent;
-}
-.tki-lien {
-  color: var(--admin-accent, #4f8cff);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.tki-lien-danger {
-  background: none;
-  border: none;
-  color: #c97a7a;
-  cursor: pointer;
-  padding: 0;
-  font-size: 0.82rem;
-  text-decoration: underline;
-}
-
-/* ── Liste + détail côte à côte ──────────────────────────────────────────── */
+/* ── Liste + détail ──────────────────────────────────────────────────────── */
 .tki-liste-et-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 0.9rem;
   align-items: start;
 }
 .tki-liste-et-detail.avec-detail {
-  grid-template-columns: minmax(0, 1.1fr) minmax(360px, 1fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(370px, 1fr);
 }
 
 .tki-table {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.89rem;
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
   overflow: hidden;
 }
 .tki-table th {
-  font-size: 0.75rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 0.66rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--admin-text-soft, #9aa0a6);
-  background: rgba(0, 0, 0, 0.2);
-}
-.tki-table th,
-.tki-table td {
-  padding: 0.55rem 0.65rem;
-  border-bottom: 1px solid var(--admin-border, #3a3f47);
+  letter-spacing: 0.07em;
+  color: var(--tki-texte-2);
+  background: #16203a;
   text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--tki-bord);
+}
+.tki-table td {
+  padding: 0.52rem 0.65rem;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  vertical-align: middle;
 }
 .tki-table tbody tr {
   cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.tki-table tbody tr:nth-child(even) {
+  background: rgba(148, 163, 184, 0.03);
 }
 .tki-table tbody tr:hover {
-  background: rgba(79, 140, 255, 0.08);
+  background: rgba(79, 140, 255, 0.09);
+}
+.tki-table tbody tr:last-child td {
+  border-bottom: none;
 }
 .tki-ligne-active {
-  background: rgba(79, 140, 255, 0.14) !important;
-  box-shadow: inset 3px 0 0 var(--admin-accent, #4f8cff);
+  background: rgba(79, 140, 255, 0.13) !important;
+  box-shadow: inset 3px 0 0 var(--tki-info);
 }
 .tki-ligne-retard td:first-child {
-  box-shadow: inset 3px 0 0 #d9534f;
+  box-shadow: inset 3px 0 0 var(--tki-rouge);
 }
 .tki-numero {
-  font-family: monospace;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.82em;
   white-space: nowrap;
+  color: var(--tki-texte-2);
 }
 .tki-cell-titre {
   max-width: 340px;
+  font-weight: 500;
 }
 .tki-cell-indices {
   margin-left: 0.5rem;
-  font-size: 0.78rem;
-  color: var(--admin-text-soft, #9aa0a6);
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--tki-texte-2);
   white-space: nowrap;
 }
 .tki-cell-indices span {
-  margin-right: 0.35rem;
+  margin-right: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12rem;
 }
 .tki-table-vide {
   text-align: center;
-  padding: 2rem 1rem !important;
-  color: var(--admin-text-soft, #9aa0a6);
+  padding: 2.4rem 1rem !important;
+  color: var(--tki-texte-2);
 }
 .tki-vide {
-  color: var(--admin-text-soft, #9aa0a6);
+  color: var(--tki-texte-2);
 }
 
-/* ── Badges & priorités ──────────────────────────────────────────────────── */
+/* ── Pastilles d'état & priorités ────────────────────────────────────────── */
 .tki-badge {
-  display: inline-block;
-  padding: 0.14rem 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.13rem 0.58rem;
   border-radius: 999px;
-  font-size: 0.78rem;
-  border: 1px solid var(--admin-border, #3a3f47);
+  font-size: 0.76rem;
+  font-weight: 500;
+  border: 1px solid var(--tki-bord);
   white-space: nowrap;
+  color: var(--tki-texte-2);
 }
 .tki-statut-nouveau {
-  background: #2d4a75;
-  border-color: #2d4a75;
-  color: #cfe2ff;
+  background: rgba(79, 140, 255, 0.14);
+  border-color: rgba(79, 140, 255, 0.4);
+  color: #a9c7ff;
 }
 .tki-statut-planifie {
-  background: #6a5614;
-  border-color: #6a5614;
-  color: #ffe9a8;
+  background: rgba(232, 185, 49, 0.13);
+  border-color: rgba(232, 185, 49, 0.4);
+  color: #f0d27d;
 }
 .tki-statut-archive {
-  background: #214d2b;
-  border-color: #214d2b;
-  color: #bfe8c6;
+  background: rgba(52, 210, 123, 0.12);
+  border-color: rgba(52, 210, 123, 0.35);
+  color: #8fe4b4;
 }
 .tki-statut-annule {
-  background: #4d2121;
-  border-color: #4d2121;
-  color: #e8bfbf;
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #9aa6b5;
+  text-decoration: line-through;
+}
+.tki-statut-retard {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #ffb4b4;
+  font-weight: 600;
 }
 
 .tki-prio {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.38rem;
   font-size: 0.82rem;
   white-space: nowrap;
 }
 .tki-prio-point {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--admin-text-soft, #9aa0a6);
-}
-.tki-prio-urgente .tki-prio-point {
-  background: #ff5252;
-  box-shadow: 0 0 6px rgba(255, 82, 82, 0.8);
+  background: var(--tki-texte-2);
+  flex-shrink: 0;
 }
 .tki-prio-urgente {
   color: #ff9c9c;
   font-weight: 600;
 }
+.tki-prio-urgente .tki-prio-point {
+  background: var(--tki-rouge);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
+}
 .tki-prio-normale .tki-prio-point {
-  background: #4f8cff;
+  background: var(--tki-info);
 }
 .tki-prio-basse {
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
-/* ── Détail ──────────────────────────────────────────────────────────────── */
+/* ── Détail d'un ticket ──────────────────────────────────────────────────── */
 .tki-detail {
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
-  padding: 1rem;
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
+  box-shadow: var(--tki-ombre);
+  padding: 1rem 1.1rem;
   position: sticky;
   top: 0.8rem;
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tki-bord-fort) transparent;
 }
 .tki-detail-tete {
   display: flex;
   justify-content: space-between;
-  align-items: start;
+  align-items: flex-start;
   gap: 0.6rem;
 }
+.tki-detail-boutons {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
 .tki-detail-tete h3 {
-  margin: 0.25rem 0 0.15rem;
+  margin: 0.3rem 0 0.15rem;
+  font-size: 1.08rem;
+  line-height: 1.3;
 }
 .tki-detail-numero {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.45rem;
   align-items: center;
   flex-wrap: wrap;
 }
 .tki-detail-sous {
-  color: var(--admin-text-soft, #9aa0a6);
-  font-size: 0.86rem;
+  color: var(--tki-texte-2);
+  font-size: 0.84rem;
 }
 .tki-description {
   white-space: pre-wrap;
-  background: rgba(0, 0, 0, 0.18);
-  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: var(--tki-rayon-s);
   padding: 0.6rem 0.8rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
 
 /* Frise du cycle de vie */
@@ -322,20 +485,21 @@
 }
 .tki-frise-annule {
   display: block;
-  color: #e8bfbf;
-  background: #4d2121;
-  border-radius: 8px;
+  color: #ffb4b4;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: var(--tki-rayon-s);
   padding: 0.5rem 0.8rem;
+  font-size: 0.86rem;
 }
 .tki-etape {
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: 0.2rem;
+  gap: 0.22rem;
   position: relative;
   padding-top: 0.2rem;
 }
-/* trait entre les ronds */
 .tki-etape::before {
   content: "";
   position: absolute;
@@ -343,13 +507,13 @@
   left: -50%;
   width: 100%;
   height: 2px;
-  background: var(--admin-border, #3a3f47);
+  background: var(--tki-bord);
 }
 .tki-etape:first-child::before {
   display: none;
 }
 .tki-etape.faite::before {
-  background: var(--admin-accent, #4f8cff);
+  background: var(--tki-vert);
 }
 .tki-etape-rond {
   width: 22px;
@@ -357,31 +521,36 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.72rem;
-  background: var(--admin-card, #23262d);
-  border: 2px solid var(--admin-border, #3a3f47);
-  color: var(--admin-text-soft, #9aa0a6);
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--tki-carte);
+  border: 2px solid var(--tki-bord-fort);
+  color: var(--tki-texte-2);
   position: relative;
   z-index: 1;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 .tki-etape.faite .tki-etape-rond {
-  background: var(--admin-accent, #4f8cff);
-  border-color: var(--admin-accent, #4f8cff);
-  color: #fff;
+  background: var(--tki-vert);
+  border-color: var(--tki-vert);
+  color: #06240f;
 }
 .tki-etape.erreur .tki-etape-rond {
-  background: #b33;
-  border-color: #b33;
+  background: var(--tki-rouge);
+  border-color: var(--tki-rouge);
   color: #fff;
 }
 .tki-etape-titre {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
 }
 .tki-etape-detail {
-  font-size: 0.7rem;
-  color: var(--admin-text-soft, #9aa0a6);
-  max-width: 14ch;
+  font-size: 0.68rem;
+  color: var(--tki-texte-2);
+  max-width: 15ch;
+  line-height: 1.35;
 }
 .tki-etape.erreur .tki-etape-detail {
   color: #ff9c9c;
@@ -395,25 +564,35 @@
   margin: 0.6rem 0;
 }
 .tki-pj {
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
-  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
+  padding: 0.3rem 0.65rem;
   text-decoration: none;
-  color: inherit;
-  font-size: 0.85rem;
+  color: var(--tki-texte);
+  font-size: 0.83rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   align-self: center;
+  transition: border-color 0.15s ease;
 }
 .tki-pj:hover,
 .tki-pj-vignette:hover {
-  border-color: var(--admin-accent, #4f8cff);
+  border-color: var(--tki-lien);
 }
 .tki-pj-vignette {
   display: block;
-  width: 86px;
-  height: 86px;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
+  width: 84px;
+  height: 84px;
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
   overflow: hidden;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+.tki-pj-vignette:hover {
+  transform: scale(1.03);
 }
 .tki-pj-vignette img {
   width: 100%;
@@ -421,32 +600,63 @@
   object-fit: cover;
   display: block;
 }
+.tki-ajout-pj {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px dashed var(--tki-bord-fort);
+  border-radius: var(--tki-rayon-s);
+  padding: 0.32rem 0.7rem;
+  font-size: 0.82rem;
+  color: var(--tki-texte-2);
+  cursor: pointer;
+  margin: 0.2rem 0 0.4rem;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.tki-ajout-pj:hover {
+  border-color: var(--tki-lien);
+  color: var(--tki-texte);
+}
+.tki-ajout-pj input[type="file"] {
+  display: none;
+}
+.tki-relances {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #f0d27d;
+  font-size: 0.82rem;
+  margin: 0.3rem 0;
+}
 
 /* ── Actions du détail ───────────────────────────────────────────────────── */
 .tki-actions {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.55rem;
   margin: 0.8rem 0;
 }
 .tki-action {
   display: flex;
   gap: 0.6rem;
-  align-items: end;
+  align-items: flex-end;
   flex-wrap: wrap;
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: var(--tki-rayon-s);
   padding: 0.6rem 0.8rem;
 }
 .tki-action-cloture {
-  border: 1px dashed var(--admin-border, #3a3f47);
+  border: 1px solid rgba(52, 210, 123, 0.3);
+  background: rgba(52, 210, 123, 0.05);
 }
 .tki-action label {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
 }
 .tki-action small {
-  color: var(--admin-text-soft, #9aa0a6);
+  color: var(--tki-texte-2);
 }
 .tki-temps-saisie {
   display: inline-flex;
@@ -468,60 +678,65 @@
   gap: 0.5rem;
   align-items: center;
   flex-wrap: wrap;
-  color: #ffce8a;
-  font-size: 0.86rem;
+  color: #f0d27d;
+  font-size: 0.85rem;
 }
 
 /* ── Commentaires ────────────────────────────────────────────────────────── */
 .tki-commentaires h4 {
-  margin: 1rem 0 0.4rem;
+  margin: 1rem 0 0.45rem;
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  font-size: 0.95rem;
 }
 .tki-compteur {
-  background: var(--admin-border, #3a3f47);
+  background: rgba(148, 163, 184, 0.18);
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   padding: 0.05rem 0.5rem;
 }
 .tki-bulle {
-  background: rgba(0, 0, 0, 0.18);
-  border-radius: 10px 10px 10px 2px;
-  padding: 0.5rem 0.7rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 10px 10px 10px 3px;
+  padding: 0.5rem 0.75rem;
   margin-bottom: 0.45rem;
   max-width: 92%;
 }
 .tki-bulle-presta {
-  border-left: 3px solid var(--admin-accent, #4f8cff);
+  border-left: 3px solid var(--tki-info);
   background: rgba(79, 140, 255, 0.1);
-  border-radius: 10px 10px 2px 10px;
+  border-radius: 10px 10px 3px 10px;
   margin-left: auto;
 }
 .tki-bulle-tete {
   display: flex;
   gap: 0.5rem;
   align-items: baseline;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+  margin-bottom: 0.15rem;
 }
 .tki-tag-presta {
-  background: var(--admin-accent, #4f8cff);
+  background: var(--tki-info);
   color: #fff;
   border-radius: 999px;
   padding: 0 0.5rem;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
+  font-weight: 600;
 }
 .tki-bulle-date {
-  color: var(--admin-text-soft, #9aa0a6);
+  color: var(--tki-texte-2);
   margin-left: auto;
 }
 .tki-bulle-texte {
   white-space: pre-wrap;
+  font-size: 0.89rem;
+  line-height: 1.5;
 }
 .tki-commentaire-saisie {
   display: flex;
   gap: 0.5rem;
-  align-items: end;
+  align-items: flex-end;
   margin-top: 0.5rem;
 }
 .tki-commentaire-saisie textarea {
@@ -531,9 +746,9 @@
 /* ── Formulaires ─────────────────────────────────────────────────────────── */
 .tki-form,
 .tki-parametres {
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
   padding: 1rem 1.2rem;
   display: grid;
   gap: 0.8rem;
@@ -547,12 +762,14 @@
 }
 .tki-form-tete h3 {
   margin: 0;
+  font-size: 1.05rem;
 }
 .tki-form label,
 .tki-parametres label {
   display: grid;
-  gap: 0.25rem;
-  font-size: 0.9rem;
+  gap: 0.28rem;
+  font-size: 0.85rem;
+  color: var(--tki-texte-2);
 }
 .tki-form-grille {
   display: grid;
@@ -562,80 +779,92 @@
 .tki-form input,
 .tki-form select,
 .tki-form textarea,
-.tki-parametres input[type="text"],
+.tki-parametres input,
 .tki-parametres textarea,
 .tki-detail input,
 .tki-detail textarea,
 .tki-detail select {
-  background: rgba(0, 0, 0, 0.25);
-  color: inherit;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 6px;
-  padding: 0.45rem 0.6rem;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--tki-texte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
+  padding: 0.48rem 0.62rem;
+  font-size: 0.9rem;
+  transition: border-color 0.15s ease;
 }
-.tki-form input:focus,
-.tki-form select:focus,
-.tki-form textarea:focus {
-  outline: none;
-  border-color: var(--admin-accent, #4f8cff);
+.tki-form :is(input, select, textarea):hover,
+.tki-parametres :is(input, textarea):hover {
+  border-color: var(--tki-bord-fort);
 }
 .tki-form-pied {
   display: flex;
-  justify-content: end;
+  justify-content: flex-end;
   gap: 0.6rem;
 }
 .tki-champ {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.28rem;
 }
 .tki-champ-titre {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  color: var(--tki-texte-2);
 }
 
 /* Priorité en boutons segmentés */
 .tki-segmente {
   display: inline-flex;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
   overflow: hidden;
   width: fit-content;
+  background: rgba(0, 0, 0, 0.22);
 }
 .tki-segment {
   background: transparent;
-  color: inherit;
+  color: var(--tki-texte-2);
   border: none;
-  border-right: 1px solid var(--admin-border, #3a3f47);
+  border-right: 1px solid var(--tki-bord);
   padding: 0.45rem 1rem;
   cursor: pointer;
+  font-size: 0.86rem;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 .tki-segment:last-child {
   border-right: none;
 }
+.tki-segment:hover {
+  color: var(--tki-texte);
+}
 .tki-segment.actif {
-  background: var(--admin-accent, #4f8cff);
+  background: var(--tki-info);
   color: #fff;
+  font-weight: 600;
 }
 .tki-segment-urgente.actif {
-  background: #b33;
+  background: var(--tki-rouge);
 }
 .tki-segment-basse.actif {
-  background: #5a6470;
+  background: #5a6578;
 }
 
 /* Zone de dépôt des pièces jointes */
 .tki-zone-depot {
-  border: 2px dashed var(--admin-border, #3a3f47);
-  border-radius: 10px;
+  border: 2px dashed var(--tki-bord-fort);
+  border-radius: var(--tki-rayon);
   padding: 0.8rem;
-  transition: border-color 0.15s;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 .tki-zone-depot.survole {
-  border-color: var(--admin-accent, #4f8cff);
-  background: rgba(79, 140, 255, 0.06);
+  border-color: var(--tki-action);
+  background: rgba(34, 197, 94, 0.06);
 }
 .tki-zone-depot-label {
   cursor: pointer;
-  color: var(--admin-text-soft, #9aa0a6);
+  color: var(--tki-texte-2);
   display: block !important;
 }
 .tki-zone-depot-label input[type="file"] {
@@ -651,11 +880,12 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 8px;
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon-s);
   padding: 0.25rem 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   max-width: 220px;
+  background: var(--tki-carte-2);
 }
 .tki-depot-fichier img {
   width: 34px;
@@ -664,7 +894,8 @@
   border-radius: 5px;
 }
 .tki-depot-pdf {
-  font-size: 1.2rem;
+  font-size: 1.1rem;
+  color: var(--tki-texte-2);
 }
 .tki-depot-nom {
   overflow: hidden;
@@ -674,50 +905,401 @@
 .tki-depot-fichier button {
   background: none;
   border: none;
-  color: inherit;
+  color: var(--tki-texte-2);
   cursor: pointer;
-  opacity: 0.7;
+  padding: 2px;
+  display: grid;
+  place-items: center;
 }
 .tki-depot-fichier button:hover {
-  opacity: 1;
+  color: #ffb4b4;
 }
 
 .tki-bandeau-test {
-  background: #6a5614;
-  color: #ffe9a8;
-  border-radius: 8px;
-  padding: 0.5rem 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(232, 185, 49, 0.12);
+  border: 1px solid rgba(232, 185, 49, 0.4);
+  color: #f0d27d;
+  border-radius: var(--tki-rayon-s);
+  padding: 0.55rem 0.8rem;
   margin: 0;
+  font-size: 0.86rem;
 }
 .tki-switch {
   display: flex !important;
-  gap: 0.5rem;
-  align-items: start;
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 8px;
+  gap: 0.55rem;
+  align-items: flex-start;
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: var(--tki-rayon-s);
   padding: 0.6rem 0.8rem;
+  color: var(--tki-texte) !important;
 }
 .tki-switch-test {
-  background: rgba(106, 86, 20, 0.35);
+  background: rgba(232, 185, 49, 0.1);
+  border: 1px solid rgba(232, 185, 49, 0.3);
+}
+.tki-doublons {
+  background: rgba(232, 185, 49, 0.1);
+  border: 1px solid rgba(232, 185, 49, 0.4);
+  color: #f0d27d;
+  border-radius: var(--tki-rayon-s);
+  padding: 0.6rem 0.9rem;
+  font-size: 0.86rem;
+}
+.tki-doublons ul {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+  color: var(--tki-texte);
+}
+.tki-relance-grille {
+  display: flex;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.tki-relance-grille label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--tki-texte-2);
+}
+.tki-relance-grille input {
+  width: 5.5rem;
 }
 
 /* Bandeau de retour des actions (pas de toaster dans l'app) */
 .tki-feedback {
-  border-radius: 8px;
+  border-radius: var(--tki-rayon-s);
   padding: 0.55rem 0.9rem;
   margin: 0 0 0.9rem;
   cursor: pointer;
+  font-size: 0.88rem;
+  animation: tki-apparait 0.18s ease-out;
 }
 .tki-feedback-ok {
-  background: #214d2b;
-  color: #bfe8c6;
+  background: rgba(52, 210, 123, 0.12);
+  border: 1px solid rgba(52, 210, 123, 0.35);
+  color: #8fe4b4;
 }
 .tki-feedback-err {
-  background: #4d2121;
-  color: #e8bfbf;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #ffb4b4;
 }
 
-/* ── Mobile ──────────────────────────────────────────────────────────────── */
+/* ── Contrat d'heures : anneau + infos ───────────────────────────────────── */
+.tki-contrat {
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
+  padding: 0.75rem 1rem;
+  margin: 0 0 0.9rem;
+}
+.tki-contrat-tete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.tki-contrat-tete h3 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-size: 0.98rem;
+}
+.tki-contrat-ouvert {
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--tki-texte-2);
+}
+.tki-contrat-corps {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  margin: 0.55rem 0 0.2rem;
+  flex-wrap: wrap;
+}
+.tki-contrat-infos {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 220px;
+}
+.tki-contrat-chiffre {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.tki-contrat-sur {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--tki-texte-2);
+}
+.tki-contrat-ligne {
+  font-size: 0.84rem;
+  color: var(--tki-texte-2);
+}
+.tki-contrat-projection {
+  font-style: italic;
+}
+.tki-jauge-depassement {
+  color: #ff9c9c !important;
+  font-weight: 600;
+}
+
+/* Anneau SVG : la couleur du trait porte le niveau (texte redondant à côté). */
+.tki-anneau {
+  flex-shrink: 0;
+}
+.tki-anneau-fond {
+  stroke: rgba(148, 163, 184, 0.16);
+}
+.tki-anneau-valeur {
+  transition: stroke-dasharray 0.6s ease;
+}
+.tki-anneau-ok .tki-anneau-valeur {
+  stroke: var(--tki-vert);
+}
+.tki-anneau-alerte .tki-anneau-valeur {
+  stroke: var(--tki-ambre);
+}
+.tki-anneau-deborde .tki-anneau-valeur {
+  stroke: var(--tki-rouge);
+}
+.tki-anneau-pct {
+  fill: var(--tki-texte);
+  font-size: 21px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.tki-anneau-alerte .tki-anneau-pct {
+  fill: #f0d27d;
+}
+.tki-anneau-deborde .tki-anneau-pct {
+  fill: #ffb4b4;
+}
+.tki-anneau-sous {
+  fill: var(--tki-texte-2);
+  font-size: 9px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tki-contrat-hors {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #f0d27d;
+  font-size: 0.82rem;
+  margin: 0.4rem 0 0;
+}
+.tki-lien-contrat {
+  background: none;
+  border: none;
+  color: var(--tki-lien);
+  cursor: pointer;
+  padding: 0;
+  margin-top: 0.45rem;
+  margin-right: 1rem;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.tki-lien-contrat:hover {
+  text-decoration: underline;
+}
+.tki-contrat-historique {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  margin-top: 0.45rem;
+}
+.tki-contrat-historique th {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--tki-texte-2);
+  text-align: left;
+}
+.tki-contrat-historique th,
+.tki-contrat-historique td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+}
+
+/* ── Modale de création ──────────────────────────────────────────────────── */
+.tki-modal-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(8, 11, 19, 0.68);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 1.2rem;
+  animation: tki-apparait 0.15s ease-out;
+}
+.tki-modal {
+  width: min(860px, 100%);
+  max-height: calc(100vh - 2.4rem);
+  overflow-y: auto;
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  animation: tki-modal-apparait 0.2s cubic-bezier(0.21, 1.02, 0.55, 1);
+  scrollbar-width: thin;
+  scrollbar-color: var(--tki-bord-fort) transparent;
+}
+.tki-modal .tki-form {
+  margin: 0;
+  max-width: none;
+  border: 1px solid var(--tki-bord-fort);
+  background: rgba(29, 38, 57, 0.97);
+  backdrop-filter: blur(14px);
+}
+.tki-modal .tki-form-tete {
+  position: sticky;
+  top: -1rem;
+  margin: -1rem -1.2rem 0;
+  padding: 0.9rem 1.2rem;
+  background: #1d2639;
+  border-bottom: 1px solid var(--tki-bord);
+  z-index: 1;
+}
+.tki-modal .tki-form-pied {
+  position: sticky;
+  bottom: -1rem;
+  margin: 0 -1.2rem -1rem;
+  padding: 0.8rem 1.2rem;
+  background: #1d2639;
+  border-top: 1px solid var(--tki-bord);
+}
+@keyframes tki-apparait {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tki-modal-apparait {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Statistiques ────────────────────────────────────────────────────────── */
+.tki-stats {
+  display: grid;
+  gap: 0.9rem;
+}
+.tki-stats-bloc {
+  background: var(--tki-carte);
+  border: 1px solid var(--tki-bord);
+  border-radius: var(--tki-rayon);
+  padding: 0.8rem 1rem;
+}
+.tki-stats-bloc h4 {
+  margin: 0 0 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--tki-texte-2);
+}
+.tki-stats-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 0.9rem;
+}
+.tki-stats-ligne {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) 1fr minmax(110px, auto);
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-bottom: 0.38rem;
+}
+.tki-stats-libelle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tki-stats-barre-fond {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 999px;
+  height: 9px;
+  overflow: hidden;
+}
+.tki-stats-barre {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3a6fd8, #4f8cff);
+  transition: width 0.4s ease;
+}
+.tki-stats-valeur {
+  color: var(--tki-texte-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Histogramme 12 mois */
+.tki-stats-mois {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.4rem;
+  align-items: end;
+  height: 150px;
+}
+.tki-stats-colonne {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  height: 100%;
+  min-width: 0;
+}
+.tki-stats-colonne-nb {
+  font-size: 0.7rem;
+  color: var(--tki-texte-2);
+}
+.tki-stats-colonne-barre {
+  width: 68%;
+  min-height: 2px;
+  align-self: end;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #4f8cff, #3a6fd8);
+}
+.tki-stats-colonne-mois {
+  font-size: 0.66rem;
+  color: var(--tki-texte-2);
+  white-space: nowrap;
+}
+
+/* ── Mouvement réduit : tout reste lisible, rien ne bouge ────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .tki-screen *,
+  .tki-modal,
+  .tki-modal-fond,
+  .tki-feedback {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .tki-liste-et-detail.avec-detail {
     grid-template-columns: 1fr;
@@ -752,225 +1334,15 @@
   .tki-etape:nth-child(3)::before {
     display: none;
   }
-}
-
-/* Cartes de la vue prestataire */
-.tki-carte {
-  position: static;
-  max-height: none;
-  margin-bottom: 0.8rem;
-  max-width: 900px;
-}
-.tki-carte-urgente {
-  border-left: 4px solid #ff5252;
-}
-
-/* ── Contrat d'heures Infodis (jauge + historique) ───────────────────────── */
-.tki-contrat {
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
-  padding: 0.8rem 1rem;
-  margin: 0 0 1rem;
-}
-.tki-contrat-tete {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-}
-.tki-contrat-tete h3 {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.tki-contrat-ouvert {
-  font-size: 0.8rem;
-  font-weight: 400;
-  color: var(--admin-text-soft, #9aa0a6);
-}
-.tki-jauge {
-  height: 14px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--admin-border, #3a3f47);
-  overflow: hidden;
-  margin: 0.6rem 0 0.35rem;
-}
-.tki-jauge-barre {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.4s;
-}
-.tki-jauge-ok {
-  background: linear-gradient(90deg, #2f8f46, #4cbf63);
-}
-.tki-jauge-alerte {
-  background: linear-gradient(90deg, #a8841a, #e0b028);
-}
-.tki-jauge-deborde {
-  background: linear-gradient(90deg, #8f2f2f, #d9534f);
-}
-.tki-jauge-legende {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-  font-size: 0.88rem;
-}
-.tki-jauge-depassement {
-  color: #ff9c9c;
-  font-weight: 600;
-}
-.tki-contrat-hors {
-  color: #ffce8a;
-  font-size: 0.84rem;
-  margin: 0.4rem 0 0;
-}
-.tki-lien-contrat {
-  background: none;
-  border: none;
-  color: var(--admin-accent, #4f8cff);
-  cursor: pointer;
-  padding: 0;
-  margin-top: 0.5rem;
-  font-size: 0.84rem;
-}
-.tki-contrat-historique {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.86rem;
-  margin-top: 0.4rem;
-}
-.tki-contrat-historique th {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--admin-text-soft, #9aa0a6);
-  text-align: left;
-}
-.tki-contrat-historique th,
-.tki-contrat-historique td {
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--admin-border, #3a3f47);
-}
-
-/* ── Lot pro : compteurs d'onglets, PJ, relances, statistiques ───────────── */
-.tki-onglet-compte {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  font-size: 0.72rem;
-  padding: 0.05rem 0.45rem;
-  margin-left: 0.4rem;
-}
-.tki-ajout-pj {
-  display: inline-block;
-  border: 1px dashed var(--admin-border, #3a3f47);
-  border-radius: 8px;
-  padding: 0.3rem 0.7rem;
-  font-size: 0.84rem;
-  color: var(--admin-text-soft, #9aa0a6);
-  cursor: pointer;
-  margin: 0.2rem 0 0.4rem;
-}
-.tki-ajout-pj:hover {
-  border-color: var(--admin-accent, #4f8cff);
-  color: inherit;
-}
-.tki-ajout-pj input[type="file"] {
-  display: none;
-}
-.tki-relances {
-  color: #ffce8a;
-  font-size: 0.84rem;
-  margin: 0.3rem 0;
-}
-
-/* Statistiques */
-.tki-stats {
-  display: grid;
-  gap: 1rem;
-}
-.tki-stats-bloc {
-  background: var(--admin-card, #23262d);
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 10px;
-  padding: 0.8rem 1rem;
-}
-.tki-stats-bloc h4 {
-  margin: 0 0 0.6rem;
-}
-.tki-stats-grille {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 1rem;
-}
-.tki-stats-ligne {
-  display: grid;
-  grid-template-columns: minmax(90px, 160px) 1fr minmax(110px, auto);
-  gap: 0.6rem;
-  align-items: center;
-  font-size: 0.86rem;
-  margin-bottom: 0.35rem;
-}
-.tki-stats-libelle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tki-stats-barre-fond {
-  background: rgba(0, 0, 0, 0.3);
-  border-radius: 999px;
-  height: 10px;
-  overflow: hidden;
-}
-.tki-stats-barre {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #3a6fd8, #4f8cff);
-}
-.tki-stats-valeur {
-  color: var(--admin-text-soft, #9aa0a6);
-  text-align: right;
-  white-space: nowrap;
-}
-
-/* Histogramme 12 mois */
-.tki-stats-mois {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: 0.4rem;
-  align-items: end;
-  height: 150px;
-}
-.tki-stats-colonne {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  justify-items: center;
-  height: 100%;
-  min-width: 0;
-}
-.tki-stats-colonne-nb {
-  font-size: 0.72rem;
-  color: var(--admin-text-soft, #9aa0a6);
-}
-.tki-stats-colonne-barre {
-  width: 70%;
-  min-height: 2px;
-  align-self: end;
-  border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #4f8cff, #3a6fd8);
-}
-.tki-stats-colonne-mois {
-  font-size: 0.68rem;
-  color: var(--admin-text-soft, #9aa0a6);
-  white-space: nowrap;
-}
-@media (max-width: 768px) {
+  .tki-modal-fond {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .tki-modal {
+    width: 100%;
+    max-height: 94vh;
+    border-radius: 14px 14px 0 0;
+  }
   .tki-stats-mois {
     height: 110px;
   }
@@ -979,112 +1351,13 @@
   }
 }
 
-/* ── Modale de création (demande client : plus de formulaire dans la page) ── */
-.tki-modal-fond {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(10, 12, 16, 0.65);
-  backdrop-filter: blur(3px);
-  display: grid;
-  place-items: center;
-  padding: 1.2rem;
-  animation: tki-fond-apparait 0.15s ease-out;
+/* ── Vue prestataire (cartes) ────────────────────────────────────────────── */
+.tki-carte {
+  position: static;
+  max-height: none;
+  margin-bottom: 0.8rem;
+  max-width: 900px;
 }
-.tki-modal {
-  width: min(860px, 100%);
-  max-height: calc(100vh - 2.4rem);
-  overflow-y: auto;
-  border-radius: 12px;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
-  animation: tki-modal-apparait 0.18s ease-out;
-}
-/* Le formulaire occupe toute la modale : la carte devient le dialogue. */
-.tki-modal .tki-form {
-  margin: 0;
-  max-width: none;
-  border: 1px solid var(--admin-border, #3a3f47);
-}
-/* Entête et pied collants : titre et boutons toujours visibles pendant le
-   défilement d'un long formulaire. */
-.tki-modal .tki-form-tete {
-  position: sticky;
-  top: -1rem;
-  margin: -1rem -1.2rem 0;
-  padding: 0.9rem 1.2rem;
-  background: var(--admin-card, #23262d);
-  border-bottom: 1px solid var(--admin-border, #3a3f47);
-  z-index: 1;
-}
-.tki-modal .tki-form-pied {
-  position: sticky;
-  bottom: -1rem;
-  margin: 0 -1.2rem -1rem;
-  padding: 0.8rem 1.2rem;
-  background: var(--admin-card, #23262d);
-  border-top: 1px solid var(--admin-border, #3a3f47);
-}
-@keyframes tki-fond-apparait {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes tki-modal-apparait {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (max-width: 768px) {
-  .tki-modal-fond {
-    padding: 0;
-    place-items: end stretch;
-  }
-  /* Sur mobile la modale devient une feuille pleine largeur ancrée en bas. */
-  .tki-modal {
-    width: 100%;
-    max-height: 94vh;
-    border-radius: 14px 14px 0 0;
-  }
-}
-
-/* Avertissement de doublon dans la modale de création */
-.tki-doublons {
-  background: rgba(106, 86, 20, 0.35);
-  border: 1px solid #6a5614;
-  color: #ffe9a8;
-  border-radius: 8px;
-  padding: 0.6rem 0.9rem;
-  font-size: 0.88rem;
-}
-.tki-doublons ul {
-  margin: 0.4rem 0;
-  padding-left: 1.2rem;
-}
-
-/* Cadence de relance par priorité (Paramètres) */
-.tki-relance-grille {
-  display: flex;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-}
-.tki-relance-grille label {
-  display: grid;
-  gap: 0.25rem;
-  font-size: 0.85rem;
-}
-.tki-relance-grille input {
-  width: 5.5rem;
-  background: rgba(0, 0, 0, 0.25);
-  color: inherit;
-  border: 1px solid var(--admin-border, #3a3f47);
-  border-radius: 6px;
-  padding: 0.4rem 0.55rem;
+.tki-carte-urgente {
+  border-left: 4px solid var(--tki-rouge);
 }

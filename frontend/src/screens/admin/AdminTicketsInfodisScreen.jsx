@@ -22,6 +22,23 @@ import React, {
 } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
+  HiX,
+  HiPlus,
+  HiPaperClip,
+  HiChatAlt2,
+  HiCalendar,
+  HiRefresh,
+  HiDownload,
+  HiDocumentDownload,
+  HiDocumentText,
+  HiCog,
+  HiChartBar,
+  HiExclamation,
+  HiBeaker,
+  HiChevronUp,
+  HiChevronDown,
+} from "react-icons/hi";
+import {
   useGetTicketsInfodisQuery,
   useGetTicketInfodisQuery,
   useGetTicketsInfodisReferentielQuery,
@@ -144,18 +161,23 @@ export const PastillePriorite = ({ priorite }) => (
   </span>
 );
 
-export const PillStatut = ({ ticket }) => (
-  <span className={`tki-badge tki-statut-${ticket.statut}`}>
-    {estEnRetard(ticket) ? "⚠ En retard" : LIBELLE_STATUT[ticket.statut]}
-  </span>
-);
+export const PillStatut = ({ ticket }) =>
+  estEnRetard(ticket) ? (
+    <span className="tki-badge tki-statut-retard">
+      <HiExclamation aria-hidden="true" /> En retard
+    </span>
+  ) : (
+    <span className={`tki-badge tki-statut-${ticket.statut}`}>
+      {LIBELLE_STATUT[ticket.statut]}
+    </span>
+  );
 
 // Frise du cycle de vie : Créé → Envoyé → Planifié → Clôturé (ou Annulé).
 const CycleVie = ({ ticket }) => {
   if (ticket.statut === "annule") {
     return (
       <div className="tki-frise tki-frise-annule">
-        ✕ Ticket annulé par {nomUser(ticket.annulePar)} le{" "}
+        Ticket annulé par {nomUser(ticket.annulePar)} le{" "}
         {fmtDateHeure(ticket.annuleLe)}
       </div>
     );
@@ -290,7 +312,9 @@ export const PiecesJointes = ({ ticket, urlBase }) => {
             {estImage ? (
               <img src={url} alt={pj.fileName} loading="lazy" />
             ) : (
-              <>📕 {pj.fileName}</>
+              <>
+                <HiDocumentText aria-hidden="true" /> {pj.fileName}
+              </>
             )}
           </a>
         );
@@ -314,6 +338,51 @@ const fmtDureeEntre = (debut, fin) => {
   );
   if (jours < 60) return `${jours} j`;
   return `${(jours / 30.44).toFixed(1).replace(".", ",")} mois`;
+};
+
+// Anneau de consommation du contrat — SVG pur : le pourcentage au centre, la
+// couleur dit le niveau (vert / ambre >= 80 % / rouge >= 100 %). Plus compact
+// et plus lisible qu'une barre (demande client du 18/12).
+const AnneauConso = ({ pct, niveau, taille = 104, trait = 11 }) => {
+  const r = (taille - trait) / 2;
+  const c = 2 * Math.PI * r;
+  const part = Math.min(100, Math.max(0, pct)) / 100;
+  return (
+    <svg
+      className={`tki-anneau tki-anneau-${niveau}`}
+      width={taille}
+      height={taille}
+      viewBox={`0 0 ${taille} ${taille}`}
+      role="img"
+      aria-label={`${pct} % du contrat d'heures consommés`}
+    >
+      <circle
+        className="tki-anneau-fond"
+        cx={taille / 2}
+        cy={taille / 2}
+        r={r}
+        fill="none"
+        strokeWidth={trait}
+      />
+      <circle
+        className="tki-anneau-valeur"
+        cx={taille / 2}
+        cy={taille / 2}
+        r={r}
+        fill="none"
+        strokeWidth={trait}
+        strokeLinecap="round"
+        strokeDasharray={`${c * part} ${c}`}
+        transform={`rotate(-90 ${taille / 2} ${taille / 2})`}
+      />
+      <text className="tki-anneau-pct" x="50%" y="47%">
+        {pct} %
+      </text>
+      <text className="tki-anneau-sous" x="50%" y="64%">
+        consommés
+      </text>
+    </svg>
+  );
 };
 
 const JaugeContrat = ({ estAdmin }) => {
@@ -443,33 +512,36 @@ const JaugeContrat = ({ estAdmin }) => {
           ))}
       </div>
 
-      <div className="tki-jauge">
-        <div
-          className={`tki-jauge-barre tki-jauge-${niveau}`}
-          style={{ width: `${Math.min(100, pct)}%` }}
-        />
-      </div>
-      <div className="tki-jauge-legende">
-        <span>
-          <strong>{fmtTemps(conso)}</strong> consommées sur {actif.heuresTotal}{" "}
-          h ({pct} %) · {actif.nbTickets} intervention(s)
-          {actif.ajustementMinutes
-            ? ` · ajustement ${actif.ajustementMinutes > 0 ? "+" : "−"}${fmtTemps(Math.abs(actif.ajustementMinutes))}`
-            : ""}
-        </span>
-        <span className={reste < 0 ? "tki-jauge-depassement" : ""}>
-          {reste >= 0
-            ? `reste ${fmtTemps(reste)}${
-                epuisementEstime
-                  ? ` · épuisée vers le ${fmtDateCourt(epuisementEstime)} au rythme actuel`
-                  : ""
-              }`
-            : `dépassement de ${fmtTemps(-reste)} — tranche à renouveler`}
-        </span>
+      <div className="tki-contrat-corps">
+        <AnneauConso pct={pct} niveau={niveau} />
+        <div className="tki-contrat-infos">
+          <div className="tki-contrat-chiffre">
+            <strong>{fmtTemps(conso)}</strong>
+            <span className="tki-contrat-sur"> / {actif.heuresTotal} h</span>
+          </div>
+          <div className="tki-contrat-ligne">
+            {actif.nbTickets} intervention(s)
+            {actif.ajustementMinutes
+              ? ` · ajustement ${actif.ajustementMinutes > 0 ? "+" : "−"}${fmtTemps(Math.abs(actif.ajustementMinutes))}`
+              : ""}
+          </div>
+          <div
+            className={`tki-contrat-ligne ${reste < 0 ? "tki-jauge-depassement" : ""}`}
+          >
+            {reste >= 0
+              ? `Reste ${fmtTemps(reste)}`
+              : `Dépassement de ${fmtTemps(-reste)} — tranche à renouveler`}
+          </div>
+          {reste >= 0 && epuisementEstime && (
+            <div className="tki-contrat-ligne tki-contrat-projection">
+              Épuisée vers le {fmtDateCourt(epuisementEstime)} au rythme actuel
+            </div>
+          )}
+        </div>
       </div>
       {horsContrat.minutes > 0 && (
         <p className="tki-contrat-hors">
-          ⚠ {fmtTemps(horsContrat.minutes)} ({horsContrat.nbTickets} ticket(s))
+          <HiExclamation aria-hidden="true" /> {fmtTemps(horsContrat.minutes)} ({horsContrat.nbTickets} ticket(s))
           clôturés hors contrat — non comptés dans la jauge.
         </p>
       )}
@@ -480,7 +552,7 @@ const JaugeContrat = ({ estAdmin }) => {
           window.open(`/api/tickets-infodis/export?contratId=${actif._id}`)
         }
       >
-        ⬇ Relevé Excel de la tranche
+        <HiDownload aria-hidden="true" /> Relevé Excel de la tranche
       </button>
 
       {clos.length > 0 && (
@@ -489,7 +561,8 @@ const JaugeContrat = ({ estAdmin }) => {
             className="tki-lien-contrat"
             onClick={() => setHistOuvert(!histOuvert)}
           >
-            {histOuvert ? "▲ Masquer" : "▼ Historique"} des tranches épuisées (
+            {histOuvert ? <HiChevronUp aria-hidden="true" /> : <HiChevronDown aria-hidden="true" />}{" "}
+            {histOuvert ? "Masquer" : "Historique"} des tranches épuisées (
             {clos.length})
           </button>
           {histOuvert && (
@@ -578,7 +651,7 @@ const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
       signaler({
         tone: ticket.emailCreation?.erreur ? "err" : "ok",
         texte: ticket.emailCreation?.erreur
-          ? `Ticket ${ticket.numero} créé — ⚠️ email non envoyé : ${ticket.emailCreation.erreur}`
+          ? `Ticket ${ticket.numero} créé — email NON envoyé : ${ticket.emailCreation.erreur}`
           : `Ticket ${ticket.numero} créé et envoyé${
               ticket.emailCreation?.testMode ? " (MODE TEST)" : ""
             }`,
@@ -600,14 +673,15 @@ const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
           type="button"
           className="tki-btn tki-btn-discret"
           onClick={onAnnule}
+          aria-label="Fermer la fenêtre de création"
         >
-          ✕
+          <HiX aria-hidden="true" />
         </button>
       </div>
 
       {referentiel?.testMode && (
         <p className="tki-bandeau-test">
-          🧪 MODE TEST actif — l'email ne partira pas chez Infodis (redirigé
+          <HiBeaker aria-hidden="true" /> MODE TEST actif — l'email ne partira pas chez Infodis (redirigé
           vers les adresses de test, à désactiver dans Paramètres).
         </p>
       )}
@@ -660,7 +734,7 @@ const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
       {doublons.length > 0 && (
         <div className="tki-doublons">
           <strong>
-            ⚠ {doublons.length} ticket(s) déjà en cours pour cette société
+            <HiExclamation aria-hidden="true" /> {doublons.length} ticket(s) déjà en cours pour cette société
             {form.categorie ? " et cette catégorie" : ""} :
           </strong>
           <ul>
@@ -722,7 +796,7 @@ const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
         }}
       >
         <label className="tki-zone-depot-label">
-          📎 Glisser des photos / captures / PDF ici, ou{" "}
+          <HiPaperClip aria-hidden="true" /> Glisser des photos / captures / PDF ici, ou{" "}
           <span className="tki-lien">parcourir</span> (8 max)
           <input
             type="file"
@@ -741,17 +815,18 @@ const FormulaireCreation = ({ referentiel, tickets, onCree, onAnnule }) => {
                 {f.type.startsWith("image/") ? (
                   <img src={URL.createObjectURL(f)} alt={f.name} />
                 ) : (
-                  <span className="tki-depot-pdf">📕</span>
+                  <span className="tki-depot-pdf"><HiDocumentText aria-hidden="true" /></span>
                 )}
                 <span className="tki-depot-nom">{f.name}</span>
                 <button
                   type="button"
                   title="Retirer"
+                  aria-label={`Retirer ${f.name}`}
                   onClick={() =>
                     setFichiers(fichiers.filter((_, j) => j !== i))
                   }
                 >
-                  ✕
+                  <HiX aria-hidden="true" />
                 </button>
               </span>
             ))}
@@ -873,10 +948,14 @@ const DetailTicket = ({
               window.open(`${TICKETS_INFODIS_URL}/${ticket._id}/dossier`)
             }
           >
-            🗎 Dossier PDF
+            <HiDocumentDownload aria-hidden="true" /> Dossier PDF
           </button>
-          <button className="tki-btn tki-btn-discret" onClick={onFerme}>
-            ✕
+          <button
+            className="tki-btn tki-btn-discret"
+            onClick={onFerme}
+            aria-label="Fermer le détail"
+          >
+            <HiX aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -891,7 +970,13 @@ const DetailTicket = ({
 
       {peutEcrire && vivant && (
         <label className="tki-ajout-pj">
-          {ajoutPjEnCours ? "Envoi…" : "📎 Ajouter une pièce jointe"}
+          {ajoutPjEnCours ? (
+            "Envoi…"
+          ) : (
+            <>
+              <HiPaperClip aria-hidden="true" /> Ajouter une pièce jointe
+            </>
+          )}
           <input
             type="file"
             multiple
@@ -926,7 +1011,7 @@ const DetailTicket = ({
             )
             .join("\n")}
         >
-          📅 Date reportée {ticket.replanifications.length} fois — dernier
+          <HiCalendar aria-hidden="true" /> Date reportée {ticket.replanifications.length} fois — dernier
           report : du{" "}
           {fmtDateHeure(
             ticket.replanifications[ticket.replanifications.length - 1].de,
@@ -940,7 +1025,7 @@ const DetailTicket = ({
 
       {(ticket.relances || []).length > 0 && (
         <p className="tki-relances">
-          🔁 Relancé {ticket.relances.length} fois — dernière le{" "}
+          <HiRefresh aria-hidden="true" /> Relancé {ticket.relances.length} fois — dernière le{" "}
           {fmtDateHeure(ticket.relances[ticket.relances.length - 1].envoyeLe)}
           {ticket.relances[ticket.relances.length - 1].testMode
             ? " (mode test)"
@@ -1265,7 +1350,7 @@ const Parametres = () => {
           adresses de test au lieu d'Infodis.{" "}
           {etat.testMode
             ? "Actif : rien ne part chez Infodis."
-            : "⚠️ Désactivé : les tickets partent réellement chez Infodis."}
+            : "Désactivé : les tickets partent RÉELLEMENT chez Infodis."}
         </span>
       </label>
       <div className="tki-form-grille">
@@ -1518,7 +1603,7 @@ const AdminTicketsInfodisScreen = () => {
               className="tki-btn tki-btn-principal tki-btn-nouveau"
               onClick={() => setCreationOuverte(true)}
             >
-              + Nouveau ticket
+              <HiPlus aria-hidden="true" /> Nouveau ticket
             </button>
           )}
         </div>
@@ -1616,14 +1701,14 @@ const AdminTicketsInfodisScreen = () => {
               className={vue === "stats" ? "actif" : ""}
               onClick={() => setVue("stats")}
             >
-              📊 Statistiques
+              <HiChartBar aria-hidden="true" /> Statistiques
             </button>
             {estAdmin && (
               <button
                 className={vue === "parametres" ? "actif" : ""}
                 onClick={() => setVue("parametres")}
               >
-                ⚙ Paramètres
+                <HiCog aria-hidden="true" /> Paramètres
               </button>
             )}
           </div>
@@ -1633,7 +1718,7 @@ const AdminTicketsInfodisScreen = () => {
                 type="search"
                 value={recherche}
                 onChange={(e) => setRecherche(e.target.value)}
-                placeholder="🔍 N°, titre, demandeur…"
+                placeholder="Rechercher : n°, titre, demandeur…"
               />
               <select
                 value={filtreSociete}
@@ -1662,7 +1747,7 @@ const AdminTicketsInfodisScreen = () => {
                 title="Relevé Excel de tous les tickets (le proxy relaie la navigation)"
                 onClick={() => window.open(`${TICKETS_INFODIS_URL}/export`)}
               >
-                ⬇ Excel
+                <HiDownload aria-hidden="true" /> Excel
               </button>
             </div>
           )}
@@ -1714,9 +1799,17 @@ const AdminTicketsInfodisScreen = () => {
                     className={`${ticketOuvert === t._id ? "tki-ligne-active" : ""} ${
                       estEnRetard(t) ? "tki-ligne-retard" : ""
                     }`}
+                    tabIndex={0}
+                    aria-selected={ticketOuvert === t._id}
                     onClick={() =>
                       setTicketOuvert(ticketOuvert === t._id ? null : t._id)
                     }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setTicketOuvert(ticketOuvert === t._id ? null : t._id);
+                      }
+                    }}
                   >
                     <td className="tki-numero">{t.numero}</td>
                     <td className="tki-cell-titre">
@@ -1724,12 +1817,14 @@ const AdminTicketsInfodisScreen = () => {
                       <span className="tki-cell-indices">
                         {t.piecesJointes?.length > 0 && (
                           <span title={`${t.piecesJointes.length} pièce(s) jointe(s)`}>
-                            📎{t.piecesJointes.length}
+                            <HiPaperClip aria-hidden="true" />
+                            {t.piecesJointes.length}
                           </span>
                         )}
                         {t.commentaires?.length > 0 && (
                           <span title={`${t.commentaires.length} échange(s)`}>
-                            💬{t.commentaires.length}
+                            <HiChatAlt2 aria-hidden="true" />
+                            {t.commentaires.length}
                           </span>
                         )}
                       </span>

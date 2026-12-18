@@ -7,6 +7,7 @@
 // accès aux archives — la saisie du temps reste côté interne.
 
 import React, { useMemo, useState } from "react";
+import { HiChevronDown, HiChevronUp, HiPaperClip } from "react-icons/hi";
 import {
   useGetTicketsPrestaQuery,
   usePlanifierTicketPrestaMutation,
@@ -65,7 +66,15 @@ const CarteTicket = ({ ticket }) => {
           className="tki-btn tki-btn-discret"
           onClick={() => setOuvert(!ouvert)}
         >
-          {ouvert ? "Replier ▲" : "Détail ▼"}
+          {ouvert ? (
+            <>
+              Replier <HiChevronUp aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              Détail <HiChevronDown aria-hidden="true" />
+            </>
+          )}
         </button>
       </div>
 
@@ -126,7 +135,14 @@ const CarteTicket = ({ ticket }) => {
           )}
           <PiecesJointes ticket={ticket} urlBase={URL_PRESTA} />
           <label className="tki-ajout-pj">
-            {ajoutPjEnCours ? "Envoi…" : "📎 Joindre un document (rapport, photo…)"}
+            {ajoutPjEnCours ? (
+              "Envoi…"
+            ) : (
+              <>
+                <HiPaperClip aria-hidden="true" /> Joindre un document (rapport,
+                photo…)
+              </>
+            )}
             <input
               type="file"
               multiple
@@ -214,7 +230,7 @@ const PrestataireTicketsScreen = () => {
 
       {isLoading && <p>Chargement…</p>}
       {!isLoading && tickets.length === 0 && (
-        <p className="tki-vide">Aucun ticket en attente. 🎉</p>
+        <p className="tki-vide">Aucun ticket en attente.</p>
       )}
       {ordonnes.map((t) => (
         <CarteTicket key={t._id} ticket={t} />

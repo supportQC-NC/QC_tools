@@ -270,24 +270,48 @@ const UserDashboard = () => {
             </span>
             {resumeTickets.contrat && (
               <span className="ud-tickets-jauge" title="Contrat d'heures Infodis">
-                <span className="ud-tickets-jauge-fond">
-                  <span
-                    className={`ud-tickets-jauge-barre ${
-                      resumeTickets.contrat.consommeMinutes >=
-                      resumeTickets.contrat.heuresTotal * 60 * 0.8
-                        ? "chaud"
-                        : ""
-                    }`}
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        (resumeTickets.contrat.consommeMinutes /
-                          (resumeTickets.contrat.heuresTotal * 60)) *
-                          100,
-                      )}%`,
-                    }}
-                  />
-                </span>
+                {(() => {
+                  // Mini-anneau de consommation (même langage visuel que la
+                  // jauge circulaire de l'écran tickets, en 30 px).
+                  const total = resumeTickets.contrat.heuresTotal * 60;
+                  const pct = Math.min(
+                    100,
+                    (resumeTickets.contrat.consommeMinutes / total) * 100,
+                  );
+                  const r = 12;
+                  const c = 2 * Math.PI * r;
+                  const niveau =
+                    pct >= 100 ? "deborde" : pct >= 80 ? "chaud" : "";
+                  return (
+                    <svg
+                      className={`ud-tickets-anneau ${niveau}`}
+                      width="30"
+                      height="30"
+                      viewBox="0 0 30 30"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        className="ud-tickets-anneau-fond"
+                        cx="15"
+                        cy="15"
+                        r={r}
+                        fill="none"
+                        strokeWidth="4.5"
+                      />
+                      <circle
+                        className="ud-tickets-anneau-valeur"
+                        cx="15"
+                        cy="15"
+                        r={r}
+                        fill="none"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeDasharray={`${(c * pct) / 100} ${c}`}
+                        transform="rotate(-90 15 15)"
+                      />
+                    </svg>
+                  );
+                })()}
                 {Math.round(resumeTickets.contrat.consommeMinutes / 60)} h /{" "}
                 {resumeTickets.contrat.heuresTotal} h
               </span>
