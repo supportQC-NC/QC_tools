@@ -41,8 +41,7 @@ import {
   apercuImportExcel,
   importExcelBipage,
 } from "../controllers/bipageController.js";
-import { protect } from "../middleware/authMiddleware.js";
-import { superAdmin } from "../middleware/accessControl.js";
+import { protect, admin } from "../middleware/authMiddleware.js";
 import {
   checkEntrepriseAccess,
   checkModuleAccess,
@@ -115,7 +114,7 @@ router.post("/:entrepriseId/ecarts/purger-corrections", protect, canWrite, check
 // statut imprimé, .DAT/PDF archivés) : SUPER-admin seulement depuis le
 // 07/12/2026 (écran « Danger » — aucune suppression accidentelle ne doit
 // pouvoir compromettre un inventaire en cours).
-router.post("/:entrepriseId/recommencer", protect, superAdmin, checkEntrepriseAccess, recommencerZone);
+router.post("/:entrepriseId/recommencer", protect, admin, checkEntrepriseAccess, recommencerZone);
 
 // VÉRIFICATION CONTRÔLE : marquer/démarquer une zone « vérifiée » (étape
 // manuelle après le contrôle, sans code-barres). Double droit comme le stock
@@ -140,7 +139,7 @@ router.get("/:entrepriseId/gisements-emplacement", protect, canReadImport, check
 router.get("/:entrepriseId/imports", protect, canReadImport, checkEntrepriseAccess, listImportsBipage);
 // SUPPRESSION d'imports (un document précis ou toute une zone) : SUPER-admin
 // seulement, comme toutes les suppressions de l'écran Danger (07/12/2026).
-router.delete("/:entrepriseId/imports", protect, superAdmin, checkEntrepriseAccess, supprimerImportsBipage);
+router.delete("/:entrepriseId/imports", protect, admin, checkEntrepriseAccess, supprimerImportsBipage);
 
 // ─── Import depuis les proformas de l'ERP ─────────────────────────────────
 router.get("/:entrepriseId/proformas", protect, canReadImport, checkEntrepriseAccess, listProformasBipage);

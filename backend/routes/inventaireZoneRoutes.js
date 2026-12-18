@@ -28,7 +28,6 @@ import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
-import { superAdmin } from "../middleware/accessControl.js";
 
 const router = express.Router();
 
@@ -41,7 +40,9 @@ const router = express.Router();
 //                    neutralisation…) ;
 //   adminOnly      — créer un inventaire, générer un bilan (cycle de vie
 //                    NON destructif) ;
-//   superAdminOnly — annuler un inventaire, supprimer une session archivée,
+//   adminOnly aussi — annuler un inventaire, supprimer une session archivée,
+//   supprimer un bilan (zone Danger — ADMIN depuis le 18/12/2026, décision
+//   client : plus réservé au super-admin),
 //                    supprimer un bilan (tout ce qui DÉTRUIT des données).
 // Les admins court-circuitent checkModuleAccess (règle globale) : rien ne
 // change pour eux sur read/write. Même motif que les routes web
@@ -57,13 +58,12 @@ const write = [
   checkModuleAccess("inventaire", "write"),
 ];
 const adminOnly = [protect, admin, checkEntrepriseAccess];
-const superAdminOnly = [protect, superAdmin, checkEntrepriseAccess];
 
 // Initialisation (archive l'actif puis crée)
 router.post("/init/:entrepriseId", adminOnly, initInventaireZone);
 
 // Annulation de l'inventaire actif (table rase : supprime dossier + session)
-router.post("/:entrepriseId/annuler", superAdminOnly, annulerInventaireZone);
+router.post("/:entrepriseId/annuler", adminOnly, annulerInventaireZone);
 
 // Sélection des proformas du « comptage sans collecteur » : définie une fois
 // pour tout l'inventaire, modifiable ensuite.
@@ -99,7 +99,7 @@ router.get("/:entrepriseId/bilans", read, getBilans);
 router.get("/:entrepriseId/bilans/:id", read, getBilan);
 router.get("/:entrepriseId/bilans/:id/excel", read, getBilanExcel);
 router.get("/:entrepriseId/bilans/:id/pdf", read, getBilanPdf);
-router.delete("/:entrepriseId/bilans/:id", superAdminOnly, deleteBilan);
+router.delete("/:entrepriseId/bilans/:id", adminOnly, deleteBilan);
 
 // Neutraliser / réactiver une zone (rayon qui n'existe plus physiquement).
 // ⚠️ DÉCLARÉE AVANT la route de phase : "/zone/:code/:phase" matcherait aussi
@@ -110,6 +110,6 @@ router.put("/:entrepriseId/zone/:code/neutraliser", write, setZoneNeutralisee);
 router.put("/:entrepriseId/zone/:code/:phase", write, setPhaseManuelle);
 
 // Suppression d'une session archivée
-router.delete("/:entrepriseId/:id", superAdminOnly, deleteSession);
+router.delete("/:entrepriseId/:id", adminOnly, deleteSession);
 
 export default router;

@@ -9,7 +9,7 @@
 // serveur (.dat réécrit, fiche repassée « À imprimer » sans impression auto).
 //
 // Même règle que l'écran Danger : SUPER-admin exclusivement (route sous
-// <SuperAdminRoute>, pas d'entrée de menu — on y arrive par le code de zone),
+// <AdminRoute>, pas d'entrée de menu — on y arrive par le code de zone),
 // et chaque action exige de RETAPER le code de la zone.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useMemo, useState } from "react";
@@ -24,7 +24,6 @@ import {
   HiArrowLeft,
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
-import { isSuperAdminClient } from "../../config/adminModules";
 import {
   useGetSuiviBipageQuery,
   useGetLignesBipageQuery,
@@ -300,13 +299,13 @@ const AdminDangerZoneScreen = () => {
     }).unwrap();
   };
 
-  // Ceinture-bretelles : la route <SuperAdminRoute> empêche déjà d'arriver ici.
-  if (!isSuperAdminClient(userInfo)) {
+  // Ceinture-bretelles : la route <AdminRoute> empêche déjà d'arriver ici.
+  // ADMIN depuis le 18/12/2026 (décision client) — plus seulement super-admin.
+  if (userInfo?.role !== "admin") {
     return (
       <div className="dz-screen">
         <p className="dz-interdit">
-          Écran réservé aux super-administrateurs (accès à toutes les
-          entreprises).
+          Écran réservé aux administrateurs.
         </p>
       </div>
     );

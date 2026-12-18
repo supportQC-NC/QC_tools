@@ -67,13 +67,14 @@ export const adminMenuStructure = [
       { label: "Concurrents", path: "/admin/concurrents", icon: HiUserGroup },
       { label: "Installation app", path: "/install", icon: HiQrcode },
       // Zone de danger : TOUTES les suppressions d'inventaire réunies
-      // (07/12/2026). `superAdminOnly` : seul un admin « toutes entreprises »
+      // (07/12/2026 ; ouvert à TOUS les admins le 18/12/2026 — décision
+      // client). Onglet sans module : visible des seuls admins par défaut.
+      // (`superAdminOnly` reste disponible pour un futur onglet qui
       // voit l'onglet — les routes serveur sont gardées de la même façon.
       {
         label: "Danger",
         path: "/admin/danger",
         icon: HiShieldExclamation,
-        superAdminOnly: true,
       },
     ],
   },

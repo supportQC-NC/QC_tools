@@ -12,19 +12,19 @@ import {
   marquerImprimees,
   rechercheArticleFiches,
 } from "../controllers/ficheControleController.js";
-import { protect } from "../middleware/authMiddleware.js";
+import { protect, admin } from "../middleware/authMiddleware.js";
 import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
-import { superAdmin } from "../middleware/accessControl.js";
+// Zone Danger ouverte aux ADMINS (18/12/2026) — plus de superAdmin ici.
 
 const router = express.Router();
 
 const canRead = checkModuleAccess("fiches_controle_admin", "read");
 const canWrite = checkModuleAccess("fiches_controle_admin", "write");
-// (canDelete supprimé le 07/12/2026 : la seule route delete est passée
-// superAdmin — écran « Danger ».)
+// (canDelete supprimé le 07/12/2026 : la seule route delete appartient à
+// l'écran « Danger » — admin depuis le 18/12/2026.)
 
 // ----- Contrôle de la surveillance (global) -----
 router.get("/watch/status", protect, canRead, statutSurveillance);
@@ -49,6 +49,6 @@ router.get("/:entrepriseId/:id/pdf", protect, canRead, checkEntrepriseAccess, te
 // SUPER-admin seulement (07/12/2026, écran « Danger ») : la suppression
 // d'une fiche (et de son PDF) ne doit pas pouvoir arriver par accident
 // pendant un inventaire en cours. Le droit module "delete" ne suffit plus.
-router.delete("/:entrepriseId/:id", protect, superAdmin, checkEntrepriseAccess, supprimerFiche);
+router.delete("/:entrepriseId/:id", protect, admin, checkEntrepriseAccess, supprimerFiche);
 
 export default router;

@@ -2,8 +2,8 @@
 // ZONE DE DANGER (07/12/2026, demande client) — réunit TOUTES les actions de
 // SUPPRESSION des modules d'inventaire, retirées de leurs écrans d'origine
 // pour qu'aucune suppression accidentelle ne compromette un inventaire en
-// cours. Réservé au SUPER-admin : la route est gardée par <SuperAdminRoute>,
-// l'onglet par le flag `superAdminOnly` du menu, et chaque route serveur par
+// cours. Réservé aux ADMINS (18/12/2026) : la route est gardée par <AdminRoute>,
+// l'onglet est admin par defaut (sans module), et chaque route serveur par
 // le middleware `superAdmin` — la vraie protection est côté serveur.
 //
 // Actions réunies ici (et nulle part ailleurs) :
@@ -72,7 +72,6 @@ import {
 } from "react-icons/hi";
 import { selectGlobalEntrepriseId } from "../../slices/entrepriseGlobalSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
-import { isSuperAdminClient } from "../../config/adminModules";
 import {
   useGetActiveSessionQuery,
   useGetZoneHistoriqueQuery,
@@ -598,8 +597,9 @@ const AdminDangerScreen = () => {
     [historiqueData],
   );
 
-  // Ceinture-bretelles : la route <SuperAdminRoute> empêche déjà d'arriver ici.
-  if (!isSuperAdminClient(userInfo)) {
+  // Ceinture-bretelles : la route <AdminRoute> empêche déjà d'arriver ici.
+  // ADMIN depuis le 18/12/2026 (décision client) — plus seulement super-admin.
+  if (userInfo?.role !== "admin") {
     return (
       <div className="dz-screen">
         <p className="dz-interdit">

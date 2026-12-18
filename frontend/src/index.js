@@ -18,6 +18,7 @@ import TeamRoute from "./components/Utils/TeamRoute";
 import CommercialRoute from "./components/Utils/CommercialRoute";
 import AccueilRoute from "./components/Utils/AccueilRoute";
 import SuperAdminRoute from "./components/Utils/SuperAdminRoute";
+import AdminRoute from "./components/Utils/AdminRoute";
 
 // L'écran de CONNEXION reste dans le bundle principal : il doit s'afficher
 // sans attendre le téléchargement d'un chunk.
@@ -553,10 +554,10 @@ const router = createBrowserRouter(
       </Route>
 
       {/* Zone de danger : TOUTES les suppressions d'inventaire réunies
-          (07/12/2026). SUPER-admin exclusivement — pas un module accordable :
-          l'écran répond à « éviter toute suppression accidentelle », les
-          routes serveur sont gardées par le middleware superAdmin. */}
-      <Route element={<SuperAdminRoute />}>
+          (07/12/2026). ADMIN depuis le 18/12/2026 (décision client — plus
+          seulement le super-admin) ; pas un module accordable. Les routes
+          serveur sont gardées par le middleware admin + scoping société. */}
+      <Route element={<AdminRoute />}>
         <Route path="/admin/danger" element={<AdminDangerScreen />} />
         {/* Détail Danger d'UNE zone (16/12/2026) : tous ses bipages, lignes
             dépliées, suppression ligne par ligne. Ouvert en cliquant le code

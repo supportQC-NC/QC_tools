@@ -26,12 +26,11 @@ import {
   getCatalogueOffline,
   depotHorsLigne,
 } from "../controllers/inventaireCollecteController.js";
-import { protect } from "../middleware/authMiddleware.js";
+import { protect, admin } from "../middleware/authMiddleware.js";
 import {
   checkEntrepriseAccess,
   checkModuleAccess,
 } from "../middleware/checkEntrepriseAccess.js";
-import { superAdmin } from "../middleware/accessControl.js";
 
 const router = express.Router();
 
@@ -90,12 +89,12 @@ router
 router
   .route("/suivi-bipage/:entrepriseId/:id")
   .delete(
-    // SUPER-admin seulement (07/12/2026, écran « Danger ») : supprimer un
-    // bipage retire ses lignes du détail et des écarts et recompose la zone —
-    // une suppression accidentelle fausserait l'inventaire en cours. La mise
-    // à 0 (réversible) reste en write.
+    // ADMIN (07/12/2026 écran « Danger », élargi aux admins le 18/12/2026) :
+    // supprimer un bipage retire ses lignes du détail et des écarts et
+    // recompose la zone — une suppression accidentelle fausserait
+    // l'inventaire en cours. La mise à 0 (réversible) reste en write.
     protect,
-    superAdmin,
+    admin,
     checkEntrepriseAccess,
     supprimerBipageCollecte,
   );
@@ -108,12 +107,12 @@ router
     setMiseAZeroCollecte,
   );
 // Déplacer TOUT le comptage d'une zone vers une autre (écran Danger,
-// 08/12/2026) : SUPER-admin — le comptage de la source est réétiqueté vers la
+// 08/12/2026, ADMIN depuis le 18/12) — le comptage de la source est réétiqueté vers la
 // cible (ajouté à la suite si elle en porte déjà), les deux zones recomposées.
 // ⚠️ Route LITTÉRALE à 3 segments : déclarée avant les routes « :id ».
 router
   .route("/suivi-bipage/:entrepriseId/deplacer-zone")
-  .post(protect, superAdmin, checkEntrepriseAccess, deplacerComptageZone);
+  .post(protect, admin, checkEntrepriseAccess, deplacerComptageZone);
 // Lignes d'un bipage (écran Danger : « dérouler » avant d'agir) — lecture.
 router
   .route("/suivi-bipage/:entrepriseId/:id/lignes")
@@ -123,11 +122,11 @@ router
     checkModuleAccess("inventaire", "read"),
     getLignesBipageCollecte,
   );
-// Action sur UNE PARTIE des lignes (supprimer / zero / retablir) : SUPER-admin
-// seulement, comme la suppression du bipage entier — la zone est recomposée.
+// Action sur UNE PARTIE des lignes (supprimer / zero / retablir) : ADMIN,
+// comme la suppression du bipage entier — la zone est recomposée.
 router
   .route("/suivi-bipage/:entrepriseId/:id/lignes-action")
-  .post(protect, superAdmin, checkEntrepriseAccess, lignesActionCollecte);
+  .post(protect, admin, checkEntrepriseAccess, lignesActionCollecte);
 // ─── Mode HORS LIGNE du collecteur ─────────────────────────────────────────
 // Catalogue articles compact (image de la base, téléchargée avant de passer
 // hors ligne) + dépôt différé des zones bipées sans réseau.
