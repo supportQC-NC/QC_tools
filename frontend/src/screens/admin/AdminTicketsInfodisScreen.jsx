@@ -84,6 +84,11 @@ export const LIBELLE_PRIORITE = {
   urgente: "Urgente",
 };
 
+// ⚠️ UserModel porte `prenom` + `nom`, PAS `name` : tout affichage d'un
+// utilisateur passe par ce helper (l'oubli laissait « Créé par » vide).
+export const nomUser = (u) =>
+  [u?.prenom, u?.nom].filter(Boolean).join(" ").trim() || "?";
+
 export const fmtDateHeure = (iso) =>
   iso
     ? new Date(iso).toLocaleString("fr-FR", {
@@ -150,7 +155,7 @@ const CycleVie = ({ ticket }) => {
   if (ticket.statut === "annule") {
     return (
       <div className="tki-frise tki-frise-annule">
-        ✕ Ticket annulé par {ticket.annulePar?.name || "?"} le{" "}
+        ✕ Ticket annulé par {nomUser(ticket.annulePar)} le{" "}
         {fmtDateHeure(ticket.annuleLe)}
       </div>
     );
@@ -159,7 +164,7 @@ const CycleVie = ({ ticket }) => {
     {
       titre: "Créé",
       fait: true,
-      detail: `${ticket.createur?.name || "?"} · ${fmtDateHeure(ticket.createdAt)}`,
+      detail: `${nomUser(ticket.createur)} · ${fmtDateHeure(ticket.createdAt)}`,
     },
     {
       titre: ticket.emailCreation?.testMode ? "Envoyé (test)" : "Envoyé",
@@ -176,7 +181,7 @@ const CycleVie = ({ ticket }) => {
       fait: !!ticket.dateIntervention,
       detail: ticket.dateIntervention
         ? `${fmtDateHeure(ticket.dateIntervention)}${
-            ticket.planifiePar?.name ? ` · par ${ticket.planifiePar.name}` : ""
+            ticket.planifiePar ? ` · par ${nomUser(ticket.planifiePar)}` : ""
           }`
         : "en attente d'Infodis",
     },
@@ -185,7 +190,9 @@ const CycleVie = ({ ticket }) => {
       fait: ticket.statut === "archive",
       detail:
         ticket.statut === "archive"
-          ? `${fmtTemps(ticket.tempsMinutes)} · ${ticket.cloturePar?.name || "?"}`
+          ? `${fmtTemps(ticket.tempsMinutes)}${
+              ticket.intervenant ? ` · ${ticket.intervenant} (Infodis)` : ""
+            } · par ${nomUser(ticket.cloturePar)}`
           : "temps à saisir après intervention",
     },
   ];
@@ -717,7 +724,14 @@ const FormulaireCreation = ({ referentiel, onCree, onAnnule }) => {
 };
 
 // ── Détail d'un ticket ───────────────────────────────────────────────────────
-const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
+const DetailTicket = ({
+  id,
+  userInfo,
+  peutEcrire,
+  peutSupprimer,
+  intervenants,
+  onFerme,
+}) => {
   const signaler = useFeedback();
   const { data: ticket, isLoading } = useGetTicketInfodisQuery(id);
   const [commenter, { isLoading: envoiCommentaire }] =
@@ -733,6 +747,7 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
   const [date, setDate] = useState("");
   const [heures, setHeures] = useState("");
   const [minutes, setMinutes] = useState("");
+  const [intervenant, setIntervenant] = useState("");
   const [confirme, setConfirme] = useState(null); // "annulation" | "suppression"
 
   // Repartir propre quand on change de ticket.
@@ -740,6 +755,7 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
     setDate("");
     setHeures("");
     setMinutes("");
+    setIntervenant("");
     setConfirme(null);
   }, [id]);
 
@@ -771,7 +787,7 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
     if (total <= 0)
       return signaler({ tone: "err", texte: "Saisir le temps d'intervention" });
     try {
-      await cloturer({ id, tempsMinutes: total }).unwrap();
+      await cloturer({ id, tempsMinutes: total, intervenant }).unwrap();
       signaler({ tone: "ok", texte: "Ticket clôturé et archivé" });
     } catch (err) {
       signaler({
@@ -866,6 +882,20 @@ const DetailTicket = ({ id, userInfo, peutEcrire, peutSupprimer, onFerme }) => {
 
           {peutCloturer && (
             <div className="tki-action tki-action-cloture">
+              <label>
+                Intervenant Infodis
+                <select
+                  value={intervenant}
+                  onChange={(e) => setIntervenant(e.target.value)}
+                >
+                  <option value="">— qui est intervenu ? —</option>
+                  {(intervenants || []).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Intervention terminée — temps passé
                 <span className="tki-temps-saisie">
@@ -1096,6 +1126,7 @@ const Parametres = () => {
     testEmails: (config?.testEmails || []).join("\n"),
     testMode: config?.testMode !== false,
     categories: (config?.categories || []).join("\n"),
+    intervenants: (config?.intervenants || []).join("\n"),
     alerteContratEmails: (config?.alerteContratEmails || []).join("\n"),
     relanceJours: String(config?.relanceJours ?? 3),
   };
@@ -1110,6 +1141,7 @@ const Parametres = () => {
         testEmails: enLignes(etat.testEmails),
         testMode: etat.testMode,
         categories: enLignes(etat.categories),
+        intervenants: enLignes(etat.intervenants),
         alerteContratEmails: enLignes(etat.alerteContratEmails),
         relanceJours: Number(etat.relanceJours) || 0,
       }).unwrap();
@@ -1160,14 +1192,24 @@ const Parametres = () => {
           />
         </label>
       </div>
-      <label>
-        Catégories de panne (une par ligne)
-        <textarea
-          rows={6}
-          value={etat.categories}
-          onChange={(e) => maj("categories", e.target.value)}
-        />
-      </label>
+      <div className="tki-form-grille">
+        <label>
+          Catégories de panne (une par ligne)
+          <textarea
+            rows={6}
+            value={etat.categories}
+            onChange={(e) => maj("categories", e.target.value)}
+          />
+        </label>
+        <label>
+          Intervenants Infodis (une par ligne — proposés à la clôture)
+          <textarea
+            rows={6}
+            value={etat.intervenants}
+            onChange={(e) => maj("intervenants", e.target.value)}
+          />
+        </label>
+      </div>
       <div className="tki-form-grille">
         <label>
           Relance automatique d'Infodis après N jours sans date (0 = coupée)
@@ -1243,12 +1285,25 @@ const AdminTicketsInfodisScreen = () => {
     };
   }, [dispatch]);
 
+  // Modale ouverte = la page derrière ne défile plus (sinon la molette fait
+  // défiler la liste sous le fond flouté, très déroutant).
+  useEffect(() => {
+    if (!creationOuverte) return undefined;
+    const avant = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = avant;
+    };
+  }, [creationOuverte]);
+
   // Échap ferme le détail ou le formulaire — navigation clavier naturelle.
   useEffect(() => {
     const surTouche = (e) => {
       if (e.key !== "Escape") return;
-      setTicketOuvert(null);
-      setCreationOuverte(false);
+      setCreationOuverte((ouverte) => {
+        if (!ouverte) setTicketOuvert(null);
+        return false;
+      });
     };
     window.addEventListener("keydown", surTouche);
     return () => window.removeEventListener("keydown", surTouche);
@@ -1293,7 +1348,7 @@ const AdminTicketsInfodisScreen = () => {
     const q = recherche.trim().toLowerCase();
     if (q)
       liste = liste.filter((t) =>
-        [t.numero, t.titre, t.demandeur, t.categorie, t.createur?.name]
+        [t.numero, t.titre, t.demandeur, t.categorie, nomUser(t.createur), t.intervenant]
           .filter(Boolean)
           .some((v) => v.toLowerCase().includes(q)),
       );
@@ -1368,15 +1423,31 @@ const AdminTicketsInfodisScreen = () => {
         )}
 
         {creationOuverte && (
-          <FormulaireCreation
-            referentiel={referentiel}
-            onAnnule={() => setCreationOuverte(false)}
-            onCree={(t) => {
-              setCreationOuverte(false);
-              setVue("encours");
-              setTicketOuvert(t._id);
+          <div
+            className="tki-modal-fond"
+            onMouseDown={(e) => {
+              // Fermer au clic sur le FOND seulement — pas quand un cliquer-
+              // glisser parti d'un champ se termine hors de la modale.
+              if (e.target === e.currentTarget) setCreationOuverte(false);
             }}
-          />
+          >
+            <div
+              className="tki-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Nouveau ticket Infodis"
+            >
+              <FormulaireCreation
+                referentiel={referentiel}
+                onAnnule={() => setCreationOuverte(false)}
+                onCree={(t) => {
+                  setCreationOuverte(false);
+                  setVue("encours");
+                  setTicketOuvert(t._id);
+                }}
+              />
+            </div>
+          </div>
         )}
 
         {/* Barre d'outils */}
@@ -1548,6 +1619,7 @@ const AdminTicketsInfodisScreen = () => {
                 userInfo={userInfo}
                 peutEcrire={peutEcrire}
                 peutSupprimer={peutSupprimer}
+                intervenants={referentiel?.intervenants}
                 onFerme={() => setTicketOuvert(null)}
               />
             )}

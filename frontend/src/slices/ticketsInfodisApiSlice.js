@@ -62,10 +62,10 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
     }),
 
     cloturerTicketInfodis: builder.mutation({
-      query: ({ id, tempsMinutes }) => ({
+      query: ({ id, tempsMinutes, intervenant }) => ({
         url: `${TICKETS_INFODIS_URL}/${id}/cloture`,
         method: "PATCH",
-        body: { tempsMinutes },
+        body: { tempsMinutes, intervenant },
       }),
       // La clôture débite le contrat d'heures : la jauge doit se rafraîchir.
       invalidatesTags: (r, e, { id }) => [

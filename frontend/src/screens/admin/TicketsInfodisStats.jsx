@@ -49,7 +49,14 @@ const TicketsInfodisStats = () => {
   const { data, isLoading } = useGetTicketsInfodisStatsQuery();
   if (isLoading || !data) return <p>Chargement…</p>;
 
-  const { totaux, delaisHeures, parCategorie, parSociete, parMois } = data;
+  const {
+    totaux,
+    delaisHeures,
+    parCategorie,
+    parSociete,
+    parIntervenant = [],
+    parMois,
+  } = data;
   const maxMois = Math.max(1, ...parMois.map((m) => m.nb));
 
   return (
@@ -119,6 +126,12 @@ const TicketsInfodisStats = () => {
         <Barres
           titre="Par société"
           lignes={parSociete}
+          valeur={(l) => l.nb}
+          rendu={(l) => `${l.nb} · ${fmtTemps(l.minutes)}`}
+        />
+        <Barres
+          titre="Par intervenant Infodis (tickets clôturés)"
+          lignes={parIntervenant}
           valeur={(l) => l.nb}
           rendu={(l) => `${l.nb} · ${fmtTemps(l.minutes)}`}
         />

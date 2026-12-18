@@ -31,6 +31,11 @@ const ticketInfodisConfigSchema = new mongoose.Schema(
     testEmails: { type: [String], default: [] },
     // Catégories de panne proposées à la création (éditables par l'admin).
     categories: { type: [String], default: CATEGORIES_DEFAUT },
+    // Techniciens d'Infodis proposés à la clôture (« qui est intervenu ? »).
+    intervenants: {
+      type: [String],
+      default: ["Christian", "Marc-Alexandre"],
+    },
     // Destinataires INTERNES des alertes de consommation du contrat (80 % /
     // 100 %) — repli : les adresses de test puis support@. Ces alertes ne
     // passent PAS par le mode test : elles ne partent jamais chez Infodis.

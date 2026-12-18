@@ -33,13 +33,19 @@ import {
   envoyerAlerteContrat,
 } from "../services/ticketInfodisEmailService.js";
 
+// ⚠️ UserModel n'a PAS de champ `name` : il porte `prenom` + `nom` (bug
+// constaté le 18/12 : « Créé par » vide sur l'export et l'écran).
 const POPULATE = [
   { path: "entreprise", select: "trigramme nomComplet" },
-  { path: "createur", select: "name email" },
-  { path: "planifiePar", select: "name" },
-  { path: "cloturePar", select: "name" },
-  { path: "annulePar", select: "name" },
+  { path: "createur", select: "prenom nom email" },
+  { path: "planifiePar", select: "prenom nom" },
+  { path: "cloturePar", select: "prenom nom" },
+  { path: "annulePar", select: "prenom nom" },
 ];
+
+/** Nom affichable d'un utilisateur (prenom + nom). */
+const nomUser = (u) =>
+  [u?.prenom, u?.nom].filter(Boolean).join(" ").trim();
 
 // multer renvoie les noms de fichiers en latin1 quand le navigateur les envoie
 // en UTF-8 (même décodage que les documents de tâches).
@@ -181,7 +187,7 @@ const commenterTicket = asyncHandler(async (req, res) => {
   }
   ticket.commentaires.push({
     auteur: req.user._id,
-    auteurNom: req.user.name || "",
+    auteurNom: nomUser(req.user),
     parPrestataire: false,
     texte,
   });
@@ -224,7 +230,7 @@ const appliquerPlanification = async (req, ticket, dateBrute, res) => {
   // Prévenir le créateur (sauf s'il vient de la saisir lui-même).
   if (String(ticket.createur) !== String(user._id)) {
     const [createur, entreprise] = await Promise.all([
-      User.findById(ticket.createur).select("name email").lean(),
+      User.findById(ticket.createur).select("prenom nom email").lean(),
       Entreprise.findById(ticket.entreprise).select("trigramme nomComplet").lean(),
     ]);
     await notifierPlanification(ticket, entreprise, createur);
@@ -256,6 +262,7 @@ const cloturerTicket = asyncHandler(async (req, res) => {
     throw new Error("Temps d'intervention requis (en minutes)");
   }
   ticket.tempsMinutes = Math.round(temps);
+  ticket.intervenant = String(req.body.intervenant || "").trim();
   ticket.statut = "archive";
   ticket.cloturePar = req.user._id;
   ticket.clotureLe = new Date();
@@ -588,6 +595,13 @@ const updateConfig = asyncHandler(async (req, res) => {
       .map((c) => String(c).trim())
       .filter(Boolean);
   }
+  if (req.body.intervenants !== undefined) {
+    cfg.intervenants = (
+      Array.isArray(req.body.intervenants) ? req.body.intervenants : []
+    )
+      .map((c) => String(c).trim())
+      .filter(Boolean);
+  }
   await cfg.save();
   res.json(cfg);
 });
@@ -602,6 +616,7 @@ const getReferentiel = asyncHandler(async (_req, res) => {
   ]);
   res.json({
     categories: cfg.categories,
+    intervenants: cfg.intervenants,
     testMode: cfg.testMode,
     entreprises,
   });
@@ -644,6 +659,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
     { header: "Titre", key: "titre", width: 42 },
     { header: "Demandeur", key: "demandeur", width: 18 },
     { header: "Créé par", key: "createur", width: 18 },
+    { header: "Intervenant Infodis", key: "intervenant", width: 18 },
     { header: "Créé le", key: "creeLe", width: 17 },
     { header: "Planifié le", key: "planifieLe", width: 17 },
     { header: "Intervention", key: "intervention", width: 17 },
@@ -664,7 +680,8 @@ const exporterTickets = asyncHandler(async (req, res) => {
       categorie: t.categorie || "",
       titre: t.titre,
       demandeur: t.demandeur || "",
-      createur: t.createur?.name || "",
+      createur: nomUser(t.createur),
+      intervenant: t.intervenant || "",
       creeLe: d(t.createdAt),
       planifieLe: d(t.planifieLe),
       intervention: d(t.dateIntervention),
@@ -686,7 +703,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
     tempsH: Math.round((totalMin / 60) * 100) / 100,
   });
   ligneTotal.font = { bold: true };
-  ws.autoFilter = { from: "A1", to: `O1` };
+  ws.autoFilter = { from: "A1", to: "P1" };
   ws.views = [{ state: "frozen", ySplit: 1 }];
 
   const horodatage = new Date().toISOString().slice(0, 10);
@@ -707,7 +724,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
 const getStats = asyncHandler(async (_req, res) => {
   const tickets = await TicketInfodis.find({ statut: { $ne: "annule" } })
     .select(
-      "statut priorite categorie tempsMinutes createdAt planifieLe clotureLe entreprise relances",
+      "statut priorite categorie tempsMinutes createdAt planifieLe clotureLe entreprise relances intervenant",
     )
     .populate({ path: "entreprise", select: "trigramme" })
     .lean();
@@ -777,6 +794,22 @@ const getStats = asyncHandler(async (_req, res) => {
     },
     parCategorie: grouper((t) => t.categorie),
     parSociete: grouper((t) => t.entreprise?.trigramme),
+    // Seuls les tickets CLÔTURÉS ont un intervenant : la répartition se fait
+    // sur eux (les vivants fausseraient la colonne « — »).
+    parIntervenant: (() => {
+      const map = new Map();
+      for (const t of tickets) {
+        if (t.statut !== "archive") continue;
+        const k = t.intervenant || "Non renseigné";
+        const e = map.get(k) || { nb: 0, minutes: 0 };
+        e.nb += 1;
+        e.minutes += t.tempsMinutes || 0;
+        map.set(k, e);
+      }
+      return [...map.entries()]
+        .map(([libelle, v]) => ({ libelle, ...v }))
+        .sort((a, b) => b.nb - a.nb);
+    })(),
     parMois,
   });
 });
@@ -851,7 +884,7 @@ const commenterTicketPresta = asyncHandler(async (req, res) => {
   }
   ticket.commentaires.push({
     auteur: req.user._id,
-    auteurNom: req.user.name || "Infodis",
+    auteurNom: nomUser(req.user) || "Infodis",
     parPrestataire: true,
     texte,
   });
@@ -860,7 +893,7 @@ const commenterTicketPresta = asyncHandler(async (req, res) => {
   // La réponse d'Infodis ne doit pas se perdre : email au créateur + signal
   // temps réel (le volume reste faible, pas de risque de spam).
   const [createur, entreprise] = await Promise.all([
-    User.findById(ticket.createur).select("name email").lean(),
+    User.findById(ticket.createur).select("prenom nom email").lean(),
     Entreprise.findById(ticket.entreprise).select("trigramme nomComplet").lean(),
   ]);
   await notifierCommentairePresta(ticket, entreprise, createur, texte);

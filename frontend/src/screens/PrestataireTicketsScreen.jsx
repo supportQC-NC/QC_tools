@@ -19,6 +19,7 @@ import {
   PastillePriorite,
   PillStatut,
   estEnRetard,
+  nomUser,
   fmtDateHeure,
   FeedbackContext,
   BandeauFeedback,
@@ -84,7 +85,7 @@ const CarteTicket = ({ ticket }) => {
         <div>
           <dt>Contact</dt>
           <dd>
-            {ticket.createur?.name || "?"}
+            {nomUser(ticket.createur)}
             {ticket.demandeur ? ` — demandeur : ${ticket.demandeur}` : ""}
           </dd>
         </div>

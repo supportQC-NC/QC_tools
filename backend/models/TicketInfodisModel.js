@@ -109,6 +109,9 @@ const ticketInfodisSchema = new mongoose.Schema(
     },
     cloturePar: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     clotureLe: { type: Date, default: null },
+    // Technicien d'Infodis qui est intervenu (saisi à la clôture, libellé
+    // pris dans TicketInfodisConfig.intervenants).
+    intervenant: { type: String, default: "", trim: true },
 
     // ── Annulation ────────────────────────────────────────────────────────
     annulePar: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
