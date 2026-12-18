@@ -106,6 +106,12 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
       invalidatesTags: ["TicketInfodisConfig"],
     }),
 
+    // Compteurs légers pour la carte du tableau de bord d'accueil.
+    getTicketsInfodisResume: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/resume` }),
+      providesTags: ["TicketInfodis"],
+    }),
+
     // ─── Statistiques & pièces jointes ────────────────────────────────────
     getTicketsInfodisStats: builder.query({
       query: () => ({ url: `${TICKETS_INFODIS_URL}/stats` }),
@@ -196,6 +202,7 @@ export const {
   useDeleteTicketInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
+  useGetTicketsInfodisResumeQuery,
   useGetTicketsInfodisStatsQuery,
   useAddDocumentsTicketInfodisMutation,
   useAddDocumentsTicketPrestaMutation,

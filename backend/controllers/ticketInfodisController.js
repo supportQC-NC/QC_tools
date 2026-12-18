@@ -228,6 +228,14 @@ const appliquerPlanification = async (req, ticket, dateBrute, res) => {
     new Date(ticket.dateIntervention).getTime() !== date.getTime()
       ? ticket.dateIntervention
       : null;
+  if (ancienneDate) {
+    ticket.replanifications.push({
+      de: ancienneDate,
+      a: date,
+      par: user._id,
+      parPrestataire: !!req.estPrestataire,
+    });
+  }
   ticket.dateIntervention = date;
   ticket.statut = "planifie";
   ticket.planifiePar = user._id;
@@ -689,6 +697,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
     { header: "Temps (min)", key: "tempsMin", width: 12 },
     { header: "Temps (h)", key: "tempsH", width: 10 },
     { header: "Relances", key: "relances", width: 9 },
+    { header: "Reports", key: "reports", width: 9 },
   ];
   ws.getRow(1).font = { bold: true };
 
@@ -711,6 +720,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
       tempsMin: t.tempsMinutes ?? "",
       tempsH: t.tempsMinutes ? Math.round((t.tempsMinutes / 60) * 100) / 100 : "",
       relances: (t.relances || []).length || "",
+      reports: (t.replanifications || []).length || "",
     });
   }
   // Format date lisible sur les 4 colonnes de dates.
@@ -725,7 +735,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
     tempsH: Math.round((totalMin / 60) * 100) / 100,
   });
   ligneTotal.font = { bold: true };
-  ws.autoFilter = { from: "A1", to: "P1" };
+  ws.autoFilter = { from: "A1", to: "Q1" };
   ws.views = [{ state: "frozen", ySplit: 1 }];
 
   const horodatage = new Date().toISOString().slice(0, 10);
@@ -746,7 +756,7 @@ const exporterTickets = asyncHandler(async (req, res) => {
 const getStats = asyncHandler(async (_req, res) => {
   const tickets = await TicketInfodis.find({ statut: { $ne: "annule" } })
     .select(
-      "statut priorite categorie tempsMinutes createdAt planifieLe clotureLe entreprise relances intervenant",
+      "statut priorite categorie tempsMinutes createdAt planifieLe clotureLe entreprise relances intervenant replanifications",
     )
     .populate({ path: "entreprise", select: "trigramme" })
     .lean();
@@ -808,6 +818,16 @@ const getStats = asyncHandler(async (_req, res) => {
       minutes: tickets.reduce((n, t) => n + (t.tempsMinutes || 0), 0),
       relances: tickets.reduce((n, t) => n + (t.relances || []).length, 0),
       urgents: tickets.filter((t) => t.priorite === "urgente").length,
+      // Reports : combien de fois Infodis (ou l'interne) a déplacé une date
+      // déjà posée, et combien de tickets en ont subi au moins un.
+      reports: tickets.reduce(
+        (n, t) => n + (t.replanifications || []).length,
+        0,
+      ),
+      ticketsReportes: tickets.filter(
+        (t) => (t.replanifications || []).length > 0,
+      ).length,
+      ticketsPlanifiesUneFois: tickets.filter((t) => t.planifieLe).length,
     },
     delaisHeures: {
       creationPlanification: heures(moyenne(delaisPlanif)),
@@ -833,6 +853,53 @@ const getStats = asyncHandler(async (_req, res) => {
         .sort((a, b) => b.nb - a.nb);
     })(),
     parMois,
+  });
+});
+
+// ── Résumé pour la carte du tableau de bord d'accueil ────────────────────────
+
+// @desc    Compteurs légers (tickets vivants + jauge) — une carte sur « / »
+// @route   GET /api/tickets-infodis/resume
+// @access  module ticket_infodis (read)
+const getResume = asyncHandler(async (_req, res) => {
+  const [vivants, contratActif] = await Promise.all([
+    TicketInfodis.find({ statut: { $in: ["nouveau", "planifie"] } })
+      .select("statut priorite dateIntervention")
+      .lean(),
+    ContratInfodis.findOne({ actif: true }).lean(),
+  ]);
+
+  let contrat = null;
+  if (contratActif) {
+    const [agg] = await TicketInfodis.aggregate([
+      {
+        $match: {
+          statut: "archive",
+          contrat: contratActif._id,
+          tempsMinutes: { $gt: 0 },
+        },
+      },
+      { $group: { _id: null, minutes: { $sum: "$tempsMinutes" } } },
+    ]);
+    contrat = {
+      heuresTotal: contratActif.heuresTotal,
+      consommeMinutes:
+        (agg?.minutes || 0) + (contratActif.ajustementMinutes || 0),
+    };
+  }
+
+  const maintenant = Date.now();
+  res.json({
+    aPlanifier: vivants.filter((t) => t.statut === "nouveau").length,
+    planifies: vivants.filter((t) => t.statut === "planifie").length,
+    urgents: vivants.filter((t) => t.priorite === "urgente").length,
+    retards: vivants.filter(
+      (t) =>
+        t.statut === "planifie" &&
+        t.dateIntervention &&
+        new Date(t.dateIntervention).getTime() < maintenant,
+    ).length,
+    contrat,
   });
 });
 
@@ -959,6 +1026,7 @@ export {
   updateContrat,
   exporterTickets,
   getStats,
+  getResume,
   ajouterDocuments,
   ajouterDocumentsPresta,
   listerTicketsPresta,

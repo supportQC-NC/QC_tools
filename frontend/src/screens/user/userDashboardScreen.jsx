@@ -31,6 +31,8 @@ import {
   useResetMesRaccourcisMutation,
 } from "../../slices/raccourcisApiSlice";
 import { useGetMyEntreprisesQuery } from "../../slices/entrepriseApiSlice";
+import { useGetTicketsInfodisResumeQuery } from "../../slices/ticketsInfodisApiSlice";
+import { hasModuleAccess } from "../../config/adminModules";
 import {
   selectGlobalEntreprise,
   setGlobalEntreprise,
@@ -157,6 +159,17 @@ const UserDashboard = () => {
     return voulus.map((p) => parPath.get(p)).filter(Boolean);
   }, [prefs, catalogue]);
 
+  // Carte Tickets Infodis — visible UNIQUEMENT des détenteurs du module
+  // (lecture). Le tableau de bord reste volontairement minimal : une seule
+  // ligne de compteurs, en rouge quand quelque chose attend, et la jauge du
+  // contrat pour ceux qui créent des tickets. La requête n'est PAS émise pour
+  // les autres utilisateurs (skip).
+  const voitTickets = hasModuleAccess(userInfo, "ticket_infodis", "read");
+  const { data: resumeTickets } = useGetTicketsInfodisResumeQuery(undefined, {
+    skip: !voitTickets,
+    pollingInterval: 300000, // l'accueil reste souvent ouvert : 5 min suffisent
+  });
+
   const changerSociete = (ev) => {
     const e = (entreprises || []).find((x) => x._id === ev.target.value);
     if (e) dispatch(setGlobalEntreprise(e));
@@ -235,6 +248,54 @@ const UserDashboard = () => {
           </span>
         )}
       </section>
+
+      {/* ── Tickets Infodis : l'alerte du matin (module requis) ──────────── */}
+      {voitTickets && resumeTickets && (
+        <section className="ud-tickets">
+          <Link to="/admin/tickets-infodis" className="ud-tickets-lien">
+            <span className="ud-tickets-titre">Tickets Infodis</span>
+            <span
+              className={`ud-tickets-compte ${
+                resumeTickets.retards ? "ud-tickets-alerte" : ""
+              }`}
+            >
+              {resumeTickets.retards > 0 && (
+                <strong>{resumeTickets.retards} en retard · </strong>
+              )}
+              {resumeTickets.aPlanifier} à planifier ·{" "}
+              {resumeTickets.planifies} planifié(s)
+              {resumeTickets.urgents > 0 && (
+                <> · {resumeTickets.urgents} urgent(s)</>
+              )}
+            </span>
+            {resumeTickets.contrat && (
+              <span className="ud-tickets-jauge" title="Contrat d'heures Infodis">
+                <span className="ud-tickets-jauge-fond">
+                  <span
+                    className={`ud-tickets-jauge-barre ${
+                      resumeTickets.contrat.consommeMinutes >=
+                      resumeTickets.contrat.heuresTotal * 60 * 0.8
+                        ? "chaud"
+                        : ""
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (resumeTickets.contrat.consommeMinutes /
+                          (resumeTickets.contrat.heuresTotal * 60)) *
+                          100,
+                      )}%`,
+                    }}
+                  />
+                </span>
+                {Math.round(resumeTickets.contrat.consommeMinutes / 60)} h /{" "}
+                {resumeTickets.contrat.heuresTotal} h
+              </span>
+            )}
+            <HiArrowSmRight className="ud-tickets-fleche" />
+          </Link>
+        </section>
+      )}
 
       {/* ── Accès rapides ────────────────────────────────────────────────── */}
       <section className="ud-raccourcis">

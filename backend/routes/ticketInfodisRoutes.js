@@ -14,12 +14,14 @@ import express from "express";
 import multer from "multer";
 import { protect, admin } from "../middleware/authMiddleware.js";
 import { checkModuleAccess } from "../middleware/checkEntrepriseAccess.js";
+import { telechargerDossierTicket } from "../controllers/ticketInfodisDossierController.js";
 import {
   getContrats,
   renouvelerContrat,
   updateContrat,
   exporterTickets,
   getStats,
+  getResume,
   ajouterDocuments,
   ajouterDocumentsPresta,
   listerTickets,
@@ -84,6 +86,8 @@ router.put("/contrats/:id", protect, admin, updateContrat);
 // ⚠️ Déclarées AVANT /:id : « export » et « stats » ne sont pas des ObjectId.
 router.get("/export", ...read, exporterTickets);
 router.get("/stats", ...read, getStats);
+router.get("/resume", ...read, getResume);
+router.get("/:id/dossier", ...read, telechargerDossierTicket);
 
 // ── Configuration (admin) et référentiel du formulaire ──────────────────────
 router.get("/config", protect, admin, getConfig);

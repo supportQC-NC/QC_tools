@@ -93,6 +93,22 @@ const TicketsInfodisStats = () => {
           <span className="tki-kpi-valeur">{totaux.relances}</span>
           <span className="tki-kpi-libelle">relances envoyées</span>
         </div>
+        <div className={`tki-kpi ${totaux.reports ? "tki-kpi-alerte" : ""}`}>
+          <span className="tki-kpi-valeur">
+            {totaux.reports}
+            {totaux.ticketsPlanifiesUneFois > 0 && totaux.ticketsReportes > 0 && (
+              <small style={{ fontSize: "0.6em", fontWeight: 400 }}>
+                {" "}
+                ·{" "}
+                {Math.round(
+                  (totaux.ticketsReportes / totaux.ticketsPlanifiesUneFois) * 100,
+                )}
+                % des planifiés
+              </small>
+            )}
+          </span>
+          <span className="tki-kpi-libelle">dates reportées par Infodis</span>
+        </div>
       </div>
 
       {/* 12 derniers mois : colonnes = tickets créés, infobulle = heures. */}

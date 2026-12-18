@@ -120,6 +120,26 @@ const ticketInfodisSchema = new mongoose.Schema(
     piecesJointes: { type: [pieceJointeSchema], default: [] },
     commentaires: { type: [commentaireSchema], default: [] },
 
+    // JOURNAL DES REPORTS : chaque fois qu'une date d'intervention DÉJÀ posée
+    // est modifiée, l'ancienne et la nouvelle sont consignées ici. C'est
+    // l'argument contractuel face au prestataire (« 40 % de vos interventions
+    // ont été reportées ce mois-ci ») — l'email seul n'en gardait pas trace.
+    replanifications: {
+      type: [
+        new mongoose.Schema(
+          {
+            de: { type: Date, required: true },
+            a: { type: Date, required: true },
+            par: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+            parPrestataire: { type: Boolean, default: false },
+            le: { type: Date, default: Date.now },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
     // Relances automatiques du scheduler (ticket resté « à planifier ») —
     // trace opposable : combien de fois Infodis a été relancé, et quand.
     relances: {

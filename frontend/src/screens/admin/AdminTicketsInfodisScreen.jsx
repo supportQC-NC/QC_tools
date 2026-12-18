@@ -865,9 +865,20 @@ const DetailTicket = ({
             {ticket.demandeur ? ` · demandé par ${ticket.demandeur}` : ""}
           </div>
         </div>
-        <button className="tki-btn tki-btn-discret" onClick={onFerme}>
-          ✕
-        </button>
+        <div className="tki-detail-boutons">
+          <button
+            className="tki-btn"
+            title="Dossier PDF complet : fiche, reports, relances, échanges"
+            onClick={() =>
+              window.open(`${TICKETS_INFODIS_URL}/${ticket._id}/dossier`)
+            }
+          >
+            🗎 Dossier PDF
+          </button>
+          <button className="tki-btn tki-btn-discret" onClick={onFerme}>
+            ✕
+          </button>
+        </div>
       </div>
 
       <CycleVie ticket={ticket} />
@@ -903,6 +914,28 @@ const DetailTicket = ({
             }}
           />
         </label>
+      )}
+
+      {(ticket.replanifications || []).length > 0 && (
+        <p
+          className="tki-relances"
+          title={ticket.replanifications
+            .map(
+              (r) =>
+                `du ${fmtDateHeure(r.de)} au ${fmtDateHeure(r.a)} (${fmtDateHeure(r.le)})`,
+            )
+            .join("\n")}
+        >
+          📅 Date reportée {ticket.replanifications.length} fois — dernier
+          report : du{" "}
+          {fmtDateHeure(
+            ticket.replanifications[ticket.replanifications.length - 1].de,
+          )}{" "}
+          au{" "}
+          {fmtDateHeure(
+            ticket.replanifications[ticket.replanifications.length - 1].a,
+          )}
+        </p>
       )}
 
       {(ticket.relances || []).length > 0 && (
