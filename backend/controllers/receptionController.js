@@ -2067,13 +2067,15 @@ const createReception = asyncHandler(async (req, res) => {
     let gencod = "";
     let estNouveau = false;
     let designationArticle = "";
+    let referArticle = "";
     let desifrnArticle = "";
     try {
       const art = await articleCacheService.findByNart(entreprise, nart);
       if (art && art.GENCOD) gencod = art.GENCOD.trim();
-      // Le DESIGN de cmdetail est souvent vide : on retombe sur la base article.
       designationArticle = art ? safeTrim(art.DESIGN) : "";
-      // DESIFRN complet (base article) ; le rapport n'en garde que 6 car. dans REFER.
+      referArticle = art ? safeTrim(art.REFER) : "";
+      // DESIFRN (désignation fournisseur) : conservé pour le SÉLECTEUR
+      // d'articles (getArticlesCommande) — plus jamais pour le rapport.
       desifrnArticle = art ? safeTrim(art.DESIFRN) : "";
       estNouveau = estArticleNouveau(art);
     } catch {
@@ -2082,8 +2084,15 @@ const createReception = asyncHandler(async (req, res) => {
     lignesCommande.push({
       nl: parseFloat(ligne.NL) || 0,
       nart,
-      designation: safeTrim(ligne.DESIGN) || designationArticle,
-      refer: desifrnArticle.slice(0, 6) || safeTrim(ligne.REFER).slice(0, 6),
+      // Décision client du 21/12/2026 (annule l'arbitrage du 21/07/2026) :
+      // le rapport de réception et le contrôle montrent TOUJOURS la vraie
+      // désignation et la vraie référence —
+      //   DESIGN = article.DESIGN (repli cmdetail.DESIGN si fiche introuvable,
+      //   car Stock XL y met parfois la désignation FOURNISSEUR) ;
+      //   REFER  = cmdetail.REFER puis article.REFER (plus de DESIFRN tronqué).
+      // Valeurs stockées ENTIÈRES : le PDF coupe au gabarit via fitText.
+      designation: designationArticle || safeTrim(ligne.DESIGN),
+      refer: safeTrim(ligne.REFER) || referArticle,
       desifrn: desifrnArticle,
       gencod,
       qteCommandee: parseFloat(ligne.QTE) || 0,

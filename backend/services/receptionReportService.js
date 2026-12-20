@@ -162,7 +162,9 @@ export const construireLignesRapport = (reception) => {
       // Repli : si la ligne de commande n'a pas de désignation (DESIGN de
       // cmdetail vide), on prend celle du comptage correspondant.
       designation: safeTrim(l.designation) || safeTrim(c?.designation),
-      refer: safeTrim(l.refer) || safeTrim(c?.refer).slice(0, 6),
+      // REFER entier (comptage = article.REFER au scan) ; le PDF coupe au
+      // gabarit de colonne via fitText — plus de troncature à 6 caractères.
+      refer: safeTrim(l.refer) || safeTrim(c?.refer),
       gencode: l.gencod,
       qteCmd: l.qteCommandee,
       qteBip: qteComptee,
@@ -193,7 +195,7 @@ export const construireLignesRapport = (reception) => {
       rows.push({
         n,
         code: c.nart || "",
-        refer: safeTrim(c.refer).slice(0, 6),
+        refer: safeTrim(c.refer),
         designation: c.isInconnu ? "GENCODE INCONNU" : c.designation,
         gencode: c.gencod || "",
         qteCmd: "",

@@ -295,8 +295,11 @@ const ligneCommandeSchema = new mongoose.Schema(
     nl: { type: Number, default: 0 }, // NL (ordre de la commande)
     nart: { type: String, default: "" }, // code article
     designation: { type: String, default: "" },
-    refer: { type: String, default: "" }, // référence fournisseur (6 premiers car. de DESIFRN)
-    desifrn: { type: String, default: "" }, // DESIFRN complet (base article)
+    // Référence fournisseur : cmdetail.REFER puis article.REFER (décision
+    // client du 21/12/2026 — avant cette date : 6 premiers car. de DESIFRN,
+    // les snapshots antérieurs portent donc encore l'ancienne valeur).
+    refer: { type: String, default: "" },
+    desifrn: { type: String, default: "" }, // DESIFRN complet (sélecteur d'articles)
     gencod: { type: String, default: "" }, // gencode de référence (base article) si résolu
     qteCommandee: { type: Number, default: 0 }, // QTE de cmdetail
     estNouveau: { type: Boolean, default: false }, // nouveauté (V1..V12 tous = 0)
