@@ -14,10 +14,6 @@ import Task from "../models/TaskModel.js";
 import Team from "../models/TeamModel.js";
 import User from "../models/UserModel.js";
 import Conversation from "../models/ConversationModel.js";
-import {
-  isSuperAdmin,
-  getAccessibleEntreprises,
-} from "../middleware/accessControl.js";
 
 // Salons de chat visibles par l'utilisateur (mêmes règles que EspaceEquipeScreen :
 // « global » + une room par équipe accessible). Renvoie la liste des noms de room.
@@ -35,16 +31,12 @@ const accessibleChatRooms = async (user) => {
   const hit = cacheRooms.get(cle);
   if (hit && Date.now() - hit.at < TTL_ROOMS) return hit.rooms;
 
-  let teamFilter;
-  if (await isSuperAdmin(user)) {
-    teamFilter = {};
-  } else if (user.role === "admin") {
-    const { all, ids } = await getAccessibleEntreprises(user);
-    teamFilter = all ? {} : { entreprise: { $in: ids } };
-  } else {
-    // Responsable / membre : ses équipes (dirigées ou dont il est membre).
-    teamFilter = { $or: [{ responsable: user._id }, { membres: user._id }] };
-  }
+  // APPARTENANCE seulement (responsable OU membre), pour TOUS les rôles —
+  // même règle que getConversations (décision client du 26/10/2026,
+  // réaffirmée le 21/12/2026 : plus de bypass admin/super-admin sur le chat).
+  const teamFilter = {
+    $or: [{ responsable: user._id }, { membres: user._id }],
+  };
 
   const teams = await Team.find(teamFilter).select("_id");
   // Convs où je suis participant + convs RATTACHÉES à une de mes équipes

@@ -15,15 +15,16 @@ import {
 
 const idEq = (a, b) => a && b && a.toString() === b.toString();
 
-// Accès au chat d'une CONVERSATION user : participant, ou super-admin.
+// Accès au chat d'une CONVERSATION user : PARTICIPANT uniquement — décision
+// client du 26/10/2026, réaffirmée le 21/12/2026 : plus AUCUN bypass
+// admin/super-admin sur le chat (confidentialité des discussions internes).
 // Conversation rattachée à une ÉQUIPE : la visibilité suit l'équipe (membres +
-// responsable + admin société), comme le salon team:<id> — un membre ajouté à
-// l'équipe APRÈS la création voit donc aussi la discussion.
+// responsable), comme le salon team:<id> — un membre ajouté à l'équipe APRÈS
+// la création voit donc aussi la discussion.
 // Portée "assignes" : PAS d'expansion d'équipe — seuls les participants
 // explicites (les membres assignés par le responsable) voient la discussion.
 const canAccessConvChat = async (user, conv) => {
   if (!conv) return false;
-  if (await isSuperAdmin(user)) return true;
   if ((conv.participants || []).some((p) => idEq(p, user._id))) return true;
   if (conv.equipe && conv.portee !== "assignes") {
     return canAccessTeamChat(user, await Team.findById(conv.equipe));
@@ -31,17 +32,13 @@ const canAccessConvChat = async (user, conv) => {
   return false;
 };
 
-// Accès au chat d'une ÉQUIPE : membre, responsable, admin de la société, super.
+// Accès au chat d'une ÉQUIPE : responsable ou membre UNIQUEMENT (même décision
+// client — un admin de la société gère l'équipe mais ne lit pas son chat s'il
+// n'en fait pas partie ; la GESTION, elle, reste canAccessTeam, inchangée).
 const canAccessTeamChat = async (user, team) => {
   if (!team) return false;
-  if (await isSuperAdmin(user)) return true;
   if (idEq(team.responsable, user._id)) return true;
-  if ((team.membres || []).some((m) => idEq(m, user._id))) return true;
-  if (user.role === "admin") {
-    const { all, ids } = await getAccessibleEntreprises(user);
-    return all || ids.includes(team.entreprise?.toString());
-  }
-  return false;
+  return (team.membres || []).some((m) => idEq(m, user._id));
 };
 
 // Accès au chat d'une TÂCHE : assigné, auteur, ou gestionnaire de l'équipe.

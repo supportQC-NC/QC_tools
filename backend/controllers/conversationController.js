@@ -17,7 +17,6 @@ import RoomRead from "../models/RoomReadModel.js";
 import User from "../models/UserModel.js";
 import {
   isSuperAdmin,
-  getAccessibleEntreprises,
   canChatWith,
   canAccessTeam,
 } from "../middleware/accessControl.js";
@@ -78,16 +77,14 @@ const getConversations = asyncHandler(async (req, res) => {
     isModerator: superA,
   });
 
-  // 2) Équipes accessibles (vert) — membre OU responsable ; admin = ses sociétés.
-  let teamFilter;
-  if (await isSuperAdmin(user)) {
-    teamFilter = {};
-  } else if (user.role === "admin") {
-    const { all, ids } = await getAccessibleEntreprises(user);
-    teamFilter = all ? {} : { entreprise: { $in: ids } };
-  } else {
-    teamFilter = { $or: [{ responsable: user._id }, { membres: user._id }] };
-  }
+  // 2) Équipes (vert) — APPARTENANCE seulement (responsable OU membre), pour
+  //    TOUS les rôles, admins et super-admins compris : décision client du
+  //    26/10/2026, réaffirmée le 21/12/2026 — un admin ne voit pas les
+  //    discussions des équipes dont il ne fait pas partie (celles qu'il crée
+  //    l'incluent comme participant, il les voit donc toujours).
+  const teamFilter = {
+    $or: [{ responsable: user._id }, { membres: user._id }],
+  };
   const teams = await Team.find(teamFilter)
     .populate("entreprise", "trigramme")
     .select("nom icone membres entreprise responsable");
