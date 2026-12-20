@@ -841,3 +841,27 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Commutateur « Mes équipes / Toutes les équipes » (admins). */
+.eq-vue-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.eq-vue-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.eq-vue-btn.on {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}

@@ -2,7 +2,10 @@
 //
 // Écran LISTE des équipes : cartes compactes cliquables -> page détail
 // (/admin/equipes/:id) où l'on gère membres, description, responsable…
+// Par DÉFAUT chacun ne voit que SES équipes (décision client du 21/12/2026) ;
+// les admins disposent du bouton « Toutes les équipes » pour administrer.
 import React, { useState } from "react";
+import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import {
   HiPlus,
@@ -19,9 +22,14 @@ import "./AdminEquipesScreen.css";
 const AdminEquipesScreen = () => {
   const navigate = useNavigate();
   const [modalOpen, setModalOpen] = useState(false);
+  const { userInfo } = useSelector((s) => s.auth);
+  const isAdmin = userInfo?.role === "admin";
+  // "mes" (défaut) = équipes dirigées/créées par moi ; "toutes" = périmètre
+  // d'administration (admins seulement).
+  const [vue, setVue] = useState("mes");
 
   const { data: teams, isLoading, error, refetch, isFetching } =
-    useGetTeamsQuery();
+    useGetTeamsQuery(vue === "toutes" ? { vue: "toutes" } : undefined);
 
   return (
     <div className="admin-equipes">
@@ -38,6 +46,23 @@ const AdminEquipesScreen = () => {
           </div>
         </div>
         <div className="eq-header-actions">
+          {isAdmin && (
+            <div className="eq-vue-switch" role="group">
+              <button
+                className={`eq-vue-btn ${vue === "mes" ? "on" : ""}`}
+                onClick={() => setVue("mes")}
+              >
+                Mes équipes
+              </button>
+              <button
+                className={`eq-vue-btn ${vue === "toutes" ? "on" : ""}`}
+                onClick={() => setVue("toutes")}
+                title="Toutes les équipes de vos sociétés (administration)"
+              >
+                Toutes les équipes
+              </button>
+            </div>
+          )}
           <button
             className="eq-btn-ghost icon"
             onClick={refetch}
@@ -68,7 +93,15 @@ const AdminEquipesScreen = () => {
         <div className="eq-empty">
           <HiUserGroup />
           <h3>Aucune équipe</h3>
-          <p>Créez-en une avec « Nouvelle équipe » pour commencer.</p>
+          <p>
+            {vue === "mes"
+              ? `Vous ne dirigez aucune équipe — créez-en une avec « Nouvelle équipe »${
+                  isAdmin
+                    ? ", ou passez sur « Toutes les équipes » pour administrer celles des responsables"
+                    : ""
+                }.`
+              : "Créez-en une avec « Nouvelle équipe » pour commencer."}
+          </p>
         </div>
       ) : (
         <div className="eq-grid">

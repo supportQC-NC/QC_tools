@@ -3,8 +3,14 @@ import { TEAMS_URL } from "../constants";
 
 export const teamApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
+    // Défaut = « mes équipes » (dirigées ou créées par moi, admins compris —
+    // décision client du 21/12/2026). { vue: "toutes" } rouvre le périmètre
+    // d'administration historique (admins seulement, ignoré sinon).
     getTeams: builder.query({
-      query: () => ({ url: TEAMS_URL }),
+      query: (params = {}) => ({
+        url: TEAMS_URL,
+        params: params?.vue ? { vue: params.vue } : undefined,
+      }),
       providesTags: ["Team"],
       keepUnusedDataFor: 5,
     }),

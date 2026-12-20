@@ -29,17 +29,36 @@ const populateTeam = (query) =>
     .populate("createdBy", "nom prenom email");
 
 // @desc    Liste des équipes accessibles à l'acteur
-// @route   GET /api/teams
+// @route   GET /api/teams?vue=mes|toutes
 // @access  Admin / Responsable
+//
+// Décision client du 21/12/2026 : par DÉFAUT, chacun — admin et super-admin
+// compris — ne voit que SES équipes (celles qu'il dirige ou qu'il a créées).
+// Les équipes des responsables sont leur espace : l'admin n'a pas à les voir
+// s'afficher à chaque passage. L'ADMINISTRATION n'est PAS retirée pour
+// autant : `?vue=toutes` (bouton « Toutes les équipes » de l'écran, admins
+// seulement) rouvre le périmètre historique — sociétés accessibles, tout
+// pour un super-admin — et l'accès unitaire par id (checkTeamAccess) est
+// inchangé, comme toutes les autres gardes.
 const getTeams = asyncHandler(async (req, res) => {
+  const vueToutes = req.query.vue === "toutes" && req.user.role === "admin";
+
   let filter;
-  if (await isSuperAdmin(req.user)) {
-    filter = {};
+  if (vueToutes) {
+    if (await isSuperAdmin(req.user)) {
+      filter = {};
+    } else {
+      const { all, ids } = await getAccessibleEntreprises(req.user);
+      filter = all ? {} : { entreprise: { $in: ids } };
+    }
   } else if (req.user.role === "admin") {
-    const { all, ids } = await getAccessibleEntreprises(req.user);
-    filter = all ? {} : { entreprise: { $in: ids } };
+    // Défaut admin : ses équipes seulement (dirigées ou créées par lui —
+    // un admin qui crée une équipe pour un responsable reste son créateur).
+    filter = {
+      $or: [{ responsable: req.user._id }, { createdBy: req.user._id }],
+    };
   } else {
-    // responsable
+    // responsable : inchangé (ses propres équipes).
     filter = { responsable: req.user._id };
   }
 

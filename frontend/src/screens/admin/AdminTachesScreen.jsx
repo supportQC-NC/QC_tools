@@ -31,7 +31,9 @@ const AdminTachesScreen = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState(null);
 
-  const { data: teams } = useGetTeamsQuery();
+  // vue=toutes : le filtre par équipe doit couvrir le même périmètre que la
+  // liste des tâches (sociétés de l'admin ; ignoré pour un responsable).
+  const { data: teams } = useGetTeamsQuery({ vue: "toutes" });
   const {
     data: tasks,
     isLoading,

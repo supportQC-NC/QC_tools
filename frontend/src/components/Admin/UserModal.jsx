@@ -181,11 +181,14 @@ const UserModal = ({ user, onClose, asPage = false }) => {
 
   // Équipes gérées par l'acteur (admin : ses sociétés ; responsable : les
   // siennes) — proposées au RATTACHEMENT lors de la création d'un compte.
+  // vue=toutes : le rattachement est un acte d'ADMINISTRATION, l'admin doit
+  // pouvoir viser l'équipe d'un responsable (ignoré pour un responsable).
   const canPickTeams =
     !isEdit && (actor?.role === "admin" || actor?.role === "responsable");
-  const { data: teams = [] } = useGetTeamsQuery(undefined, {
-    skip: !canPickTeams,
-  });
+  const { data: teams = [] } = useGetTeamsQuery(
+    { vue: "toutes" },
+    { skip: !canPickTeams },
+  );
 
   // ── Atténuation (miroir client) : ce que l'ACTEUR a le droit d'accorder ──
   const canGrantAllModules = actorCanGrantAllModules(actor);

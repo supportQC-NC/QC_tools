@@ -20,7 +20,9 @@ const toDateInput = (d) => (d ? new Date(d).toISOString().slice(0, 10) : "");
 
 const TacheModal = ({ task, onClose }) => {
   const isEdit = !!task;
-  const { data: teams } = useGetTeamsQuery();
+  // vue=toutes : créer une tâche pour l'équipe d'un responsable est un acte
+  // d'administration (ignoré pour un responsable, qui ne voit que les siennes).
+  const { data: teams } = useGetTeamsQuery({ vue: "toutes" });
   const [createTask, { isLoading: isCreating }] = useCreateTaskMutation();
   const [updateTask, { isLoading: isUpdating }] = useUpdateTaskMutation();
 
