@@ -216,3 +216,23 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* Portée d'une discussion d'équipe : toute l'équipe / membres assignés. */
+.ndm-portee {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.ndm-portee-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ndm-portee-opt input {
+  accent-color: #a855f7;
+}

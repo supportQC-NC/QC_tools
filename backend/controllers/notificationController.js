@@ -48,11 +48,15 @@ const accessibleChatRooms = async (user) => {
 
   const teams = await Team.find(teamFilter).select("_id");
   // Convs où je suis participant + convs RATTACHÉES à une de mes équipes
-  // (même règle que getConversations — à garder synchronisés).
+  // (même règle que getConversations — à garder synchronisés). Les convs en
+  // portée "assignes" ne comptent QUE comme participant.
   const convs = await Conversation.find({
     $or: [
       { participants: user._id },
-      { equipe: { $in: teams.map((t) => t._id) } },
+      {
+        equipe: { $in: teams.map((t) => t._id) },
+        portee: { $ne: "assignes" },
+      },
     ],
   }).select("_id");
   const rooms = [

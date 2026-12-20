@@ -19,10 +19,12 @@ import {
 } from "../middleware/accessControl.js";
 
 // Populate commun pour renvoyer une équipe lisible côté front.
+// lastSeenAt sert à la vue « Membres » du détail d'équipe (présence temps réel
+// + « vu il y a X » hors ligne, comme le panneau participants du chat).
 const populateTeam = (query) =>
   query
     .populate("responsable", "nom prenom email role")
-    .populate("membres", "nom prenom email role isActive")
+    .populate("membres", "nom prenom email role isActive lastSeenAt")
     .populate("entreprise", "nomComplet trigramme nomDossierDBF")
     .populate("createdBy", "nom prenom email");
 
@@ -212,6 +214,78 @@ const removeMember = asyncHandler(async (req, res) => {
   res.json(await populateTeam(Team.findById(team._id)));
 });
 
+// Mot de passe temporaire lisible : alphabet sans caractères ambigus
+// (0/O, 1/l/I) — il sera dicté ou recopié à la main par le responsable.
+const ALPHABET_MDP = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const genererMotDePasse = (longueur = 10) => {
+  let out = "";
+  for (let i = 0; i < longueur; i++) {
+    out += ALPHABET_MDP[Math.floor(Math.random() * ALPHABET_MDP.length)];
+  }
+  return out;
+};
+
+// @desc    Réinitialiser le mot de passe d'un MEMBRE de l'équipe
+// @route   POST /api/teams/:id/membres/:userId/reset-password
+// @access  Admin (société) / Responsable (propriétaire) — via checkTeamAccess
+//
+// Le mot de passe temporaire est généré CÔTÉ SERVEUR et renvoyé UNE SEULE fois
+// (il n'est stocké que haché, comme tout mot de passe). Garde-fous :
+//   - la cible doit être MEMBRE de cette équipe (pas « un user du périmètre ») ;
+//   - jamais un compte admin ; un responsable ne réinitialise que des `user`
+//     (un admin peut dépanner un responsable membre de l'équipe) ;
+//   - pas soi-même (le self-service /profile/password existe pour ça).
+const resetMemberPassword = asyncHandler(async (req, res) => {
+  const team = req.team;
+  const { userId } = req.params;
+
+  if (String(userId) === String(req.user._id)) {
+    res.status(400);
+    throw new Error(
+      "Utilisez « Mon profil » pour changer votre propre mot de passe",
+    );
+  }
+  const estMembre = (team.membres || []).some(
+    (m) => m.toString() === String(userId),
+  );
+  if (!estMembre) {
+    res.status(404);
+    throw new Error("Cet utilisateur n'est pas membre de l'équipe");
+  }
+
+  const cible = await User.findById(userId);
+  if (!cible) {
+    res.status(404);
+    throw new Error("Utilisateur non trouvé");
+  }
+  if (cible.role === "admin") {
+    res.status(403);
+    throw new Error(
+      "Le mot de passe d'un administrateur ne se réinitialise pas ici",
+    );
+  }
+  if (req.user.role !== "admin" && cible.role !== "user") {
+    res.status(403);
+    throw new Error(
+      "Un responsable ne peut réinitialiser que le mot de passe d'un utilisateur",
+    );
+  }
+
+  const motDePasse = genererMotDePasse();
+  cible.password = motDePasse; // haché par le hook pre('save') du modèle
+  // Invalider un éventuel lien « mot de passe oublié » encore en circulation.
+  cible.resetPasswordToken = null;
+  cible.resetPasswordExpire = null;
+  await cible.save();
+
+  res.json({
+    message: "Mot de passe réinitialisé",
+    email: cible.email,
+    // Affiché une seule fois au responsable, qui le transmet au membre.
+    password: motDePasse,
+  });
+});
+
 export {
   getTeams,
   getTeamById,
@@ -220,4 +294,5 @@ export {
   deleteTeam,
   addMembers,
   removeMember,
+  resetMemberPassword,
 };

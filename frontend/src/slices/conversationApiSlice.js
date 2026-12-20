@@ -20,6 +20,7 @@ export const conversationApiSlice = apiSlice.injectEndpoints({
     // "team:<id>" | "conv:<id>" | "task:<id>".
     getRoomMembers: builder.query({
       query: (room) => ({ url: `${CONV_URL}/members`, params: { room } }),
+      providesTags: ["RoomMembers"],
       keepUnusedDataFor: 60,
     }),
     createConversation: builder.mutation({
@@ -33,6 +34,23 @@ export const conversationApiSlice = apiSlice.injectEndpoints({
     leaveConversation: builder.mutation({
       query: (id) => ({ url: `${CONV_URL}/${id}/leave`, method: "POST" }),
       invalidatesTags: ["Conversation"],
+    }),
+    // Gestion des participants d'une discussion existante (modérateur) —
+    // sert surtout aux discussions d'équipe en portée « assignés ».
+    addConvParticipants: builder.mutation({
+      query: ({ id, userIds }) => ({
+        url: `${CONV_URL}/${id}/participants`,
+        method: "POST",
+        body: { userIds },
+      }),
+      invalidatesTags: ["Conversation", "RoomMembers"],
+    }),
+    removeConvParticipant: builder.mutation({
+      query: ({ id, userId }) => ({
+        url: `${CONV_URL}/${id}/participants/${userId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Conversation", "RoomMembers"],
     }),
     uploadConversationPhoto: builder.mutation({
       query: ({ id, file }) => {
@@ -55,6 +73,8 @@ export const {
   useCreateConversationMutation,
   useDeleteConversationMutation,
   useLeaveConversationMutation,
+  useAddConvParticipantsMutation,
+  useRemoveConvParticipantMutation,
   useUploadConversationPhotoMutation,
   useDeleteConversationPhotoMutation,
 } = conversationApiSlice;

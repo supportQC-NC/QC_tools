@@ -7,6 +7,8 @@ import {
   createConversation,
   deleteConversation,
   leaveConversation,
+  addParticipants,
+  removeParticipant,
   uploadConversationPhoto,
   getConversationPhoto,
   deleteConversationPhoto,
@@ -27,6 +29,10 @@ router.route("/").get(getConversations).post(createConversation);
 router.get("/members", getRoomMembers); // AVANT /:id
 router.delete("/:id", deleteConversation);
 router.post("/:id/leave", leaveConversation);
+// Gestion des participants après création (modérateur : créateur /
+// gestionnaire d'équipe) — cœur de la portée "assignes".
+router.post("/:id/participants", addParticipants);
+router.delete("/:id/participants/:userId", removeParticipant);
 router
   .route("/:id/photo")
   .get(getConversationPhoto)

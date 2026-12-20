@@ -594,3 +594,250 @@
     justify-content: flex-end;
   }
 }
+
+/* ══ Espace de gestion du responsable (21/12/2026) ═══════════════════════════
+   Présence des membres, synthèse des tâches, réinitialisation de mot de passe. */
+
+/* Pastille de présence (mêmes statuts que le chat). */
+.eq-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--text-muted);
+}
+.eq-dot.s-actif { background: #34d399; }
+.eq-dot.s-absent { background: #fbbf24; }
+.eq-dot.s-occupe { background: #f87171; }
+.eq-dot.s-offline { background: var(--text-muted); }
+
+.eq-members-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.eq-member-avatar {
+  position: relative;
+}
+
+.eq-dot-avatar {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border: 2px solid var(--bg-secondary);
+}
+
+.eq-member-presence {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.eq-member-presence.s-actif { color: #34d399; }
+.eq-member-presence.s-absent { color: #fbbf24; }
+.eq-member-presence.s-occupe { color: #f87171; }
+
+.eq-badge-off {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  vertical-align: 1px;
+}
+
+/* Bouton clé : réinitialisation du mot de passe d'un membre. */
+.eq-member-key {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+  display: inline-flex;
+  font-size: 1rem;
+}
+.eq-member-key:hover:not(:disabled) {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+.eq-member-key:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ── Tâches de l'équipe ───────────────────────────────────────────────────── */
+.eq-tasks-card {
+  margin-top: 18px;
+}
+
+.eq-tasks-synth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.eq-synth-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+.eq-synth-chip.st-en_cours { color: #60a5fa; background: rgba(96, 165, 250, 0.12); }
+.eq-synth-chip.st-bloque { color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
+.eq-synth-chip.st-retard { color: #f87171; background: rgba(248, 113, 113, 0.12); }
+.eq-synth-chip.st-termine { color: #34d399; background: rgba(52, 211, 153, 0.12); }
+
+.eq-tasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eq-task {
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--bg-tertiary);
+}
+.eq-task.retard {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.eq-task-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eq-task-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.eq-task-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.eq-task-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.eq-task-prio {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.72rem;
+  background: var(--bg-secondary);
+}
+.eq-task-prio.p-haute { color: #fbbf24; }
+.eq-task-prio.p-urgente { color: #f87171; }
+
+.eq-task-deadline.retard {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.eq-task-assignes {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.eq-task-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eq-task-statut {
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
+
+/* Réassignation dépliée : cases à cocher des membres de l'équipe. */
+.eq-task-reassign {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-color, rgba(255, 255, 255, 0.12));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.eq-reassign-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+
+.eq-reassign-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+/* ── Modale « mot de passe réinitialisé » ─────────────────────────────────── */
+.eq-reset-modal h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.eq-reset-pass {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.eq-reset-pass code {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  user-select: all;
+}
+
+.eq-reset-note {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+/* En-tête de carte : titre à gauche, compteur « en ligne » à droite. */
+.eq-members-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}

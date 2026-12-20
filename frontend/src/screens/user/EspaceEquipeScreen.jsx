@@ -41,9 +41,12 @@ import {
   useGetRoomMembersQuery,
   useDeleteConversationMutation,
   useLeaveConversationMutation,
+  useAddConvParticipantsMutation,
+  useRemoveConvParticipantMutation,
   useUploadConversationPhotoMutation,
   convPhotoUrl,
 } from "../../slices/conversationApiSlice";
+import { useGetTeamByIdQuery } from "../../slices/teamApiSlice";
 import { useMarkChatSeenMutation } from "../../slices/notificationApiSlice";
 import { chatIcon } from "../../config/chatIcons";
 import ChatPanel from "../../components/chat/ChatPanel";
@@ -246,6 +249,8 @@ const EspaceEquipeScreen = () => {
 
   const [deleteConversation] = useDeleteConversationMutation();
   const [leaveConversation] = useLeaveConversationMutation();
+  const [addConvParticipants] = useAddConvParticipantsMutation();
+  const [removeConvParticipant] = useRemoveConvParticipantMutation();
   const [uploadConvPhoto] = useUploadConversationPhotoMutation();
   const groupPhotoRef = useRef(null);
 
@@ -307,6 +312,50 @@ const EspaceEquipeScreen = () => {
     current?.room,
     { skip: !current?.room || !showMembers },
   );
+
+  // Discussion d'équipe en portée « assignés » gérée par moi (modérateur) :
+  // le panneau Participants permet d'assigner/retirer des membres de l'équipe.
+  const gereAssignes = !!(
+    current?.equipe &&
+    current?.portee === "assignes" &&
+    current?.isModerator
+  );
+  // L'équipe de la conv (candidats à l'assignation). Réservé au gestionnaire :
+  // GET /api/teams/:id est gaté admin/responsable — d'où le skip hors modération.
+  const { data: convTeam } = useGetTeamByIdQuery(current?.equipe?._id, {
+    skip: !gereAssignes || !showMembers,
+  });
+  const assignables = useMemo(() => {
+    if (!convTeam) return [];
+    const dedans = new Set(members.map((m) => String(m._id)));
+    const out = [];
+    const resp = convTeam.responsable;
+    if (resp && !dedans.has(String(resp._id))) out.push(resp);
+    for (const m of convTeam.membres || []) {
+      if (!dedans.has(String(m._id))) out.push(m);
+    }
+    return out;
+  }, [convTeam, members]);
+
+  const handleAssign = async (userId) => {
+    if (!userId || !current?.id) return;
+    try {
+      await addConvParticipants({ id: current.id, userIds: [userId] }).unwrap();
+    } catch (e) {
+      alert(e?.data?.message || "Ajout impossible");
+    }
+  };
+
+  const handleUnassign = async (u) => {
+    if (!current?.id) return;
+    if (!window.confirm(`Retirer ${u.prenom} ${u.nom} de la discussion ?`))
+      return;
+    try {
+      await removeConvParticipant({ id: current.id, userId: u._id }).unwrap();
+    } catch (e) {
+      alert(e?.data?.message || "Retrait impossible");
+    }
+  };
 
   const sortedMembers = useMemo(() => {
     const arr = [...members];
@@ -604,6 +653,29 @@ const EspaceEquipeScreen = () => {
                       <i className="ee-presence s-actif" />
                       {membersOnlineCount} en ligne
                     </div>
+                    {/* Portée « assignés » : le gestionnaire assigne un membre
+                        de l'équipe directement depuis le panneau. */}
+                    {gereAssignes && (
+                      <div className="ee-assign">
+                        <select
+                          className="ee-assign-select"
+                          value=""
+                          onChange={(e) => handleAssign(e.target.value)}
+                          disabled={assignables.length === 0}
+                        >
+                          <option value="">
+                            {assignables.length === 0
+                              ? "Toute l'équipe est déjà assignée"
+                              : "Assigner un membre de l'équipe…"}
+                          </option>
+                          {assignables.map((u) => (
+                            <option key={u._id} value={u._id}>
+                              {u.prenom} {u.nom}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div className="ee-members-list">
                       {loadingMembers && members.length === 0 ? (
                         <div className="ee-members-hint">Chargement…</div>
@@ -614,6 +686,12 @@ const EspaceEquipeScreen = () => {
                           const online = isOnline(u._id);
                           const st = statusOf(u._id);
                           const me = String(u._id) === String(myId);
+                          // Retrait possible : gestionnaire d'une discussion
+                          // « assignés », jamais sur le créateur ni soi-même.
+                          const retirable =
+                            gereAssignes &&
+                            !me &&
+                            String(u._id) !== String(current.createdBy);
                           return (
                             <div key={u._id} className="ee-member">
                               <UserAvatar user={u} status={st} />
@@ -626,6 +704,15 @@ const EspaceEquipeScreen = () => {
                                   {online ? STATUS_LABEL[st] : seenText(u.lastSeenAt)}
                                 </span>
                               </span>
+                              {retirable && (
+                                <button
+                                  className="ee-member-remove"
+                                  onClick={() => handleUnassign(u)}
+                                  title="Retirer de la discussion"
+                                >
+                                  <HiX />
+                                </button>
+                              )}
                             </div>
                           );
                         })

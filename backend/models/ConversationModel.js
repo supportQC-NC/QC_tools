@@ -47,6 +47,16 @@ const conversationSchema = new mongoose.Schema(
       ref: "Team",
       default: null,
     },
+    // PORTÉE d'une discussion d'équipe (ignorée si `equipe` est null) :
+    //   - "equipe"   : toute l'équipe voit (comportement historique, défaut —
+    //                  les documents antérieurs au champ restent donc valides) ;
+    //   - "assignes" : SEULS les participants explicites voient (le responsable
+    //                  choisit les membres assignés et les gère après coup).
+    portee: {
+      type: String,
+      enum: ["equipe", "assignes"],
+      default: "equipe",
+    },
     // Photo de groupe (optionnelle) : id GridFS (bucket "convphotos").
     photo: {
       type: mongoose.Schema.Types.ObjectId,

@@ -3,10 +3,14 @@
 // Création d'une discussion entre users (1:1 si 1 participant, groupe si 2+).
 // Le créateur choisit les participants, un nom (groupes) et une icône dans la
 // liste prédéfinie. Un GESTIONNAIRE d'équipe (admin / responsable) peut en plus
-// rattacher la discussion à une de ses équipes : elle devient alors visible par
-// le responsable ET tous les membres (y compris ceux ajoutés plus tard), les
-// participants cochés restant des invités en plus.
-import React, { useMemo, useState } from "react";
+// rattacher la discussion à une de ses équipes, avec deux PORTÉES :
+//   - « Toute l'équipe » : visible par le responsable ET tous les membres
+//     (y compris ajoutés plus tard), les participants cochés restant des
+//     invités en plus ;
+//   - « Membres assignés » : visible UNIQUEMENT par le responsable et les
+//     membres de l'équipe cochés — gérables ensuite depuis le panneau
+//     Participants de la discussion.
+import React, { useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import { HiX, HiSearch, HiUserGroup } from "react-icons/hi";
 import { useGetDirectoryUsersQuery } from "../../slices/userApiSlice";
@@ -29,20 +33,49 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
 
   const [selected, setSelected] = useState([]); // ids
   const [equipe, setEquipe] = useState(""); // id d'équipe ("" = discussion libre)
+  const [portee, setPortee] = useState("equipe"); // "equipe" | "assignes"
   const [nom, setNom] = useState("");
   const [icone, setIcone] = useState("chat");
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
 
   const isGroup = selected.length > 1 || !!equipe;
+  const teamSel = useMemo(
+    () => teams.find((t) => t._id === equipe) || null,
+    [teams, equipe],
+  );
+  const restreinte = !!equipe && portee === "assignes";
+
+  // Candidats : annuaire société en temps normal ; en portée « assignés »,
+  // UNIQUEMENT les membres de l'équipe choisie (+ son responsable), hors soi.
+  const base = useMemo(() => {
+    if (!restreinte) return users;
+    if (!teamSel) return [];
+    const myId = String(userInfo?._id || "");
+    const out = [];
+    const resp = teamSel.responsable;
+    if (resp && String(resp._id) !== myId) out.push(resp);
+    for (const m of teamSel.membres || []) {
+      if (String(m._id) !== myId) out.push(m);
+    }
+    return out;
+  }, [restreinte, teamSel, users, userInfo]);
 
   const dispo = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return users.filter((u) => {
+    return base.filter((u) => {
       const label = `${u.prenom} ${u.nom} ${u.email}`.toLowerCase();
       return !needle || label.includes(needle);
     });
-  }, [users, q]);
+  }, [base, q]);
+
+  // Changement d'équipe ou de portée : purger les cochés devenus invalides
+  // (un collègue hors équipe ne peut pas être « assigné »).
+  useEffect(() => {
+    if (!restreinte) return;
+    const ok = new Set(base.map((u) => String(u._id)));
+    setSelected((prev) => prev.filter((id) => ok.has(String(id))));
+  }, [restreinte, base]);
 
   const toggle = (id) =>
     setSelected((prev) =>
@@ -52,10 +85,15 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
   const submit = async (e) => {
     e.preventDefault();
     setError("");
-    // Une discussion d'équipe a déjà son audience (responsable + membres) :
-    // les participants cochés sont optionnels (invités en plus).
-    if (selected.length === 0 && !equipe) {
-      setError("Sélectionnez au moins un participant");
+    // Portée « équipe » : l'audience est déjà là (responsable + membres), les
+    // cochés sont des invités en plus. Portée « assignés » : il faut au moins
+    // un membre coché — c'est toute la discussion.
+    if (selected.length === 0 && (!equipe || restreinte)) {
+      setError(
+        restreinte
+          ? "Sélectionnez au moins un membre assigné"
+          : "Sélectionnez au moins un participant",
+      );
       return;
     }
     if (isGroup && !equipe && !nom.trim()) {
@@ -68,6 +106,7 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
         nom: nom.trim(),
         icone,
         equipe: equipe || undefined,
+        portee: equipe ? portee : undefined,
       }).unwrap();
       onCreated?.(res.room);
       onClose();
@@ -112,11 +151,34 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
               ))}
             </select>
             {equipe && (
-              <div className="ndm-empty" style={{ padding: "6px 2px" }}>
-                Visible par le responsable et TOUS les membres de l'équipe (y
-                compris ajoutés plus tard). Les participants cochés ci-dessous
-                sont des invités en plus.
-              </div>
+              <>
+                {/* Portée : toute l'équipe (historique) ou membres assignés. */}
+                <div className="ndm-portee">
+                  <label className="ndm-portee-opt">
+                    <input
+                      type="radio"
+                      name="ndm-portee"
+                      checked={portee === "equipe"}
+                      onChange={() => setPortee("equipe")}
+                    />
+                    <span>Toute l'équipe</span>
+                  </label>
+                  <label className="ndm-portee-opt">
+                    <input
+                      type="radio"
+                      name="ndm-portee"
+                      checked={portee === "assignes"}
+                      onChange={() => setPortee("assignes")}
+                    />
+                    <span>Membres assignés seulement</span>
+                  </label>
+                </div>
+                <div className="ndm-empty" style={{ padding: "6px 2px" }}>
+                  {portee === "assignes"
+                    ? "Visible UNIQUEMENT par vous et les membres de l'équipe cochés ci-dessous. Vous pourrez en ajouter ou en retirer ensuite depuis le panneau Participants."
+                    : "Visible par le responsable et TOUS les membres de l'équipe (y compris ajoutés plus tard). Les participants cochés ci-dessous sont des invités en plus."}
+                </div>
+              </>
             )}
           </>
         )}
@@ -157,9 +219,9 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
           </>
         )}
 
-        {/* Participants */}
+        {/* Participants (ou membres assignés en portée restreinte) */}
         <label className="ndm-label">
-          Participants{" "}
+          {restreinte ? "Membres assignés" : "Participants"}{" "}
           {selected.length > 0 && (
             <span className="ndm-count">{selected.length} sélectionné(s)</span>
           )}
@@ -169,12 +231,20 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Rechercher un collègue…"
+            placeholder={
+              restreinte
+                ? "Rechercher un membre de l'équipe…"
+                : "Rechercher un collègue…"
+            }
           />
         </div>
         <div className="ndm-users">
           {dispo.length === 0 && (
-            <div className="ndm-empty">Aucun utilisateur.</div>
+            <div className="ndm-empty">
+              {restreinte
+                ? "Aucun membre dans cette équipe."
+                : "Aucun utilisateur."}
+            </div>
           )}
           {dispo.map((u) => (
             <label key={u._id} className="ndm-user">
@@ -201,7 +271,9 @@ const NouvelleDiscussionModal = ({ onClose, onCreated }) => {
           <button
             type="submit"
             className="ndm-btn-submit"
-            disabled={isLoading || (selected.length === 0 && !equipe)}
+            disabled={
+              isLoading || (selected.length === 0 && (!equipe || restreinte))
+            }
           >
             {isLoading ? "Création…" : isGroup ? "Créer le groupe" : "Démarrer"}
           </button>

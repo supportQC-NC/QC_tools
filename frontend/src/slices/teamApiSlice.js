@@ -51,6 +51,14 @@ export const teamApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ["Team"],
     }),
+    // Réinitialisation du mot de passe d'un membre : le serveur génère un mot
+    // de passe temporaire et le renvoie UNE fois ({ email, password }).
+    resetTeamMemberPassword: builder.mutation({
+      query: ({ id, userId }) => ({
+        url: `${TEAMS_URL}/${id}/membres/${userId}/reset-password`,
+        method: "POST",
+      }),
+    }),
   }),
 });
 
@@ -62,4 +70,5 @@ export const {
   useDeleteTeamMutation,
   useAddTeamMembersMutation,
   useRemoveTeamMemberMutation,
+  useResetTeamMemberPasswordMutation,
 } = teamApiSlice;

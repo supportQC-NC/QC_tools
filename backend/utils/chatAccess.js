@@ -19,11 +19,13 @@ const idEq = (a, b) => a && b && a.toString() === b.toString();
 // Conversation rattachée à une ÉQUIPE : la visibilité suit l'équipe (membres +
 // responsable + admin société), comme le salon team:<id> — un membre ajouté à
 // l'équipe APRÈS la création voit donc aussi la discussion.
+// Portée "assignes" : PAS d'expansion d'équipe — seuls les participants
+// explicites (les membres assignés par le responsable) voient la discussion.
 const canAccessConvChat = async (user, conv) => {
   if (!conv) return false;
   if (await isSuperAdmin(user)) return true;
   if ((conv.participants || []).some((p) => idEq(p, user._id))) return true;
-  if (conv.equipe) {
+  if (conv.equipe && conv.portee !== "assignes") {
     return canAccessTeamChat(user, await Team.findById(conv.equipe));
   }
   return false;
@@ -156,13 +158,16 @@ export const roomRecipients = async (room) => {
       .map((x) => x.toString());
   }
   if (kind === "conv") {
-    const conv = await Conversation.findById(id).select("participants equipe");
+    const conv = await Conversation.findById(id).select(
+      "participants equipe portee",
+    );
     if (!conv) return [];
     const ids = new Set(
       (conv.participants || []).filter(Boolean).map((x) => x.toString()),
     );
-    // Conversation d'équipe : membres + responsable sont aussi destinataires.
-    if (conv.equipe) {
+    // Conversation d'équipe : membres + responsable sont aussi destinataires —
+    // SAUF en portée "assignes", où seuls les participants sont concernés.
+    if (conv.equipe && conv.portee !== "assignes") {
       const team = await Team.findById(conv.equipe).select("membres responsable");
       if (team) {
         for (const m of [...(team.membres || []), team.responsable]) {

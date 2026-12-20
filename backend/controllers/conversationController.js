@@ -38,9 +38,11 @@ const isParticipant = (conv, userId) =>
 
 // Visibilité d'une conversation : participant, OU — conversation d'ÉQUIPE —
 // membre/responsable de l'équipe (même ajouté après la création).
+// Portée "assignes" : participants SEULS (pas d'expansion d'équipe) — mêmes
+// règles que canAccessConvChat (utils/chatAccess.js), à garder synchronisées.
 const canSeeConv = async (conv, userId) => {
   if (isParticipant(conv, userId)) return true;
-  if (!conv.equipe) return false;
+  if (!conv.equipe || conv.portee === "assignes") return false;
   const team = await Team.findById(conv.equipe).select("membres responsable");
   if (!team) return false;
   if (String(team.responsable) === String(userId)) return true;
@@ -111,8 +113,14 @@ const getConversations = asyncHandler(async (req, res) => {
   //    d'équipe suit l'équipe : responsable + membres, admins de la société via
   //    le teamFilter ci-dessus).
   const teamIds = teams.map((t) => t._id);
+  // Portée "assignes" : la conversation ne se voit QUE comme participant — on
+  // l'exclut donc de la branche équipe ($ne matche aussi les documents
+  // antérieurs au champ, qui n'ont pas de portee).
   const convs = await Conversation.find({
-    $or: [{ participants: user._id }, { equipe: { $in: teamIds } }],
+    $or: [
+      { participants: user._id },
+      { equipe: { $in: teamIds }, portee: { $ne: "assignes" } },
+    ],
   })
     .populate("participants", userLite)
     .populate("equipe", "nom")
@@ -135,7 +143,11 @@ const getConversations = asyncHandler(async (req, res) => {
         c.type === "direct"
           ? "Discussion privée"
           : c.equipe
-            ? `Équipe ${c.equipe.nom}`
+            ? `Équipe ${c.equipe.nom}${
+                c.portee === "assignes"
+                  ? ` · ${c.participants.length} assigné${c.participants.length > 1 ? "s" : ""}`
+                  : ""
+              }`
             : `${c.participants.length} participants`,
       icone: c.icone || "chat",
       photo: c.photo || null,
@@ -149,6 +161,7 @@ const getConversations = asyncHandler(async (req, res) => {
       })),
       createdBy: String(c.createdBy),
       equipe: c.equipe ? { _id: String(c.equipe._id), nom: c.equipe.nom } : null,
+      portee: c.equipe ? c.portee || "equipe" : null,
       isOwner,
       // Modérateur d'une conv = son créateur ; pour une conversation d'équipe,
       // le gestionnaire de l'équipe (responsable / admin société) modère aussi.
@@ -251,12 +264,21 @@ const getRoomMembers = asyncHandler(async (req, res) => {
 // @route   POST /api/conversations
 // @access  Privé
 const createConversation = asyncHandler(async (req, res) => {
-  const { participants = [], nom = "", icone = "chat", equipe = null } = req.body;
+  const {
+    participants = [],
+    nom = "",
+    icone = "chat",
+    equipe = null,
+  } = req.body;
 
   // ── Discussion rattachée à une ÉQUIPE (optionnel) ─────────────────────────
-  // Réservée au GESTIONNAIRE de l'équipe (responsable / admin de la société) :
-  // la visibilité suit alors l'équipe (responsable + membres), les participants
-  // explicites restent possibles en plus (invités hors équipe).
+  // Réservée au GESTIONNAIRE de l'équipe (responsable / admin de la société).
+  // Deux portées :
+  //   - "equipe" (défaut)   : visible par le responsable + TOUS les membres,
+  //     les participants explicites restent possibles en plus (invités) ;
+  //   - "assignes"          : visible UNIQUEMENT par les participants — le
+  //     responsable assigne des membres de son équipe, et peut les gérer
+  //     ensuite (add/removeParticipants).
   let team = null;
   if (equipe) {
     team = await Team.findById(equipe);
@@ -269,19 +291,41 @@ const createConversation = asyncHandler(async (req, res) => {
       throw new Error("Équipe hors de votre périmètre");
     }
   }
+  const portee = team && req.body.portee === "assignes" ? "assignes" : "equipe";
+
+  // Appartenance à l'équipe (membre ou responsable) — sert à la portée
+  // "assignes" ET à dispenser les membres du contrôle annuaire société
+  // (une équipe peut être inter-sociétés : ses membres discutent déjà
+  // ensemble dans le salon team:<id>).
+  const estDansEquipe = (id) =>
+    !!team &&
+    (String(team.responsable) === String(id) ||
+      (team.membres || []).some((m) => String(m) === String(id)));
 
   // Périmètre : chaque participant doit être dans le périmètre société de l'acteur.
   const ids = [...new Set(participants.map(String))].filter(
     (id) => id !== String(req.user._id),
   );
-  if (ids.length === 0 && !team) {
+  if (ids.length === 0 && (!team || portee === "assignes")) {
     res.status(400);
-    throw new Error("Sélectionnez au moins un participant");
+    throw new Error(
+      portee === "assignes"
+        ? "Sélectionnez au moins un membre assigné"
+        : "Sélectionnez au moins un participant",
+    );
   }
   for (const id of ids) {
+    // Portée "assignes" : les assignés sont forcément des membres de l'équipe
+    // (c'est le contrat de la fonctionnalité — pas d'invités extérieurs).
+    if (portee === "assignes" && !estDansEquipe(id)) {
+      res.status(400);
+      throw new Error(
+        "Les membres assignés doivent appartenir à l'équipe choisie",
+      );
+    }
     // Périmètre CHAT (annuaire société), pas la gestion : tout user peut discuter
-    // avec ses collègues de société.
-    if (!(await canChatWith(req.user, id))) {
+    // avec ses collègues de société. Les membres de l'équipe en sont dispensés.
+    if (!estDansEquipe(id) && !(await canChatWith(req.user, id))) {
       res.status(403);
       throw new Error("Un des participants est hors de votre société");
     }
@@ -314,11 +358,13 @@ const createConversation = asyncHandler(async (req, res) => {
     participants: [req.user._id, ...ids],
     createdBy: req.user._id,
     equipe: team ? team._id : null,
+    portee,
   });
 
-  // Rafraîchir les participants explicites + toute l'équipe le cas échéant.
+  // Rafraîchir les participants explicites + toute l'équipe le cas échéant
+  // (portée "assignes" : seuls les assignés sont concernés).
   const toNotify = new Set(ids);
-  if (team) {
+  if (team && portee !== "assignes") {
     for (const m of [...(team.membres || []), team.responsable]) {
       if (m && String(m) !== String(req.user._id)) toNotify.add(String(m));
     }
@@ -377,12 +423,13 @@ const leaveConversation = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Discussion introuvable");
   }
-  // La visibilité d'une discussion d'équipe suit l'équipe : on ne peut pas la
-  // quitter individuellement (comme le salon team:<id>).
+  // Une discussion d'équipe ne se quitte pas individuellement : en portée
+  // "equipe" la visibilité suit l'équipe (comme le salon team:<id>) ; en portée
+  // "assignes" c'est le gestionnaire qui assigne/retire les membres.
   if (conv.equipe) {
     res.status(400);
     throw new Error(
-      "Cette discussion est rattachée à une équipe : elle suit l'équipe et ne peut pas être quittée individuellement",
+      "Cette discussion est rattachée à une équipe : seul son gestionnaire en gère les membres",
     );
   }
   const isParticipant = (conv.participants || []).some(
@@ -418,6 +465,124 @@ const leaveConversation = asyncHandler(async (req, res) => {
   }
 
   res.json({ message: "Vous avez quitté la discussion" });
+});
+
+// ── Gestion des PARTICIPANTS d'une discussion (après création) ──────────────
+// Réservée au MODÉRATEUR : créateur, gestionnaire de l'équipe (conv d'équipe)
+// ou super-admin. C'est le cœur de la portée "assignes" (le responsable gère
+// qui voit la discussion), mais ça marche aussi pour un groupe libre.
+const canManageConvParticipants = async (actor, conv) => {
+  if (String(conv.createdBy) === String(actor._id)) return true;
+  if (conv.equipe) {
+    const team = await Team.findById(conv.equipe);
+    if (team && (await canAccessTeam(actor, team))) return true;
+  }
+  return isSuperAdmin(actor);
+};
+
+// @desc    Ajouter des participants à une discussion existante
+// @route   POST /api/conversations/:id/participants
+// @access  Modérateur (créateur / gestionnaire d'équipe / super-admin)
+const addParticipants = asyncHandler(async (req, res) => {
+  const conv = await Conversation.findById(req.params.id);
+  if (!conv) {
+    res.status(404);
+    throw new Error("Discussion introuvable");
+  }
+  if (conv.type === "direct") {
+    res.status(400);
+    throw new Error("Une discussion 1:1 n'a pas de participants à gérer");
+  }
+  if (!(await canManageConvParticipants(req.user, conv))) {
+    res.status(403);
+    throw new Error("Seul le gestionnaire de la discussion peut faire cela");
+  }
+
+  const ids = [...new Set((req.body.userIds || []).map(String))].filter(
+    (id) => !isParticipant(conv, id),
+  );
+  if (!ids.length) {
+    res.status(400);
+    throw new Error("Aucun participant à ajouter");
+  }
+
+  // Conv d'équipe en portée "assignes" : les ajoutés doivent être membres de
+  // l'équipe (ou son responsable) — même contrat qu'à la création.
+  let team = null;
+  if (conv.equipe) team = await Team.findById(conv.equipe);
+  const estDansEquipe = (id) =>
+    !!team &&
+    (String(team.responsable) === String(id) ||
+      (team.membres || []).some((m) => String(m) === String(id)));
+
+  for (const id of ids) {
+    if (conv.portee === "assignes" && conv.equipe && !estDansEquipe(id)) {
+      res.status(400);
+      throw new Error(
+        "Les membres assignés doivent appartenir à l'équipe de la discussion",
+      );
+    }
+    if (!estDansEquipe(id) && !(await canChatWith(req.user, id))) {
+      res.status(403);
+      throw new Error("Un des participants est hors de votre société");
+    }
+    const u = await User.findById(id).select("_id");
+    if (!u) {
+      res.status(404);
+      throw new Error("Participant introuvable");
+    }
+  }
+
+  conv.participants.push(...ids);
+  await conv.save();
+
+  // Les nouveaux venus + les participants en place rafraîchissent leur rail.
+  notifyConvRefresh(req, await roomRecipients(`conv:${conv._id}`));
+  res.json({
+    participants: conv.participants.map((p) => String(p)),
+  });
+});
+
+// @desc    Retirer un participant d'une discussion
+// @route   DELETE /api/conversations/:id/participants/:userId
+// @access  Modérateur (créateur / gestionnaire d'équipe / super-admin)
+const removeParticipant = asyncHandler(async (req, res) => {
+  const conv = await Conversation.findById(req.params.id);
+  if (!conv) {
+    res.status(404);
+    throw new Error("Discussion introuvable");
+  }
+  if (conv.type === "direct") {
+    res.status(400);
+    throw new Error("Une discussion 1:1 n'a pas de participants à gérer");
+  }
+  if (!(await canManageConvParticipants(req.user, conv))) {
+    res.status(403);
+    throw new Error("Seul le gestionnaire de la discussion peut faire cela");
+  }
+
+  const { userId } = req.params;
+  if (String(conv.createdBy) === String(userId)) {
+    res.status(400);
+    throw new Error("Le créateur de la discussion ne peut pas être retiré");
+  }
+  if (!isParticipant(conv, userId)) {
+    res.status(400);
+    throw new Error("Cet utilisateur n'est pas participant");
+  }
+
+  conv.participants = conv.participants.filter(
+    (p) => String(p) !== String(userId),
+  );
+  await conv.save();
+
+  // Le retiré doit aussi rafraîchir son rail (la discussion disparaît chez lui).
+  const toNotify = new Set(await roomRecipients(`conv:${conv._id}`));
+  toNotify.add(String(userId));
+  notifyConvRefresh(req, [...toNotify]);
+  res.json({
+    participants: conv.participants.map((p) => String(p)),
+  });
 });
 
 // @desc    Définir/remplacer la photo d'un groupe
@@ -461,7 +626,7 @@ const uploadConversationPhoto = asyncHandler(async (req, res) => {
 // @access  Participant
 const getConversationPhoto = asyncHandler(async (req, res) => {
   const conv = await Conversation.findById(req.params.id).select(
-    "participants equipe photo",
+    "participants equipe portee photo",
   );
   if (!conv || !conv.photo || !(await canSeeConv(conv, req.user._id))) {
     res.status(404);
@@ -512,6 +677,8 @@ export {
   createConversation,
   deleteConversation,
   leaveConversation,
+  addParticipants,
+  removeParticipant,
   uploadConversationPhoto,
   getConversationPhoto,
   deleteConversationPhoto,

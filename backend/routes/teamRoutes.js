@@ -8,6 +8,7 @@ import {
   deleteTeam,
   addMembers,
   removeMember,
+  resetMemberPassword,
 } from "../controllers/teamController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import {
@@ -33,5 +34,12 @@ router
 // Membres
 router.post("/:id/membres", checkTeamAccess, addMembers);
 router.delete("/:id/membres/:userId", checkTeamAccess, removeMember);
+// Réinitialisation du mot de passe d'un membre (mot de passe temporaire
+// généré côté serveur, renvoyé une seule fois au gestionnaire).
+router.post(
+  "/:id/membres/:userId/reset-password",
+  checkTeamAccess,
+  resetMemberPassword,
+);
 
 export default router;

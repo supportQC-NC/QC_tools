@@ -60,6 +60,7 @@ export const apiSlice = createApi({
     "Notif",
     // ========== TAGS CONVERSATIONS (Espace équipe) ==========
     "Conversation",
+    "RoomMembers",
     // ========== TAGS MAILING ==========
     "MailCampaign",
     "MailSegment",
