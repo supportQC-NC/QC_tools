@@ -61,10 +61,32 @@ const EquipeModal = ({ team, onClose }) => {
     [assignables, leadId],
   );
 
-  const toggleMembre = (id) =>
-    setMembres((prev) =>
-      prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id],
-    );
+  // Sélection par MENU DÉROULANT (demande client du 21/12/2026 — les cases à
+  // cocher sur tout l'annuaire n'étaient pas pratiques) : le select ajoute à la
+  // liste, chaque membre retenu se retire d'une croix. Candidats = pas encore
+  // retenus.
+  const candidats = useMemo(
+    () => membresDispo.filter((u) => !membres.includes(u._id)),
+    [membresDispo, membres],
+  );
+  const membresRetenus = useMemo(
+    () => (assignables || []).filter((u) => membres.includes(u._id)),
+    [assignables, membres],
+  );
+
+  const addMembre = (id) => {
+    if (!id) return;
+    setMembres((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+  const removeMembre = (id) =>
+    setMembres((prev) => prev.filter((m) => m !== id));
+
+  // Si l'admin désigne comme responsable quelqu'un déjà coché membre, on le
+  // retire de la sélection (le responsable n'est pas un membre).
+  useEffect(() => {
+    if (!leadId) return;
+    setMembres((prev) => prev.filter((m) => m !== leadId));
+  }, [leadId]);
 
   useEffect(() => {
     if (team) {
@@ -181,38 +203,59 @@ const EquipeModal = ({ team, onClose }) => {
           </div>
         )}
 
-        {/* Membres : sélection à la création. En édition, on gère les membres
-            depuis l'écran détail de l'équipe. */}
+        {/* Membres : sélection à la création, par MENU DÉROULANT (le select
+            ajoute, la croix retire). En édition, on gère les membres depuis
+            l'écran détail de l'équipe. */}
         {!isEdit && (
           <div className="form-group">
-            <label>Membres (optionnel)</label>
+            <label>
+              Membres (optionnel)
+              {membres.length > 0 && (
+                <span className="label-hint"> — {membres.length} sélectionné{membres.length > 1 ? "s" : ""}</span>
+              )}
+            </label>
             {membresDispo.length === 0 ? (
               <span className="label-hint">
                 Aucun utilisateur disponible dans vos sociétés.
               </span>
             ) : (
-              <div className="eq-members-picker">
-                {membresDispo.map((u) => (
-                  <label key={u._id} className="eq-member-check">
-                    <input
-                      type="checkbox"
-                      checked={membres.includes(u._id)}
-                      onChange={() => toggleMembre(u._id)}
-                    />
-                    <span>
+              <>
+                <select
+                  value=""
+                  onChange={(e) => addMembre(e.target.value)}
+                  disabled={candidats.length === 0}
+                >
+                  <option value="">
+                    {candidats.length === 0
+                      ? "Tous les utilisateurs disponibles sont déjà sélectionnés"
+                      : "Ajouter un membre…"}
+                  </option>
+                  {candidats.map((u) => (
+                    <option key={u._id} value={u._id}>
                       {u.prenom} {u.nom} ({u.email})
                       {u.entreprises?.length
                         ? ` — ${u.entreprises.join(", ")}`
                         : ""}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            )}
-            {membres.length > 0 && (
-              <span className="label-hint">
-                {membres.length} membre(s) sélectionné(s).
-              </span>
+                    </option>
+                  ))}
+                </select>
+                {membresRetenus.length > 0 && (
+                  <div className="eq-picked-list">
+                    {membresRetenus.map((u) => (
+                      <span key={u._id} className="eq-picked-chip">
+                        {u.prenom} {u.nom}
+                        <button
+                          type="button"
+                          onClick={() => removeMembre(u._id)}
+                          title="Retirer"
+                        >
+                          <HiX />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

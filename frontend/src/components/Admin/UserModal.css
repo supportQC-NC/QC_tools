@@ -1018,3 +1018,39 @@
   white-space: nowrap;
   font-size: 0.8rem;
 }
+
+/* Membres retenus à la création d'une équipe (sélection par menu déroulant) :
+   une pastille par membre, retirable d'une croix. */
+.eq-picked-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.eq-picked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.eq-picked-chip button {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 50%;
+}
+
+.eq-picked-chip button:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
