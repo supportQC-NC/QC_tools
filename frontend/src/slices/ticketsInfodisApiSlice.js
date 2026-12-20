@@ -91,6 +91,61 @@ export const ticketsInfodisApiSlice = apiSlice.injectEndpoints({
       invalidatesTags: ["TicketInfodis"],
     }),
 
+    // ─── DEMANDES (tout utilisateur connecté, écran /demandes-infodis) ───
+    // Décision client du 21/12/2026 : tout le monde peut demander une
+    // intervention ; le ticket part chez Infodis à la VALIDATION (admin ou
+    // responsable d'équipe du demandeur).
+    getMesDemandesInfodis: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/demandes/mes` }),
+      providesTags: ["TicketInfodis"],
+    }),
+
+    getDemandesInfodisAValider: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/demandes/a-valider` }),
+      providesTags: ["TicketInfodis"],
+    }),
+
+    // Référentiel ouvert à tous (catégories, sociétés, mode test).
+    getDemandesInfodisReferentiel: builder.query({
+      query: () => ({ url: `${TICKETS_INFODIS_URL}/demandes/referentiel` }),
+      providesTags: ["TicketInfodisConfig"],
+    }),
+
+    createDemandeInfodis: builder.mutation({
+      // body = FormData (champs + fichiers[])
+      query: (formData) => ({
+        url: `${TICKETS_INFODIS_URL}/demandes`,
+        method: "POST",
+        body: formData,
+      }),
+      invalidatesTags: ["TicketInfodis"],
+    }),
+
+    validerDemandeInfodis: builder.mutation({
+      query: (id) => ({
+        url: `${TICKETS_INFODIS_URL}/demandes/${id}/valider`,
+        method: "PATCH",
+      }),
+      invalidatesTags: ["TicketInfodis"],
+    }),
+
+    refuserDemandeInfodis: builder.mutation({
+      query: ({ id, motif }) => ({
+        url: `${TICKETS_INFODIS_URL}/demandes/${id}/refuser`,
+        method: "PATCH",
+        body: { motif },
+      }),
+      invalidatesTags: ["TicketInfodis"],
+    }),
+
+    annulerDemandeInfodis: builder.mutation({
+      query: (id) => ({
+        url: `${TICKETS_INFODIS_URL}/demandes/${id}/annuler`,
+        method: "PATCH",
+      }),
+      invalidatesTags: ["TicketInfodis"],
+    }),
+
     // ─── Configuration (admin) ───────────────────────────────────────────
     getTicketsInfodisConfig: builder.query({
       query: () => ({ url: `${TICKETS_INFODIS_URL}/config` }),
@@ -200,6 +255,13 @@ export const {
   useCloturerTicketInfodisMutation,
   useAnnulerTicketInfodisMutation,
   useDeleteTicketInfodisMutation,
+  useGetMesDemandesInfodisQuery,
+  useGetDemandesInfodisAValiderQuery,
+  useGetDemandesInfodisReferentielQuery,
+  useCreateDemandeInfodisMutation,
+  useValiderDemandeInfodisMutation,
+  useRefuserDemandeInfodisMutation,
+  useAnnulerDemandeInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
   useGetTicketsInfodisResumeQuery,

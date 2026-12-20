@@ -581,6 +581,9 @@ export const getUserMenus = (userInfo) => {
       { label: "Tableau de bord", path: "/", icon: HiViewGrid, exact: true },
       { label: "Mes tâches", path: "/mes-taches", icon: HiClipboardCheck },
       { label: "Espace équipe", path: "/espace-equipe", icon: HiChatAlt2 },
+      // Demandes d'intervention Infodis : TOUT utilisateur peut déposer une
+      // demande (validée ensuite par un admin / son responsable d'équipe).
+      { label: "Demandes Infodis", path: "/demandes-infodis", icon: HiSupport },
       { label: "Mon profil", path: "/profile", icon: HiUser },
       { label: "Organiser mon menu", path: "/mon-menu", icon: HiViewGrid },
     ],
@@ -778,6 +781,8 @@ export const DEFAULT_MENU_HINTS = {
   "/commercial/alertes":
     "Articles réservés par mes clients qui viennent d'entrer en stock.",
   "/espace-equipe": "Messagerie et espace de travail de vos équipes.",
+  "/demandes-infodis":
+    "Demander une intervention Infodis — validée par un admin ou votre responsable d'équipe.",
   // Gestion
   "/admin/users": "Gérer les comptes utilisateurs et leurs accès.",
   "/admin/badges":
@@ -925,6 +930,7 @@ const PERSONAL_ITEMS = [
   { label: "Tableau de bord", path: "/", icon: HiViewGrid, exact: true },
   { label: "Mes tâches", path: "/mes-taches", icon: HiClipboardCheck },
   { label: "Espace équipe", path: "/espace-equipe", icon: HiChatAlt2 },
+  { label: "Demandes Infodis", path: "/demandes-infodis", icon: HiSupport },
   { label: "Mon profil", path: "/profile", icon: HiUser },
   { label: "Organiser mon menu", path: "/mon-menu", icon: HiViewGrid },
 ];

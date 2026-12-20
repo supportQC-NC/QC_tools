@@ -157,6 +157,7 @@ const AdminEquipeDetailScreen = chargerEcran(() => import("./screens/admin/Admin
 const AdminTachesScreen = chargerEcran(() => import("./screens/admin/AdminTachesScreen"));
 const MesTachesScreen = chargerEcran(() => import("./screens/user/MesTachesScreen"));
 const EspaceEquipeScreen = chargerEcran(() => import("./screens/user/EspaceEquipeScreen"));
+const DemandesInfodisScreen = chargerEcran(() => import("./screens/user/DemandesInfodisScreen"));
 const MonMenuScreen = chargerEcran(() => import("./screens/user/MonMenuScreen"));
 const ReceptionManuelleScreen = chargerEcran(() => import("./screens/user/ReceptionManuelleScreen"));
 const PreparationManuelleScreen = chargerEcran(() => import("./screens/user/PreparationManuelleScreen"));
@@ -206,6 +207,9 @@ const router = createBrowserRouter(
         <Route path="/edition-promo" element={<AdminEditionPromoScreen />} />
         <Route path="/mes-taches" element={<MesTachesScreen />} />
         <Route path="/espace-equipe" element={<EspaceEquipeScreen />} />
+        {/* Demandes d'intervention Infodis : ouvert à tout utilisateur connecté
+            (la validation est gardée côté serveur — admin / responsable). */}
+        <Route path="/demandes-infodis" element={<DemandesInfodisScreen />} />
         <Route path="/mon-menu" element={<MonMenuScreen />} />
         {/* Tableau de bord unique : l'ancienne route admin y renvoie. */}
         <Route path="/admin" element={<Navigate to="/" replace />} />

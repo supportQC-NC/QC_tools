@@ -48,6 +48,8 @@ import {
   useCloturerTicketInfodisMutation,
   useAnnulerTicketInfodisMutation,
   useDeleteTicketInfodisMutation,
+  useValiderDemandeInfodisMutation,
+  useRefuserDemandeInfodisMutation,
   useGetTicketsInfodisConfigQuery,
   useUpdateTicketsInfodisConfigMutation,
   useGetContratsInfodisQuery,
@@ -90,6 +92,7 @@ export const BandeauFeedback = ({ feedback, onFerme }) => {
 };
 
 export const LIBELLE_STATUT = {
+  a_valider: "À valider",
   nouveau: "À planifier",
   planifie: "Planifié",
   archive: "Archivé",
@@ -870,6 +873,9 @@ const DetailTicket = ({
     useCloturerTicketInfodisMutation();
   const [annuler] = useAnnulerTicketInfodisMutation();
   const [supprimer] = useDeleteTicketInfodisMutation();
+  const [validerDemande, { isLoading: validationEnCours }] =
+    useValiderDemandeInfodisMutation();
+  const [refuserDemande] = useRefuserDemandeInfodisMutation();
 
   const [date, setDate] = useState("");
   const [heures, setHeures] = useState("");
@@ -960,7 +966,72 @@ const DetailTicket = ({
         </div>
       </div>
 
+      {/* Demande en attente : un admin la valide (envoi à Infodis) ou la
+          refuse ici — un responsable passe par l'écran Demandes Infodis. */}
+      {ticket.statut === "a_valider" && (
+        <div className="tki-bandeau-validation">
+          <span>
+            Demande déposée par {nomUser(ticket.createur)} — en attente de
+            validation : elle n'a PAS encore été envoyée à Infodis.
+          </span>
+          {estAdmin && (
+            <div className="tki-bandeau-validation-actions">
+              <button
+                className="tki-btn tki-btn-principal"
+                disabled={validationEnCours}
+                onClick={async () => {
+                  try {
+                    await validerDemande(ticket._id).unwrap();
+                    signaler({
+                      tone: "ok",
+                      texte: `Demande ${ticket.numero} validée et envoyée à Infodis`,
+                    });
+                  } catch (err) {
+                    signaler({
+                      tone: "err",
+                      texte: err?.data?.message || "Validation impossible",
+                    });
+                  }
+                }}
+              >
+                Valider et envoyer
+              </button>
+              <button
+                className="tki-btn tki-btn-danger"
+                onClick={async () => {
+                  const motif = window.prompt(
+                    "Motif du refus (visible du demandeur) :",
+                    "",
+                  );
+                  if (motif === null) return;
+                  try {
+                    await refuserDemande({ id: ticket._id, motif }).unwrap();
+                    signaler({
+                      tone: "ok",
+                      texte: `Demande ${ticket.numero} refusée`,
+                    });
+                  } catch (err) {
+                    signaler({
+                      tone: "err",
+                      texte: err?.data?.message || "Refus impossible",
+                    });
+                  }
+                }}
+              >
+                Refuser
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <CycleVie ticket={ticket} />
+
+      {ticket.motifRefus && (
+        <p className="tki-description tki-motif-refus">
+          Motif du refus : {ticket.motifRefus}
+        </p>
+      )}
 
       {ticket.description && (
         <p className="tki-description">{ticket.description}</p>
@@ -1545,6 +1616,9 @@ const AdminTicketsInfodisScreen = () => {
     const vivants = tickets.filter((t) =>
       ["nouveau", "planifie"].includes(t.statut),
     );
+    // Demandes déposées par des utilisateurs sans pouvoir de validation :
+    // elles n'existent pour Infodis qu'une fois validées.
+    const aValider = tickets.filter((t) => t.statut === "a_valider").length;
     const debutMois = new Date();
     debutMois.setDate(1);
     debutMois.setHours(0, 0, 0, 0);
@@ -1552,6 +1626,7 @@ const AdminTicketsInfodisScreen = () => {
       (t) => t.statut === "archive" && new Date(t.clotureLe) >= debutMois,
     );
     return {
+      aValider,
       aPlanifier: vivants.filter((t) => t.statut === "nouveau").length,
       planifies: vivants.filter((t) => t.statut === "planifie").length,
       urgents: vivants.filter((t) => t.priorite === "urgente").length,
@@ -1562,7 +1637,10 @@ const AdminTicketsInfodisScreen = () => {
   }, [tickets]);
 
   const visibles = useMemo(() => {
-    const vivant = (t) => ["nouveau", "planifie"].includes(t.statut);
+    // Les demandes « à valider » vivent dans l'onglet En cours (pastille
+    // dédiée) : c'est là qu'un admin les valide ou les refuse.
+    const vivant = (t) =>
+      ["a_valider", "nouveau", "planifie"].includes(t.statut);
     let liste = tickets.filter((t) =>
       vue === "archives" ? !vivant(t) : vivant(t),
     );
@@ -1615,6 +1693,12 @@ const AdminTicketsInfodisScreen = () => {
 
         {/* Indicateurs */}
         <div className="tki-kpis">
+          <div
+            className={`tki-kpi ${indicateurs.aValider ? "tki-kpi-alerte" : ""}`}
+          >
+            <span className="tki-kpi-valeur">{indicateurs.aValider}</span>
+            <span className="tki-kpi-libelle">à valider</span>
+          </div>
           <div className="tki-kpi">
             <span className="tki-kpi-valeur">{indicateurs.aPlanifier}</span>
             <span className="tki-kpi-libelle">à planifier</span>
@@ -1685,7 +1769,9 @@ const AdminTicketsInfodisScreen = () => {
             >
               En cours
               <span className="tki-onglet-compte">
-                {indicateurs.aPlanifier + indicateurs.planifies}
+                {indicateurs.aValider +
+                  indicateurs.aPlanifier +
+                  indicateurs.planifies}
               </span>
             </button>
             <button
@@ -1694,7 +1780,12 @@ const AdminTicketsInfodisScreen = () => {
             >
               Archivés
               <span className="tki-onglet-compte">
-                {tickets.filter((t) => !["nouveau", "planifie"].includes(t.statut)).length}
+                {
+                  tickets.filter(
+                    (t) =>
+                      !["a_valider", "nouveau", "planifie"].includes(t.statut),
+                  ).length
+                }
               </span>
             </button>
             <button

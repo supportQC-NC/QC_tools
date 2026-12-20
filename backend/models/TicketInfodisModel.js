@@ -4,8 +4,15 @@
 // groupe) — demande client du 18/12/2026.
 //
 // Cycle de vie :
-//   nouveau   : créé par un utilisateur habilité ; un email part chez Infodis
-//               (mode test par défaut, cf. TicketInfodisConfigModel).
+//   a_valider : DEMANDE déposée par un utilisateur sans pouvoir de validation
+//               (décision client du 21/12/2026 : tout le monde peut demander
+//               une intervention, mais le ticket ne part chez Infodis qu'une
+//               fois VALIDÉ par un admin ou par le responsable d'une équipe
+//               dont le créateur est membre). Aucun email tant que ce statut
+//               dure ; un refus passe le ticket en `annule` avec `motifRefus`.
+//   nouveau   : créé par un admin/responsable, ou demande VALIDÉE ; un email
+//               part chez Infodis (mode test par défaut, cf.
+//               TicketInfodisConfigModel).
 //   planifie  : Infodis (compte prestataire dans l'app) a confirmé une date
 //               d'intervention — le créateur est prévenu par email.
 //   archive   : l'intervention est faite ; le créateur ou un admin saisit le
@@ -26,7 +33,13 @@
 
 import mongoose from "mongoose";
 
-export const TICKET_STATUTS = ["nouveau", "planifie", "archive", "annule"];
+export const TICKET_STATUTS = [
+  "a_valider",
+  "nouveau",
+  "planifie",
+  "archive",
+  "annule",
+];
 export const TICKET_PRIORITES = ["basse", "normale", "urgente"];
 
 // Pièce jointe (photo / capture d'écran), stockée dans GridFS — même forme que
@@ -91,6 +104,15 @@ const ticketInfodisSchema = new mongoose.Schema(
     },
 
     statut: { type: String, enum: TICKET_STATUTS, default: "nouveau" },
+
+    // ── Validation d'une DEMANDE (statut a_valider -> nouveau) ────────────
+    // Qui a validé (admin ou responsable d'équipe du créateur) et quand.
+    // L'email à Infodis ne part qu'à ce moment-là.
+    validePar: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    valideLe: { type: Date, default: null },
+    // Motif saisi par le validateur quand il REFUSE la demande (le ticket
+    // passe alors en `annule` — annulePar/annuleLe portent le refus).
+    motifRefus: { type: String, default: "", trim: true },
 
     // ── Planification (posée par le compte Infodis, ou en interne si la date
     //    arrive par téléphone) ─────────────────────────────────────────────

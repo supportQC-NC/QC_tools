@@ -31,6 +31,12 @@ import {
   planifierTicketInterne,
   cloturerTicket,
   annulerTicket,
+  listerMesDemandes,
+  listerDemandesAValider,
+  getDemande,
+  validerDemande,
+  refuserDemande,
+  telechargerPieceJointeDemande,
   supprimerTicket,
   telechargerPieceJointe,
   getConfig,
@@ -74,6 +80,30 @@ router.get(
   telechargerPieceJointePresta,
 );
 router.post("/presta/:id/documents", ...prestaWrite, uploadPj, ajouterDocumentsPresta);
+
+// ── DEMANDES d'intervention (tout utilisateur connecté) ─────────────────────
+// Décision client du 21/12/2026 : tout le monde peut DEMANDER une intervention
+// (pas besoin du module ticket_infodis), mais le ticket ne part chez Infodis
+// qu'une fois VALIDÉ par un admin ou le responsable d'équipe du demandeur
+// (gardes dans le contrôleur : estAutoValide / peutValiderTicket). Le compte
+// prestataire Infodis est bloqué en amont par le verrou de `protect`.
+// ⚠️ Déclarées AVANT /:id : « demandes » n'est pas un ObjectId.
+router.post("/demandes", protect, uploadPj, creerTicket);
+router.get("/demandes/mes", protect, listerMesDemandes);
+router.get("/demandes/a-valider", protect, listerDemandesAValider);
+// Référentiel du formulaire (catégories, sociétés) — même handler que le
+// module, ouvert à tout utilisateur connecté : rien de sensible dedans.
+router.get("/demandes/referentiel", protect, getReferentiel);
+router.get("/demandes/:id", protect, getDemande);
+router.patch("/demandes/:id/valider", protect, validerDemande);
+router.patch("/demandes/:id/refuser", protect, refuserDemande);
+// Le créateur annule sa propre demande (garde estCreateurOuAdmin du handler).
+router.patch("/demandes/:id/annuler", protect, annulerTicket);
+router.get(
+  "/demandes/:id/documents/:docId",
+  protect,
+  telechargerPieceJointeDemande,
+);
 
 // ── Contrat d'heures (tranches de 50 h renouvelables) ───────────────────────
 // Le compteur est réservé aux utilisateurs qui peuvent DEMANDER un ticket

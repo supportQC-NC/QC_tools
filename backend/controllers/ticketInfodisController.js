@@ -18,6 +18,7 @@ import { getTicketInfodisConfig } from "../models/TicketInfodisConfigModel.js";
 import ContratInfodis from "../models/ContratInfodisModel.js";
 import Entreprise from "../models/EntrepriseModel.js";
 import User from "../models/UserModel.js";
+import Team from "../models/TeamModel.js";
 import {
   uploadBufferToGridFS,
   deleteFromGridFS,
@@ -38,6 +39,7 @@ import {
 const POPULATE = [
   { path: "entreprise", select: "trigramme nomComplet" },
   { path: "createur", select: "prenom nom email" },
+  { path: "validePar", select: "prenom nom" },
   { path: "planifiePar", select: "prenom nom" },
   { path: "cloturePar", select: "prenom nom" },
   { path: "annulePar", select: "prenom nom" },
@@ -64,7 +66,7 @@ const emettreMaj = (req, ticket, type) => {
   const io = req.app.get("io");
   if (!io) return;
   io.emit("ticketInfodis:refresh", { ticketId: String(ticket._id), type });
-  if (["planification", "commentaire-presta"].includes(type)) {
+  if (["planification", "commentaire-presta", "validation", "refus"].includes(type)) {
     io.to(`user:${String(ticket.createur?._id || ticket.createur)}`).emit(
       "ticketInfodis:notif",
       { ticketId: String(ticket._id), numero: ticket.numero, type },
@@ -76,6 +78,35 @@ const estAdmin = (user) => user?.role === "admin";
 const estCreateurOuAdmin = (user, ticket) =>
   estAdmin(user) || String(ticket.createur?._id || ticket.createur) === String(user._id);
 
+// ── Validation des DEMANDES (décision client du 21/12/2026) ──────────────────
+// Tout utilisateur peut déposer une demande d'intervention, mais le ticket
+// n'est ACTIF (et envoyé à Infodis) qu'une fois validé par un admin ou par le
+// responsable d'une équipe dont le créateur est MEMBRE.
+
+// Un admin ou un responsable n'a pas besoin de validation : ce qu'il crée part
+// directement (il est son propre niveau de validation).
+const estAutoValide = (user) =>
+  user?.role === "admin" || user?.role === "responsable";
+
+/** L'acteur peut-il valider/refuser CETTE demande ? */
+const peutValiderTicket = async (user, ticket) => {
+  if (estAdmin(user)) return true;
+  if (user?.role !== "responsable") return false;
+  const createurId = ticket.createur?._id || ticket.createur;
+  const team = await Team.findOne({
+    responsable: user._id,
+    membres: createurId,
+  }).select("_id");
+  return !!team;
+};
+
+// Ids des responsables à prévenir quand une demande d'un de leurs membres
+// arrive (notification socket best-effort).
+const responsablesDuCreateur = async (createurId) => {
+  const teams = await Team.find({ membres: createurId }).select("responsable");
+  return [...new Set(teams.map((t) => String(t.responsable)).filter(Boolean))];
+};
+
 // ════════════════════════════ CÔTÉ INTERNE ════════════════════════════════
 
 // @desc    Liste des tickets (filtres ?statut= &entrepriseId= ; archivés inclus
@@ -86,7 +117,8 @@ const listerTickets = asyncHandler(async (req, res) => {
   const { statut, entrepriseId, archives } = req.query;
   const filtre = {};
   if (statut) filtre.statut = statut;
-  else if (archives !== "1") filtre.statut = { $in: ["nouveau", "planifie"] };
+  else if (archives !== "1")
+    filtre.statut = { $in: ["a_valider", "nouveau", "planifie"] };
   if (entrepriseId) filtre.entreprise = entrepriseId;
 
   const tickets = await TicketInfodis.find(filtre)
@@ -97,9 +129,13 @@ const listerTickets = asyncHandler(async (req, res) => {
   res.json(tickets);
 });
 
-// @desc    Créer un ticket (+ pièces jointes) et l'envoyer à Infodis
-// @route   POST /api/tickets-infodis   (multipart : champs + fichiers[])
-// @access  module ticket_infodis (write)
+// @desc    Créer un ticket (+ pièces jointes). Créé par un admin/responsable :
+//          il part tout de suite chez Infodis (statut `nouveau` + email).
+//          Créé par tout autre utilisateur : DEMANDE en `a_valider` — l'email
+//          ne partira qu'à la validation (validerDemande).
+// @route   POST /api/tickets-infodis           (module ticket_infodis write)
+//          POST /api/tickets-infodis/demandes  (tout utilisateur connecté)
+//          (multipart : champs + fichiers[] — même handler, même règle)
 const creerTicket = asyncHandler(async (req, res) => {
   const { entrepriseId, titre, description, priorite, categorie, demandeur } =
     req.body;
@@ -135,6 +171,7 @@ const creerTicket = asyncHandler(async (req, res) => {
     });
   }
 
+  const autoValide = estAutoValide(req.user);
   const ticket = await TicketInfodis.create({
     numero: await prochainNumeroTicket(),
     entreprise: entreprise._id,
@@ -145,14 +182,31 @@ const creerTicket = asyncHandler(async (req, res) => {
     demandeur: demandeur || "",
     createur: req.user._id,
     piecesJointes,
+    statut: autoValide ? "nouveau" : "a_valider",
   });
 
-  // Email à Infodis (mode test par défaut). Un échec ne bloque pas la
-  // création : la trace est stockée et affichée sur le ticket.
-  const config = await getTicketInfodisConfig();
-  ticket.emailCreation = await envoyerTicketAInfodis(ticket, entreprise, config);
-  await ticket.save();
-  emettreMaj(req, ticket, "creation");
+  if (autoValide) {
+    // Email à Infodis (mode test par défaut). Un échec ne bloque pas la
+    // création : la trace est stockée et affichée sur le ticket.
+    const config = await getTicketInfodisConfig();
+    ticket.emailCreation = await envoyerTicketAInfodis(ticket, entreprise, config);
+    await ticket.save();
+    emettreMaj(req, ticket, "creation");
+  } else {
+    // Demande à valider : PAS d'email à Infodis. On prévient les responsables
+    // des équipes du créateur (bandeau temps réel, best-effort).
+    emettreMaj(req, ticket, "demande");
+    const io = req.app.get("io");
+    if (io) {
+      for (const rid of await responsablesDuCreateur(req.user._id)) {
+        io.to(`user:${rid}`).emit("ticketInfodis:notif", {
+          ticketId: String(ticket._id),
+          numero: ticket.numero,
+          type: "demande",
+        });
+      }
+    }
+  }
 
   res.status(201).json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
 });
@@ -214,7 +268,11 @@ const appliquerPlanification = async (req, ticket, dateBrute, res) => {
   const user = req.user;
   if (!["nouveau", "planifie"].includes(ticket.statut)) {
     res.status(409);
-    throw new Error("Ticket clôturé : date non modifiable");
+    throw new Error(
+      ticket.statut === "a_valider"
+        ? "Demande en attente de validation : elle doit être validée avant d'être planifiée"
+        : "Ticket clôturé : date non modifiable",
+    );
   }
   const date = new Date(dateBrute);
   if (!dateBrute || Number.isNaN(date.getTime())) {
@@ -447,7 +505,8 @@ const annulerTicket = asyncHandler(async (req, res) => {
     res.status(403);
     throw new Error("Seul le créateur du ticket ou un admin peut l'annuler");
   }
-  if (!["nouveau", "planifie"].includes(ticket.statut)) {
+  // Une demande encore à valider s'annule aussi (le demandeur se ravise).
+  if (!["a_valider", "nouveau", "planifie"].includes(ticket.statut)) {
     res.status(409);
     throw new Error("Ticket déjà clôturé");
   }
@@ -457,6 +516,155 @@ const annulerTicket = asyncHandler(async (req, res) => {
   await ticket.save();
   emettreMaj(req, ticket, "annulation");
   res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
+});
+
+// ═══════════════════ DEMANDES (tout utilisateur connecté) ══════════════════
+// Routes /api/tickets-infodis/demandes/* : l'espace du DEMANDEUR (pas besoin
+// du module ticket_infodis) et des VALIDATEURS (admin / responsable d'équipe).
+// ⚠️ Le compte prestataire Infodis n'y accède pas : le verrou prestataire de
+// `protect` ne laisse passer que /api/tickets-infodis/presta*.
+
+// @desc    Mes demandes / tickets (créés par moi), tous statuts
+// @route   GET /api/tickets-infodis/demandes/mes
+// @access  Privé
+const listerMesDemandes = asyncHandler(async (req, res) => {
+  const tickets = await TicketInfodis.find({ createur: req.user._id })
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .populate(POPULATE)
+    .lean();
+  res.json(tickets);
+});
+
+// @desc    Demandes en attente dans mon périmètre de validation
+//          (admin : toutes ; responsable : celles des membres de ses équipes)
+// @route   GET /api/tickets-infodis/demandes/a-valider
+// @access  Admin ou responsable
+const listerDemandesAValider = asyncHandler(async (req, res) => {
+  if (!estAutoValide(req.user)) {
+    res.status(403);
+    throw new Error("Réservé aux administrateurs et responsables d'équipe");
+  }
+  const filtre = { statut: "a_valider" };
+  if (!estAdmin(req.user)) {
+    const teams = await Team.find({ responsable: req.user._id }).select(
+      "membres",
+    );
+    const membres = [...new Set(teams.flatMap((t) => t.membres.map(String)))];
+    filtre.createur = { $in: membres };
+  }
+  const tickets = await TicketInfodis.find(filtre)
+    .sort({ createdAt: 1 }) // les plus anciennes d'abord : à traiter en premier
+    .populate(POPULATE)
+    .lean();
+  res.json(tickets);
+});
+
+// @desc    Détail d'une demande (créateur, ou validateur de son périmètre)
+// @route   GET /api/tickets-infodis/demandes/:id
+// @access  Créateur / admin / responsable d'équipe du créateur
+const getDemande = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findById(req.params.id)
+    .populate(POPULATE)
+    .lean();
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  if (
+    !estCreateurOuAdmin(req.user, ticket) &&
+    !(await peutValiderTicket(req.user, ticket))
+  ) {
+    res.status(403);
+    throw new Error("Cette demande n'est pas dans votre périmètre");
+  }
+  res.json(ticket);
+});
+
+// @desc    VALIDER une demande : le ticket devient actif et part chez Infodis
+// @route   PATCH /api/tickets-infodis/demandes/:id/valider
+// @access  Admin ou responsable d'équipe du créateur
+const validerDemande = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findById(req.params.id);
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  if (ticket.statut !== "a_valider") {
+    res.status(409);
+    throw new Error("Cette demande n'est pas (ou plus) en attente de validation");
+  }
+  if (!(await peutValiderTicket(req.user, ticket))) {
+    res.status(403);
+    throw new Error(
+      "Seul un admin ou le responsable d'équipe du demandeur peut valider",
+    );
+  }
+
+  ticket.statut = "nouveau";
+  ticket.validePar = req.user._id;
+  ticket.valideLe = new Date();
+
+  // C'est MAINTENANT que l'email part chez Infodis (mode test respecté) —
+  // même service et même trace `emailCreation` qu'une création directe.
+  const [entreprise, config] = await Promise.all([
+    Entreprise.findById(ticket.entreprise).select("trigramme nomComplet"),
+    getTicketInfodisConfig(),
+  ]);
+  ticket.emailCreation = await envoyerTicketAInfodis(ticket, entreprise, config);
+  await ticket.save();
+
+  emettreMaj(req, ticket, "validation");
+  res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
+});
+
+// @desc    REFUSER une demande : le ticket passe en annulé, avec le motif
+// @route   PATCH /api/tickets-infodis/demandes/:id/refuser   { motif? }
+// @access  Admin ou responsable d'équipe du créateur
+const refuserDemande = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findById(req.params.id);
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  if (ticket.statut !== "a_valider") {
+    res.status(409);
+    throw new Error("Cette demande n'est pas (ou plus) en attente de validation");
+  }
+  if (!(await peutValiderTicket(req.user, ticket))) {
+    res.status(403);
+    throw new Error(
+      "Seul un admin ou le responsable d'équipe du demandeur peut refuser",
+    );
+  }
+
+  ticket.statut = "annule";
+  ticket.motifRefus = String(req.body.motif || "").trim();
+  ticket.annulePar = req.user._id;
+  ticket.annuleLe = new Date();
+  await ticket.save();
+
+  emettreMaj(req, ticket, "refus");
+  res.json(await TicketInfodis.findById(ticket._id).populate(POPULATE));
+});
+
+// @desc    Pièce jointe d'une demande (créateur ou validateur)
+// @route   GET /api/tickets-infodis/demandes/:id/documents/:docId
+// @access  Créateur / admin / responsable d'équipe du créateur
+const telechargerPieceJointeDemande = asyncHandler(async (req, res) => {
+  const ticket = await TicketInfodis.findById(req.params.id).lean();
+  if (!ticket) {
+    res.status(404);
+    throw new Error("Ticket introuvable");
+  }
+  if (
+    !estCreateurOuAdmin(req.user, ticket) &&
+    !(await peutValiderTicket(req.user, ticket))
+  ) {
+    res.status(403);
+    throw new Error("Cette demande n'est pas dans votre périmètre");
+  }
+  streamerPieceJointe(ticket, req.params.docId, res);
 });
 
 // @desc    Supprimer un ticket ANNULÉ ou ARCHIVÉ (ménage) + ses PJ GridFS
@@ -483,7 +691,7 @@ const supprimerTicket = asyncHandler(async (req, res) => {
 // d'échange, le rapport d'intervention d'Infodis…) — tickets vivants
 // uniquement : un ticket archivé est un dossier clos.
 const ajouterPiecesJointes = async (req, res, ticket, parPrestataire) => {
-  if (!["nouveau", "planifie"].includes(ticket.statut)) {
+  if (!["a_valider", "nouveau", "planifie"].includes(ticket.statut)) {
     res.status(409);
     throw new Error("Ticket clôturé : pièces jointes figées");
   }
@@ -655,6 +863,7 @@ const getReferentiel = asyncHandler(async (_req, res) => {
 // ── Export Excel (relevé des interventions) ──────────────────────────────────
 
 const LIBELLE_STATUT_EXPORT = {
+  a_valider: "À valider",
   nouveau: "À planifier",
   planifie: "Planifié",
   archive: "Archivé",
@@ -1016,6 +1225,12 @@ export {
   planifierTicketInterne,
   cloturerTicket,
   annulerTicket,
+  listerMesDemandes,
+  listerDemandesAValider,
+  getDemande,
+  validerDemande,
+  refuserDemande,
+  telechargerPieceJointeDemande,
   supprimerTicket,
   telechargerPieceJointe,
   getConfig,

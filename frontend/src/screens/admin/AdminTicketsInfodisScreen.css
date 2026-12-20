@@ -1361,3 +1361,35 @@
 .tki-carte-urgente {
   border-left: 4px solid var(--tki-rouge);
 }
+
+/* ── Demandes à valider (21/12/2026) ───────────────────────────────────────
+   Pastille ambre : la demande n'a pas encore été envoyée à Infodis. */
+.tki-statut-a_valider {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.tki-bandeau-validation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  margin: 12px 0;
+  font-size: 0.86rem;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.tki-bandeau-validation-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tki-motif-refus {
+  color: #f87171;
+}
