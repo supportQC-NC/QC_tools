@@ -1440,9 +1440,11 @@ const AdminBipagesScreen = () => {
         res,
         format === "xlsx-brut"
           ? "ecarts_brut.xlsx"
-          : format === "xlsx"
-            ? "ecarts.xlsx"
-            : "ecarts.pdf",
+          : format === "csv"
+            ? "ecarts_brut.csv"
+            : format === "xlsx"
+              ? "ecarts.xlsx"
+              : "ecarts.pdf",
       );
     } catch (e) {
       setMsg(e.message || "Génération impossible");
@@ -2223,6 +2225,18 @@ const AdminBipagesScreen = () => {
               >
                 <HiTable />{" "}
                 {ecartsLoading === "xlsx-brut" ? "Génération…" : "Excel brut"}
+              </button>
+              {/* CSV brut (21/12/2026) : le même contenu que l'Excel brut en
+                  CSV « ; » — avec le périmètre « Tout le stock », il couvre
+                  TOUS les articles (jamais bipés à quantité 0). */}
+              <button
+                className="btn-primary"
+                onClick={() => exporterEcarts("csv")}
+                disabled={!!ecartsLoading}
+                title="CSV (séparateur ;) à plat : une ligne par article — en périmètre « Tout le stock », tous les articles de la société, y compris jamais comptés"
+              >
+                <HiDownload />{" "}
+                {ecartsLoading === "csv" ? "Génération…" : "CSV"}
               </button>
               {/* Recalcul MANUEL : les filtres recalculent déjà tout seuls, ce
                   bouton sert quand les DONNÉES ont bougé (dépôt, correction)

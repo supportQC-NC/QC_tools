@@ -696,3 +696,26 @@
   min-width: 150px;
   width: auto;
 }
+
+/* Case « Tous les articles du stock » de l'intégration Stock XL (21/12/2026). */
+.dz-integration-complet {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 1.45;
+}
+
+.dz-integration-complet input {
+  margin-top: 3px;
+  accent-color: #fbbf24;
+}
+
+/* Deux boutons côte à côte dans le pied de l'intégration Stock XL. */
+.dz-carte-pied {
+  gap: 10px;
+  flex-wrap: wrap;
+}

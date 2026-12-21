@@ -1029,12 +1029,24 @@ const setStockFige = asyncHandler(async (req, res) => {
  *          (défauts : MAGASIN→S1, DOCK→S2, autres→S1). Deux emplacements
  *          mappés sur le même dépôt sont fusionnés dans le même fichier.
  *
+ *          `complet=1` (21/12/2026, demande client — INTÉGRATION COMPLÈTE) :
+ *          chaque fichier de dépôt porte EN PLUS tous les articles du
+ *          catalogue jamais comptés dans ce dépôt, à QUANTITÉ 0, pour que
+ *          Stock XL remette leur stock à zéro à l'intégration. Règles :
+ *            · seuls les dépôts AYANT reçu des comptages produisent un
+ *              fichier (un dépôt non inventorié n'est pas touché) ;
+ *            · un article non compté dont le stock ERP du dépôt est DÉJÀ 0
+ *              est omis (0 → 0, la ligne n'apporterait rien) ;
+ *            · les articles techniques (NART < 100000 : port, divers…) sont
+ *              exclus du complément à 0 — même convention que les sélections
+ *              réappro/bipage ; comptés, ils sortent normalement.
+ *
  *          Nom des fichiers : `stock.dat <DÉPÔT>_inventaire_<AAAA-MM-JJ>`.
  *          Réponse : un ZIP téléchargé par le navigateur (les fichiers ne sont
  *          PAS posés dans le dossier d'inventaire du partage, que le watcher
  *          prendrait pour des dépôts de zone) + copie miroir best-effort sur
  *          le FTP (inventaire/<TRIG>/<slug>/integration/).
- * @route   GET /api/bipages/:entrepriseId/integration-dat?mapping=MAGASIN:S1,DOCK:S2
+ * @route   GET /api/bipages/:entrepriseId/integration-dat?mapping=MAGASIN:S1,DOCK:S2&complet=1
  * @access  Private (module inventaire ou bipage, read)
  */
 const DEPOTS_STOCK = ["S1", "S2", "S3", "S4", "S5"];
@@ -1284,6 +1296,32 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
     articles.set(cle, cur);
   }
 
+  // ── INTÉGRATION COMPLÈTE (?complet=1) ────────────────────────────────────
+  // Compléter chaque dépôt INVENTORIÉ avec les articles du catalogue jamais
+  // comptés dedans, à quantité 0 : à l'intégration, Stock XL remet leur stock
+  // à zéro — sans quoi le stock ERP d'un article oublié au comptage survivait
+  // à l'inventaire. Le stock de référence du test est la colonne S1..S5 LIVE
+  // de la fiche (la photo figée ne connaît que le stock TOTAL, pas sa
+  // répartition par dépôt). Un dépôt sans AUCUN comptage ne produit toujours
+  // pas de fichier : on n'écrase pas un emplacement qu'on n'a pas inventorié.
+  const complet = req.query.complet === "1";
+  if (complet && parDepot.size) {
+    await articleCacheService.preload(entreprise).catch(() => {});
+    const acache = await articleCacheService.getArticles(entreprise);
+    for (const [depot, articles] of parDepot) {
+      for (const rec of acache.records) {
+        const nart = String(rec.NART || "").trim();
+        if (!nart || articles.has(nart.toUpperCase())) continue;
+        // Articles techniques (port, divers…) : jamais remis à zéro d'office.
+        const n = Number(nart);
+        if (Number.isFinite(n) && n < 100000) continue;
+        const stockDepot = parseFloat(rec[depot]) || 0;
+        if (stockDepot === 0) continue; // 0 -> 0 : ligne inutile
+        articles.set(nart.toUpperCase(), { code: nart, qte: 0 });
+      }
+    }
+  }
+
   const dateJour = new Date().toISOString().slice(0, 10); // AAAA-MM-JJ
   const fichiers = [...parDepot.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -1347,7 +1385,9 @@ const genererDatIntegration = asyncHandler(async (req, res) => {
     }
   }
 
-  const nomZip = `${sanitizeName(`integration_inventaire_${entreprise.trigramme || ""}_${dateJour}`)}.zip`;
+  const nomZip = `${sanitizeName(
+    `integration_inventaire_${entreprise.trigramme || ""}_${dateJour}${complet ? "_complet" : ""}`,
+  )}.zip`;
   res.setHeader("Content-Type", "application/zip");
   res.setHeader(
     "Content-Disposition",
@@ -1801,6 +1841,75 @@ const exportEcartsBipage = asyncHandler(async (req, res) => {
       ordre,
     });
     await envoyerClasseur(req, res, wb, `${base}_brut.xlsx`);
+    return;
+  }
+
+  // CSV BRUT (21/12/2026, demande client) : le MÊME contenu que l'Excel brut
+  // — une ligne par article, QTÉ = total de ses bipages — mais en CSV « ; »
+  // pour l'INTÉGRATION DANS L'ERP. Avec le périmètre « Tout le stock » de
+  // l'écran, il couvre donc TOUS les articles de la société (stock figé ou
+  // live en référence), y compris les jamais bipés (QTÉ 0) ; en « comptés »
+  // il n'exporte que les articles bipés. Décimales conservées (articles au
+  // mètre), BOM UTF-8 pour Excel FR.
+  if (req.query.format === "csv") {
+    const rowsCsv = valeursSelection.length
+      ? groupes.flatMap((g) => g.rows)
+      : rowsFiltres;
+    const avecLive = rowsCsv.some((r) => r.stockLive !== undefined);
+    const sep = ";";
+    const esc = (v) => {
+      const s = v === null || v === undefined ? "" : String(v);
+      return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    // Nombres au format FR (virgule décimale) : c'est un fichier destiné à
+    // être relu en Nouvelle-Calédonie (Excel FR / import ERP).
+    const num = (v) =>
+      v === null || v === undefined || v === ""
+        ? ""
+        : String(v).replace(".", ",");
+    const header = [
+      "NART",
+      "GENCODE",
+      "DESIGNATION",
+      "REFERENCE",
+      "FOURN",
+      "FOURNISSEUR",
+      avecLive ? "STOCK_FIGE" : "STOCK",
+      ...(avecLive ? ["STOCK_LIVE"] : []),
+      "QTE_COMPTEE",
+      "ECART",
+      "ECART_XPF",
+      "OCCURRENCES",
+      "ATT",
+    ];
+    const lines = rowsCsv.map((r) =>
+      [
+        r.nart,
+        r.gencod,
+        r.design,
+        r.refer,
+        r.fourn,
+        r.fournNom,
+        num(r.stock),
+        ...(avecLive ? [num(r.stockLive)] : []),
+        num(r.qte),
+        num(r.diff),
+        num(r.diffval),
+        r.occurrences,
+        r.att,
+      ]
+        .map(esc)
+        .join(sep),
+    );
+    // BOM UTF-8 pour Excel FR (accents) — même en-tête que l'export bipages.
+    const BOM = String.fromCharCode(0xfeff);
+    const csv = BOM + [header.join(sep), ...lines].join("\r\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${base}_brut.csv"`,
+    );
+    res.send(csv);
     return;
   }
 

@@ -32,6 +32,9 @@ const IntegrationStockXl = ({ entrepriseId }) => {
   );
 
   const [mapDepots, setMapDepots] = useState({});
+  // Intégration COMPLÈTE (21/12/2026) : les fichiers portent AUSSI les
+  // articles jamais comptés, à quantité 0 — Stock XL remet leur stock à zéro.
+  const [complet, setComplet] = useState(false);
 
   // Noms des entrepôts (fiche société, onglet Entrepôts) : affichés à la place
   // des codes bruts S1..S5 — « MECALAC » plutôt que « S3 ».
@@ -81,7 +84,7 @@ const IntegrationStockXl = ({ entrepriseId }) => {
       .map((t) => `${(t || "SANS_EMPLACEMENT").toUpperCase()}:${depotPour(t)}`)
       .join(",");
     window.open(
-      `/api/bipages/${entrepriseId}/integration-dat?mapping=${encodeURIComponent(mapping)}`,
+      `/api/bipages/${entrepriseId}/integration-dat?mapping=${encodeURIComponent(mapping)}${complet ? "&complet=1" : ""}`,
       "_blank",
     );
   };
@@ -133,15 +136,69 @@ const IntegrationStockXl = ({ entrepriseId }) => {
         ))}
       </div>
 
+      {/* Intégration complète : tout le stock, pas seulement les comptés. */}
+      <label className="dz-integration-complet">
+        <input
+          type="checkbox"
+          checked={complet}
+          onChange={(e) => setComplet(e.target.checked)}
+        />
+        <span>
+          <b>Tous les articles du stock</b> — les articles jamais comptés dans
+          un dépôt inventorié sont ajoutés à <b>quantité 0</b> (leur stock ERP
+          sera remis à zéro à l'intégration). Articles techniques
+          (NART&nbsp;&lt;&nbsp;100000) et dépôts sans aucun comptage non
+          touchés.
+        </span>
+      </label>
+
       <div className="dz-carte-pied">
         <button
           type="button"
           className="dz-btn-warn"
           onClick={genererIntegration}
           disabled={!(data?.types || []).length}
-          title="Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, une ligne par article (quantités sommées sur toutes les zones)"
+          title={
+            complet
+              ? "Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, TOUT le stock du dépôt (comptés à leur quantité, jamais comptés à 0)"
+              : "Télécharge un ZIP : un fichier stock.dat <dépôt>_inventaire_<date> par dépôt, une ligne par article (quantités sommées sur toutes les zones)"
+          }
         >
-          <HiDownload aria-hidden="true" /> Générer les .dat (ZIP)
+          <HiDownload aria-hidden="true" />{" "}
+          {complet ? "Générer les .dat COMPLETS (ZIP)" : "Générer les .dat (ZIP)"}
+        </button>
+
+        {/* EXPORTS CSV (21/12/2026, demande client — ici, dans Danger) : les
+            DEUX périmètres de la feuille d'écarts, même calcul (NART résolus,
+            photo de stock figé respectée, exclusions appliquées) —
+              · « articles comptés » : une ligne par article BIPÉ ;
+              · « tout le stock »    : la société entière, les jamais comptés
+                sortent à quantité 0 avec tout leur stock en écart. */}
+        <button
+          type="button"
+          className="dz-btn-warn"
+          onClick={() =>
+            window.open(
+              `/api/bipages/${entrepriseId}/ecarts?format=csv&perimetre=comptes`,
+              "_blank",
+            )
+          }
+          title="CSV (séparateur ;) : UNIQUEMENT les articles comptés à l'inventaire — NART, GENCODE, DÉSIGNATION, RÉFÉRENCE, FOURNISSEUR, STOCK, QTÉ COMPTÉE, ÉCART."
+        >
+          <HiDownload aria-hidden="true" /> CSV — articles comptés
+        </button>
+        <button
+          type="button"
+          className="dz-btn-warn"
+          onClick={() =>
+            window.open(
+              `/api/bipages/${entrepriseId}/ecarts?format=csv&perimetre=stock`,
+              "_blank",
+            )
+          }
+          title="CSV (séparateur ;) : TOUS les articles du stock de la société — les jamais comptés sortent à quantité 0 avec tout leur stock en écart."
+        >
+          <HiDownload aria-hidden="true" /> CSV — tout le stock
         </button>
       </div>
     </>
