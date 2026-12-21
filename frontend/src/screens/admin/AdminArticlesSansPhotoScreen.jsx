@@ -68,10 +68,8 @@ const AdminArticlesSansPhotoScreen = () => {
     setMsg("");
   }, [entrepriseId]);
 
-  const { data, isLoading, isFetching, refetch } = useGetArticlesSansPhotoQuery(
-    { dossier, search, page },
-    { skip: !dossier },
-  );
+  const { data, isLoading, isFetching, isError, error, refetch } =
+    useGetArticlesSansPhotoQuery({ dossier, search, page }, { skip: !dossier });
 
   const lignes = data?.lignes || [];
   const couverture =
@@ -210,13 +208,34 @@ const AdminArticlesSansPhotoScreen = () => {
             </tr>
           </thead>
           <tbody>
-            {isLoading ? (
+            {isLoading || (isFetching && !data) ? (
               <tr>
                 <td colSpan={6} className="asp-vide">
                   Chargement… (le premier passage charge le cache articles)
                 </td>
               </tr>
-            ) : lignes.length === 0 ? (
+            ) : isError ? (
+              // ⚠️ Sans cette branche, un échec de l'API (cache articles
+              // encore froid sur le VPS, partage injoignable, 504…) affichait
+              // « Tous les articles ont une photo » — constaté sur DQ le
+              // 22/12/2026. On montre l'erreur et on propose de réessayer.
+              <tr>
+                <td colSpan={6} className="asp-vide asp-erreur">
+                  Impossible de charger la liste
+                  {error?.status ? ` (erreur ${error.status})` : ""} :{" "}
+                  {error?.data?.message ||
+                    "le serveur n'a pas répondu — le premier chargement du cache articles peut être long."}
+                  <br />
+                  <button
+                    className="btn-primary"
+                    onClick={refetch}
+                    disabled={isFetching}
+                  >
+                    Réessayer
+                  </button>
+                </td>
+              </tr>
+            ) : !data ? null : lignes.length === 0 ? (
               <tr>
                 <td colSpan={6} className="asp-vide">
                   {search
